@@ -26,15 +26,14 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
+import { ProfileSectionsView } from "@/components/screening/ProfileSectionsView";
 import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
-import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { PLATFORM_META, REJECT_REASONS } from "@/lib/constants";
-import { cleanDisplayText } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
@@ -616,43 +615,6 @@ export function CandidateDrawer({
     }
   }
 
-  const profileSections = [
-    {
-      title: "Jawaban Pertanyaan HRD (Informasi Tambahan)",
-      content: cleanDisplayText(candidate.informasi_tambahan),
-      accent: true,
-    },
-    { title: "Tentang Saya", content: cleanDisplayText(candidate.tentang_saya) },
-    {
-      title: "Pengalaman Kerja Lengkap",
-      content: cleanDisplayText(
-        candidate.pengalaman_kerja || candidate.tabel_pengalaman
-      ),
-    },
-    {
-      title: "Pendidikan",
-      content: cleanDisplayText(
-        candidate.pendidikan || candidate.tabel_pendidikan
-      ),
-    },
-    {
-      title: "Skill & Kriteria",
-      content: cleanDisplayText(candidate.skill_kriteria),
-    },
-    {
-      title: "Sertifikat & Pelatihan",
-      content: cleanDisplayText(candidate.sertifikat),
-    },
-    {
-      title: "Pengalaman Organisasi & Relawan",
-      content: cleanDisplayText(candidate.organisasi),
-    },
-    {
-      title: "Preferensi Kerja",
-      content: cleanDisplayText(candidate.preferensi_kerja),
-    },
-  ].filter((s) => s.content.length > 0);
-
   const avgScorecard =
     scorecards.length > 0
       ? (
@@ -1072,7 +1034,11 @@ export function CandidateDrawer({
 
         {tab === "profile" && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5 text-xs">
+            <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden text-xs">
+              <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
+                Kontak &amp; Aksi Profil
+              </div>
+              <div className="p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center gap-3">
                 {candidate.email ? (
                   <button
@@ -1175,6 +1141,7 @@ export function CandidateDrawer({
                   </Button>
                 </div>
               )}
+              </div>
             </div>
 
             {candidate.ai_summary ? (
@@ -1189,11 +1156,17 @@ export function CandidateDrawer({
             ) : null}
 
             {candidate.reasons.length > 0 && (
-              <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                  Rincian Skor Kriteria
+              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
+                    Rincian Skor Kriteria
+                  </span>
+                  <span className="font-mono-num text-[11px] font-semibold text-zinc-700">
+                    {candidate.reasons.filter((r) => r.passed).length}/
+                    {candidate.reasons.length} terpenuhi
+                  </span>
                 </div>
-                <div className="space-y-1.5">
+                <div className="p-4 space-y-1.5">
                   {candidate.reasons.map((r, i) => (
                     <div
                       key={i}
@@ -1213,26 +1186,10 @@ export function CandidateDrawer({
               </div>
             )}
 
-            {profileSections.map((sec) => (
-              <div
-                key={sec.title}
-                className={`rounded-xl border p-4 space-y-1.5 ${
-                  sec.accent
-                    ? "border-emerald-200 bg-emerald-50/60"
-                    : "border-zinc-200 bg-white"
-                }`}
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                  {sec.title}
-                </div>
-                <div className="text-xs text-zinc-800 whitespace-pre-line leading-relaxed">
-                  <HighlightText
-                    text={sec.content}
-                    keywords={highlightKeywords}
-                  />
-                </div>
-              </div>
-            ))}
+            <ProfileSectionsView
+              candidate={candidate}
+              highlightKeywords={highlightKeywords}
+            />
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">
               {!confirmDelete ? (
