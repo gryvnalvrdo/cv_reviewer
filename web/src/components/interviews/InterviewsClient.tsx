@@ -290,7 +290,7 @@ export function InterviewsClient({
             jam bentrok, dan ekspor langsung ke Google Calendar.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-mono-num text-zinc-600">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num text-zinc-600">
           <span className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5">
             Mendatang: <strong className="text-zinc-900">{upcoming.length}</strong>
           </span>
@@ -402,7 +402,7 @@ export function InterviewsClient({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
                         <Button
                           variant="secondary"
                           size="sm"

@@ -280,14 +280,14 @@ export function GlobalCandidatesClient({
           </p>
         </div>
 
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-zinc-200/70 p-1">
+        <div className="flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 rounded-xl bg-zinc-200/70 p-1">
           <button
             type="button"
             onClick={() => {
               setQuickView("all");
               setStageFilter("all");
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
               quickView === "all"
                 ? "bg-white text-zinc-900 shadow-2xs"
                 : "text-zinc-600 hover:text-zinc-900"
@@ -303,7 +303,7 @@ export function GlobalCandidatesClient({
               );
               setStageFilter("all");
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
               quickView === "shortlisted"
                 ? "bg-amber-50 text-amber-900 border border-amber-200 shadow-2xs"
                 : "text-zinc-600 hover:text-zinc-900"
@@ -324,7 +324,7 @@ export function GlobalCandidatesClient({
               setQuickView((v) => (v === "repeat" ? "all" : "repeat"));
               setStageFilter("all");
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
               quickView === "repeat"
                 ? "bg-zinc-900 text-white shadow-2xs"
                 : "text-zinc-600 hover:text-zinc-900"
@@ -341,7 +341,7 @@ export function GlobalCandidatesClient({
               );
               setStageFilter("all");
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
               quickView === "talent_pool"
                 ? "bg-zinc-900 text-white shadow-2xs"
                 : "text-zinc-600 hover:text-zinc-900"
@@ -452,7 +452,112 @@ export function GlobalCandidatesClient({
       ) : (
         <div className="space-y-3">
           <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
-            <div className="overflow-x-auto custom-scroll">
+            <div className="md:hidden divide-y divide-zinc-200">
+              {paged.map((c) => {
+                const job = jobById.get(c.job_id);
+                const totalApplied = countByHash.get(c.dedup_hash || "") || 1;
+                return (
+                  <div key={c.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 font-semibold text-zinc-900">
+                        {c.shortlisted ? (
+                          <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => openPersonTimeline(c)}
+                          className="text-left hover:underline cursor-pointer"
+                        >
+                          {c.nama}
+                        </button>
+                      </div>
+                      <StagePill stage={c.stage} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+                        {job ? job.title : "Tidak diketahui"}
+                      </span>
+                      <PlatformBadge
+                        platform={c.source_platform}
+                        secondaryCount={(c.secondary_sources || []).length}
+                      />
+                      {totalApplied > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => openPersonTimeline(c)}
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800 cursor-pointer"
+                        >
+                          <Repeat className="h-2.5 w-2.5" />
+                          <span>Melamar {totalApplied} posisi</span>
+                        </button>
+                      ) : null}
+                      {c.talent_pool ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-100 border border-zinc-300 px-2 py-0.5 text-[10px] font-medium text-zinc-800">
+                          <Bookmark className="h-2.5 w-2.5" />
+                          Talent Pool
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="text-[11px] text-zinc-500 space-y-0.5">
+                      <div className="truncate text-zinc-800">
+                        {extractCleanEducation(c)}
+                      </div>
+                      <div className="truncate">
+                        {c.pengalaman_raw ||
+                          (c.pengalaman_tahun
+                            ? `${c.pengalaman_tahun} thn`
+                            : "Belum diisi")}{" "}
+                        · {c.lokasi || "Lokasi tidak dicantumkan"}
+                      </div>
+                    </div>
+
+                    {(c.talent_tags || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {(c.talent_tags || []).map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-700"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-100">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="w-full"
+                        onClick={() => openPersonTimeline(c)}
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        <span>Riwayat</span>
+                      </Button>
+                      {job ? (
+                        <Link
+                          href={`/jobs/${job.slug}?candidate=${c.id}`}
+                          className="w-full"
+                        >
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="w-full"
+                          >
+                            <span>Buka Profil</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto custom-scroll">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">

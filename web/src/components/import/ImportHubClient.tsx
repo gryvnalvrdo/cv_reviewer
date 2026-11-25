@@ -282,8 +282,8 @@ export function ImportHubClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="min-w-[210px]">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto shrink-0">
+          <div className="w-full sm:min-w-[210px] sm:w-auto">
             <Select
               compact
               aria-label="Lowongan tujuan"
@@ -298,8 +298,8 @@ export function ImportHubClient({
             </Select>
           </div>
           {selectedJob ? (
-            <Link href={`/jobs/${selectedJob.slug}`}>
-              <Button variant="secondary" size="sm">
+            <Link href={`/jobs/${selectedJob.slug}`} className="w-full sm:w-auto">
+              <Button variant="secondary" size="sm" className="w-full sm:w-auto">
                 <span>Lihat Pelamar</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
@@ -308,7 +308,7 @@ export function ImportHubClient({
         </div>
       </div>
 
-      <div className="border-b border-zinc-200 flex flex-wrap gap-1">
+      <div className="border-b border-zinc-200 flex overflow-x-auto no-scrollbar gap-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
         {(
           [
             ["files", "Upload PDF / DOCX"],
@@ -368,7 +368,7 @@ export function ImportHubClient({
               e.preventDefault();
               addFiles(e.dataTransfer.files);
             }}
-            className="block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-10 text-center cursor-pointer"
+            className="block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-6 sm:p-10 text-center cursor-pointer"
           >
             <Upload className="h-8 w-8 mx-auto text-zinc-700 mb-2" />
             <div className="text-sm font-semibold text-zinc-900">
@@ -515,7 +515,7 @@ export function ImportHubClient({
                 tanpa duplikat.
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
               <div className="w-32">
                 <Select
                   compact
@@ -600,7 +600,7 @@ export function ImportHubClient({
               aria-label="URL formulir lamaran"
               className="font-mono-num text-xs bg-zinc-50"
             />
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
               <Button
                 variant="primary"
                 size="md"

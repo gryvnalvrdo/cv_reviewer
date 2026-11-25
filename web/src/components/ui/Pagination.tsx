@@ -70,7 +70,7 @@ export function Pagination({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs",
+        "flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-zinc-200 bg-white px-3.5 sm:px-4 py-2.5 text-xs",
         className
       )}
     >
@@ -79,28 +79,32 @@ export function Pagination({
           e.preventDefault();
           commitDraft(draft);
         }}
-        className="flex flex-wrap items-center gap-1.5 text-zinc-500"
+        className="flex flex-wrap items-center justify-between sm:justify-start gap-1.5 text-zinc-500"
       >
-        <span>Halaman</span>
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label="Masukkan nomor halaman"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ""))}
-          onBlur={() => commitDraft(draft)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              setDraft(String(page));
-              e.currentTarget.blur();
-            }
-          }}
-          className="h-8 w-14 rounded-lg border border-zinc-300 bg-white px-2 text-center font-mono-num text-xs font-semibold text-zinc-900 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
-        />
-        <span>
-          dari{" "}
-          <strong className="font-mono-num text-zinc-900">{totalPages}</strong>
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span>Halaman</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Masukkan nomor halaman"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ""))}
+            onBlur={() => commitDraft(draft)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setDraft(String(page));
+                e.currentTarget.blur();
+              }
+            }}
+            className="h-8 w-14 rounded-lg border border-zinc-300 bg-white px-2 text-center font-mono-num text-xs font-semibold text-zinc-900 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+          />
+          <span>
+            dari{" "}
+            <strong className="font-mono-num text-zinc-900">
+              {totalPages}
+            </strong>
+          </span>
+        </div>
         {totalItems !== undefined && (
           <span className="text-zinc-400">
             · {totalItems}
@@ -109,12 +113,13 @@ export function Pagination({
         )}
       </form>
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-1">
         <Button
           variant="secondary"
           size="sm"
           disabled={page <= 1}
           onClick={() => goToPage(page - 1)}
+          className="w-full sm:w-auto"
         >
           Sebelumnya
         </Button>
@@ -123,7 +128,7 @@ export function Pagination({
           item === "ellipsis" ? (
             <span
               key={`e-${idx}`}
-              className="px-1.5 text-zinc-400 font-mono-num"
+              className="hidden sm:inline px-1.5 text-zinc-400 font-mono-num"
             >
               ...
             </span>
@@ -132,7 +137,7 @@ export function Pagination({
               key={item}
               type="button"
               onClick={() => goToPage(item)}
-              className={`h-8 min-w-8 px-2 rounded-lg font-mono-num text-xs transition cursor-pointer ${
+              className={`hidden sm:inline-flex items-center justify-center h-8 min-w-8 px-2 rounded-lg font-mono-num text-xs transition cursor-pointer ${
                 page === item
                   ? "bg-zinc-900 text-white font-semibold"
                   : "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
@@ -148,6 +153,7 @@ export function Pagination({
           size="sm"
           disabled={page >= totalPages}
           onClick={() => goToPage(page + 1)}
+          className="w-full sm:w-auto"
         >
           Berikutnya
         </Button>

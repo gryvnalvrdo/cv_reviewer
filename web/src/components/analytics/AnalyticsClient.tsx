@@ -66,8 +66,8 @@ export function AnalyticsClient({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-40">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+          <div className="w-full sm:w-40">
             <Select
               compact
               aria-label="Filter status lowongan"
@@ -83,7 +83,7 @@ export function AnalyticsClient({
               <option value="closed">Lowongan Ditutup</option>
             </Select>
           </div>
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <Select
               compact
               aria-label="Filter posisi lowongan"
@@ -109,8 +109,8 @@ export function AnalyticsClient({
         />
       ) : (
         <>
-          <section className="rounded-xl border border-zinc-200 bg-white grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200">
-            <div className="px-5 py-4">
+          <section className="rounded-xl border border-zinc-200 bg-zinc-200 grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden">
+            <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="text-xs font-medium text-zinc-500">
                 Total Pelamar
               </div>
@@ -122,7 +122,7 @@ export function AnalyticsClient({
               </div>
             </div>
 
-            <div className="px-5 py-4">
+            <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="text-xs font-medium text-zinc-500">
                 Lolos Kriteria (≥ 70%)
               </div>
@@ -134,7 +134,7 @@ export function AnalyticsClient({
               </div>
             </div>
 
-            <div className="px-5 py-4">
+            <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="text-xs font-medium text-zinc-500">
                 Masuk Interview &amp; Offer
               </div>
@@ -147,7 +147,7 @@ export function AnalyticsClient({
               </div>
             </div>
 
-            <div className="px-5 py-4">
+            <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="text-xs font-medium text-zinc-500">
                 Rata-rata Respons WA
               </div>

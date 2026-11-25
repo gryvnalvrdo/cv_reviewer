@@ -1422,10 +1422,10 @@ export function ScreeningWorkspace({
 
       {displayMode !== "focus" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-          <div className="px-3.5 py-2 border-b border-zinc-100 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="px-3.5 py-2.5 border-b border-zinc-100 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             {activeMaxPoints > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-zinc-500 mr-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+                <span className="text-[11px] font-medium text-zinc-500 mr-1 shrink-0">
                   Saringan Skor:
                 </span>
                 {(
@@ -1439,7 +1439,7 @@ export function ScreeningWorkspace({
                     key={fitKey}
                     type="button"
                     onClick={() => setCriteriaFitMode(fitKey)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
                       criteriaFitMode === fitKey
                         ? fitKey === "all"
                           ? "bg-zinc-900 text-white border-zinc-900"
@@ -1501,7 +1501,7 @@ export function ScreeningWorkspace({
           </div>
 
           <div className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
               {(
                 [
                   ["all", `Semua Tahap (${stageCounts.all})`],
@@ -1526,7 +1526,7 @@ export function ScreeningWorkspace({
                     key={key}
                     type="button"
                     onClick={() => setStagePreset(key)}
-                    className={`px-2.5 py-1.5 text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
+                    className={`shrink-0 px-2.5 py-1.5 text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
                       active
                         ? "bg-zinc-900 text-white font-semibold"
                         : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
@@ -2217,10 +2217,10 @@ export function ScreeningWorkspace({
                         }}
                         title="Jadwalkan Interview & WA"
                         aria-label={`Jadwalkan Interview ${c.nama}`}
-                        className={`h-8 w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
+                        className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
                           c.stage === "interview"
                             ? "bg-sky-50 text-sky-700"
-                            : "text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-sky-50 hover:text-sky-700"
+                            : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-sky-50 hover:text-sky-700"
                         }`}
                       >
                         <Calendar className="h-4 w-4" />
@@ -2230,10 +2230,10 @@ export function ScreeningWorkspace({
                         onClick={() => handleChangeStage(c.id, "rejected")}
                         title="Tolak kandidat"
                         aria-label={`Tolak ${c.nama}`}
-                        className={`h-8 w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
+                        className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
                           c.stage === "rejected"
                             ? "bg-rose-50 text-rose-700"
-                            : "text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                            : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
                         }`}
                       >
                         <XCircle className="h-4 w-4" />
@@ -2245,7 +2245,7 @@ export function ScreeningWorkspace({
                           setDrawerTabOverride("profile");
                           setActiveCandidateId(c.id);
                         }}
-                        className="h-8 w-8 inline-flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+                        className="h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </button>
@@ -2267,7 +2267,7 @@ export function ScreeningWorkspace({
       )}
 
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs max-w-[95vw]">
+        <div className="fixed bottom-[72px] lg:bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs w-[94vw] sm:w-auto max-w-[95vw]">
           {confirmBulkDelete ? (
             <>
               <span className="font-semibold text-rose-300">

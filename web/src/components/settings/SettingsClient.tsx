@@ -508,7 +508,7 @@ export function SettingsClient({
         </p>
       </div>
 
-      <div className="border-b border-zinc-200 flex flex-wrap gap-1">
+      <div className="border-b border-zinc-200 flex overflow-x-auto no-scrollbar gap-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
         {tabs
           .filter((t) => !t.adminOnly || currentUser.role === "admin")
           .map((t) => {
@@ -568,7 +568,129 @@ export function SettingsClient({
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-zinc-200">
+            {team.map((m) => {
+              const display = m.full_name || m.email;
+              const roleLabel = m.role === "admin" ? "HR Admin" : "HR Staff";
+              return (
+                <div key={m.id} className="p-4 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="h-9 w-9 rounded-full bg-zinc-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                        {getInitials(display) || "HR"}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-zinc-900 truncate">
+                            {display}
+                          </span>
+                          {m.id === currentUser.id ? (
+                            <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                              Anda
+                            </span>
+                          ) : null}
+                          {!m.is_active && (
+                            <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                              Nonaktif
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 truncate">
+                          {m.email}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">
+                    {currentUser.role === "admin" && m.id !== currentUser.id ? (
+                      <div className="w-36">
+                        <Select
+                          compact
+                          aria-label={`Role untuk ${display}`}
+                          disabled={updatingMemberId === m.id}
+                          value={m.role}
+                          onChange={(e) =>
+                            void updateMember(m.id, {
+                              role: e.target.value as UserRole,
+                            })
+                          }
+                        >
+                          <option value="admin">HR Admin</option>
+                          <option value="recruiter">HR Staff</option>
+                        </Select>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700">
+                        {roleLabel}
+                      </span>
+                    )}
+
+                    {m.id === currentUser.id ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSelfPassNew("");
+                          setSelfPassConfirm("");
+                          setSelfPassOpen(true);
+                        }}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>Ganti Sandi</span>
+                      </Button>
+                    ) : currentUser.role === "admin" ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={updatingMemberId === m.id}
+                          onClick={() => {
+                            setResetPassValue("");
+                            setResetTarget(m);
+                          }}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>Reset Sandi</span>
+                        </Button>
+                        <Button
+                          variant={
+                            m.is_active ? "destructive-outline" : "secondary"
+                          }
+                          size="sm"
+                          loading={updatingMemberId === m.id}
+                          onClick={() =>
+                            void updateMember(m.id, {
+                              is_active: !m.is_active,
+                            })
+                          }
+                        >
+                          {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
+                          aria-label={`Hapus permanen ${display}`}
+                          title="Hapus akun permanen"
+                          disabled={updatingMemberId === m.id}
+                          onClick={() => setDeleteMemberTarget(m)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-zinc-400">
+                        Anggota tim
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
@@ -717,8 +839,8 @@ export function SettingsClient({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-36">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="w-full sm:w-36">
                 <Select
                   compact
                   aria-label="Filter role pelaku"
@@ -734,7 +856,7 @@ export function SettingsClient({
                   <option value="recruiter">HR Staff</option>
                 </Select>
               </div>
-              <div className="w-48">
+              <div className="w-full sm:w-48">
                 <Select
                   compact
                   aria-label="Filter nama pelaku"
@@ -749,7 +871,7 @@ export function SettingsClient({
                   ))}
                 </Select>
               </div>
-              <div className="relative w-full sm:w-56">
+              <div className="relative col-span-2 sm:w-56">
                 <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
                 <Input
                   compact
@@ -807,44 +929,75 @@ export function SettingsClient({
               Belum ada aktivitas yang cocok.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
-                    <th className="py-2.5 px-4">Waktu</th>
-                    <th className="py-2.5 px-4">Pelaku</th>
-                    <th className="py-2.5 px-4">Role</th>
-                    <th className="py-2.5 px-4">Aktivitas</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-200">
-                  {pagedLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-zinc-50">
-                      <td className="py-2.5 px-4 font-mono-num text-[11px] text-zinc-500 whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString("id-ID", {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })}
-                      </td>
-                      <td className="py-2.5 px-4 font-medium text-zinc-900 whitespace-nowrap">
-                        {log.actor_name}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
+            <div>
+              <div className="md:hidden divide-y divide-zinc-200">
+                {pagedLogs.map((log) => (
+                  <div key={log.id} className="p-4 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-zinc-900 truncate">
+                          {log.actor_name}
+                        </span>
+                        <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 shrink-0">
                           {log.actor_role === "admin"
                             ? "HR Admin"
                             : log.actor_role === "recruiter"
                               ? "HR Staff"
                               : log.actor_role}
                         </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-zinc-700">
-                        {log.summary}
-                      </td>
+                      </div>
+                      <span className="font-mono-num text-[10px] text-zinc-500 shrink-0">
+                        {new Date(log.created_at).toLocaleString("id-ID", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-zinc-700 leading-relaxed">
+                      {log.summary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
+                      <th className="py-2.5 px-4">Waktu</th>
+                      <th className="py-2.5 px-4">Pelaku</th>
+                      <th className="py-2.5 px-4">Role</th>
+                      <th className="py-2.5 px-4">Aktivitas</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200">
+                    {pagedLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-zinc-50">
+                        <td className="py-2.5 px-4 font-mono-num text-[11px] text-zinc-500 whitespace-nowrap">
+                          {new Date(log.created_at).toLocaleString("id-ID", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-zinc-900 whitespace-nowrap">
+                          {log.actor_name}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
+                            {log.actor_role === "admin"
+                              ? "HR Admin"
+                              : log.actor_role === "recruiter"
+                                ? "HR Staff"
+                                : log.actor_role}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-zinc-700">
+                          {log.summary}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <Pagination
                 page={logPage}
                 totalPages={logTotalPages}

@@ -26,11 +26,31 @@ const ROLE_LABEL: Record<Profile["role"], string> = {
 };
 
 const NAV_ITEMS = [
-  { href: "/jobs", label: "Lowongan", icon: Briefcase },
-  { href: "/candidates", label: "Semua Pelamar", icon: Users },
-  { href: "/interviews", label: "Jadwal Interview", icon: Calendar },
-  { href: "/import", label: "Tambah CV", icon: Upload },
-  { href: "/settings", label: "Pengaturan", icon: Settings },
+  { href: "/jobs", label: "Lowongan", shortLabel: "Lowongan", icon: Briefcase },
+  {
+    href: "/candidates",
+    label: "Semua Pelamar",
+    shortLabel: "Pelamar",
+    icon: Users,
+  },
+  {
+    href: "/interviews",
+    label: "Jadwal Interview",
+    shortLabel: "Interview",
+    icon: Calendar,
+  },
+  {
+    href: "/import",
+    label: "Tambah CV",
+    shortLabel: "Tambah CV",
+    icon: Upload,
+  },
+  {
+    href: "/settings",
+    label: "Pengaturan",
+    shortLabel: "Pengaturan",
+    icon: Settings,
+  },
 ];
 
 function getInitials(name: string): string {
@@ -56,6 +76,20 @@ export function AppShell({
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileOpen]);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -270,17 +304,20 @@ export function AppShell({
         {sidebarContent(false)}
       </aside>
 
-      <header className="lg:hidden h-13 sticky top-0 z-30 bg-white border-b border-zinc-200 px-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+      <header className="lg:hidden h-14 sticky top-0 z-30 bg-white border-b border-zinc-200 px-3.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
             aria-label="Buka menu navigasi"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 cursor-pointer shrink-0"
           >
             <Menu className="h-4 w-4" />
           </button>
-          <Link href="/jobs" className="text-sm font-bold text-zinc-900">
+          <Link
+            href="/jobs"
+            className="text-sm font-bold text-zinc-900 truncate"
+          >
             CV Reviewer
           </Link>
         </div>
@@ -296,15 +333,45 @@ export function AppShell({
             if (e.target === e.currentTarget) setMobileOpen(false);
           }}
         >
-          <aside className="w-68 max-w-[85vw] h-full border-r border-zinc-200 shadow-xl">
+          <aside className="w-68 max-w-[85vw] h-[100dvh] border-r border-zinc-200 shadow-xl">
             {sidebarContent(true)}
           </aside>
         </div>
       )}
 
-      <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-4 py-5 sm:px-7 sm:py-6">
+      <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3.5 pt-4 pb-24 sm:px-7 sm:py-6 lg:pb-6">
         {children}
       </main>
+
+      <nav
+        aria-label="Navigasi utama mobile"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xs border-t border-zinc-200 pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = isNavActive(item.href, false);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "relative flex flex-col items-center justify-center gap-0.5 min-h-[56px] px-1 text-[10px] transition",
+                  active
+                    ? "text-zinc-950 font-semibold"
+                    : "text-zinc-500 font-medium hover:text-zinc-900"
+                )}
+              >
+                {active && (
+                  <span className="absolute top-0 h-0.5 w-8 rounded-full bg-zinc-900" />
+                )}
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                <span className="truncate max-w-full">{item.shortLabel}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

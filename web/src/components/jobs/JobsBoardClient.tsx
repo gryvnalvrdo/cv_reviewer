@@ -254,9 +254,9 @@ export function JobsBoardClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <Link href="/import">
-            <Button variant="secondary" size="md">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+          <Link href="/import" className="w-full sm:w-auto">
+            <Button variant="secondary" size="md" className="w-full sm:w-auto">
               <Upload className="h-4 w-4" strokeWidth={1.75} />
               <span>Tambah CV</span>
             </Button>
@@ -264,6 +264,7 @@ export function JobsBoardClient({
           <Button
             variant="primary"
             size="md"
+            className="w-full sm:w-auto"
             onClick={() => {
               setEditingJob(null);
               setModalOpen(true);
@@ -275,8 +276,8 @@ export function JobsBoardClient({
         </div>
       </div>
 
-      <section className="rounded-xl border border-zinc-200 bg-white grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 overflow-hidden">
-        <div className="px-5 py-4">
+      <section className="rounded-xl border border-zinc-200 bg-zinc-200 grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden">
+        <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
           <div className="text-xs font-medium text-zinc-500">
             Lowongan Aktif
           </div>
@@ -287,7 +288,7 @@ export function JobsBoardClient({
         {newKpiHref ? (
           <Link
             href={newKpiHref}
-            className="px-5 py-4 hover:bg-zinc-50 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-zinc-50 transition group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Perlu Ditinjau</span>
@@ -301,7 +302,7 @@ export function JobsBoardClient({
             </div>
           </Link>
         ) : (
-          <div className="px-5 py-4">
+          <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-xs font-medium text-zinc-500">
               Perlu Ditinjau
             </div>
@@ -313,7 +314,7 @@ export function JobsBoardClient({
         {matchKpiHref ? (
           <Link
             href={matchKpiHref}
-            className="px-5 py-4 hover:bg-zinc-50 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-zinc-50 transition group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Skor Cocok ≥ 70%</span>
@@ -327,7 +328,7 @@ export function JobsBoardClient({
             </div>
           </Link>
         ) : (
-          <div className="px-5 py-4">
+          <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-xs font-medium text-zinc-500">
               Skor Cocok ≥ 70%
             </div>
@@ -339,7 +340,7 @@ export function JobsBoardClient({
         {shortlistKpiHref ? (
           <Link
             href={shortlistKpiHref}
-            className="px-5 py-4 hover:bg-amber-50/60 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-amber-50/60 transition group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Ditandai Shortlist</span>
@@ -353,7 +354,7 @@ export function JobsBoardClient({
             </div>
           </Link>
         ) : (
-          <div className="px-5 py-4">
+          <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-xs font-medium text-zinc-500">
               Ditandai Shortlist
             </div>
@@ -572,8 +573,8 @@ export function JobsBoardClient({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-5 shrink-0">
-                    <div className="grid grid-cols-4 gap-2 text-center border-r border-zinc-200 pr-4">
+                  <div className="w-full lg:w-auto flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5 shrink-0">
+                    <div className="w-full lg:w-auto grid grid-cols-4 gap-1 sm:gap-2 text-center border-y lg:border-y-0 lg:border-r border-zinc-200 py-2.5 lg:py-0 lg:pr-4">
                       <Link
                         href={`/jobs/${job.slug}?fit=all`}
                         className="rounded-lg px-2 py-1 hover:bg-zinc-100 transition"
@@ -719,7 +720,50 @@ export function JobsBoardClient({
           </div>
 
           <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="overflow-x-auto custom-scroll">
+            <div className="md:hidden divide-y divide-zinc-200">
+              {topCandidates.map((cand) => (
+                <div key={cand.id} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                        {cand.shortlisted ? (
+                          <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                        ) : null}
+                        <span className="truncate">{cand.nama}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+                          {cand.jobTitle}
+                        </span>
+                        <StagePill stage={cand.stage} />
+                        <PlatformBadge platform={cand.source_platform} />
+                      </div>
+                    </div>
+                    <ScorePill score={cand.score} />
+                  </div>
+                  <div className="text-[11px] text-zinc-600 space-y-0.5">
+                    <div className="truncate font-medium text-zinc-800">
+                      {cand.pendidikan || "Pendidikan belum diisi"}
+                    </div>
+                    <div className="truncate text-zinc-500">
+                      {cand.pengalaman_raw || "Pengalaman belum diisi"} ·{" "}
+                      {cand.lokasi || "Lokasi belum diisi"}
+                    </div>
+                  </div>
+                  <Link
+                    href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}
+                    className="block"
+                  >
+                    <Button variant="secondary" size="sm" className="w-full">
+                      <span>Buka Profil</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto custom-scroll">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
