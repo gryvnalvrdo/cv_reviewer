@@ -54,6 +54,16 @@ export function ImportHubClient({
       ? initialJobId
       : jobs[0]?.id || ""
   );
+
+  React.useEffect(() => {
+    setTab(resolveTab(initialTab));
+  }, [initialTab]);
+
+  React.useEffect(() => {
+    if (initialJobId && jobs.some((j) => j.id === initialJobId)) {
+      setSelectedJobId(initialJobId);
+    }
+  }, [initialJobId, jobs]);
   const [sourcePlatform, setSourcePlatform] =
     React.useState<PlatformSource>("linkedin");
   const [queue, setQueue] = React.useState<QueueItem[]>([]);

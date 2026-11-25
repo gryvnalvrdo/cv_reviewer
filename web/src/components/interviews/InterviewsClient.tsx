@@ -334,19 +334,20 @@ export function InterviewsClient({
                 {upcoming.map((item) => {
                   const hasConflict = conflictKeys.has(item.slotKey);
                   const cleanPhone = normalizePhone(item.phone);
-                  const waHref = cleanPhone
-                    ? buildWhatsAppUrl(
-                        cleanPhone,
-                        renderWaTemplate(waSettings, "reminder", {
-                          nama: item.candidateName,
-                          posisi: item.jobTitle,
-                          dateStr: item.date,
-                          timeStr: item.time,
-                          locationStr: item.location,
-                        }),
-                        "app"
-                      )
-                    : null;
+                  const waHref =
+                    cleanPhone.length >= 9
+                      ? buildWhatsAppUrl(
+                          cleanPhone,
+                          renderWaTemplate(waSettings, "reminder", {
+                            nama: item.candidateName,
+                            posisi: item.jobTitle,
+                            dateStr: item.date,
+                            timeStr: item.time,
+                            locationStr: item.location,
+                          }),
+                          "app"
+                        )
+                      : null;
                   const gcalHref = buildGoogleCalendarUrl({
                     candidateName: item.candidateName,
                     jobTitle: item.jobTitle,
@@ -443,7 +444,7 @@ export function InterviewsClient({
                           </a>
                         ) : null}
                         <Link
-                          href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}`}
+                          href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}&tab=interview`}
                         >
                           <Button variant="primary" size="sm">
                             <span>Buka Profil</span>
@@ -544,7 +545,8 @@ export function InterviewsClient({
                         </span>
                         <span>· {item.jobTitle}</span>
                         <span>
-                          · {formatReadableDate(item.date)} ({item.time} WITA)
+                          · {formatReadableDate(item.date)} ({item.time}{" "}
+                          {waSettings.timezone})
                         </span>
                       </div>
                       <Link

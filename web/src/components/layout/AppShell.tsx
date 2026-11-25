@@ -65,12 +65,17 @@ export function AppShell({
     router.refresh();
   }
 
-  function isNavActive(href: string) {
+  function isNavActive(href: string, mini: boolean) {
     if (href === "/import") {
       return pathname === "/import" || pathname.startsWith("/import/");
     }
     if (href === "/jobs") {
-      return pathname === "/jobs";
+      if (pathname === "/jobs") return true;
+      if (pathname.startsWith("/jobs/")) {
+        const currentSlug = pathname.slice("/jobs/".length).split("/")[0];
+        return mini || !activeJobs.some((j) => j.slug === currentSlug);
+      }
+      return false;
     }
     return pathname === href || pathname.startsWith(`${href}/`);
   }
@@ -151,7 +156,7 @@ export function AppShell({
             <nav className="space-y-0.5">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const active = isNavActive(item.href);
+                const active = isNavActive(item.href, mini);
                 return (
                   <Link
                     key={item.href}

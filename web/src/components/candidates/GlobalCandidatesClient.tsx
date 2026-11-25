@@ -35,6 +35,8 @@ import type {
 
 const PAGE_SIZE = 25;
 
+type QuickView = "all" | "shortlisted" | "repeat" | "talent_pool";
+
 interface PersonApplicationRow {
   id: string;
   job_id: string;
@@ -91,14 +93,25 @@ export function GlobalCandidatesClient({
   const [jobFilter, setJobFilter] = React.useState("all");
   const [platformFilter, setPlatformFilter] = React.useState("all");
   const [stageFilter, setStageFilter] = React.useState(initialStage);
-  const [onlyShortlisted, setOnlyShortlisted] = React.useState(
+  const [quickView, setQuickView] = React.useState<QuickView>(() =>
     initialOnlyShortlisted
+      ? "shortlisted"
+      : initialOnlyTalentPool
+        ? "talent_pool"
+        : "all"
   );
-  const [onlyTalentPool, setOnlyTalentPool] = React.useState(
-    initialOnlyTalentPool
-  );
-  const [onlyRepeat, setOnlyRepeat] = React.useState(false);
   const [page, setPage] = React.useState(1);
+
+  React.useEffect(() => {
+    setStageFilter(initialStage);
+    setQuickView(
+      initialOnlyShortlisted
+        ? "shortlisted"
+        : initialOnlyTalentPool
+          ? "talent_pool"
+          : "all"
+    );
+  }, [initialStage, initialOnlyShortlisted, initialOnlyTalentPool]);
 
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -139,6 +152,11 @@ export function GlobalCandidatesClient({
     }
     return total;
   }, [countByHash]);
+
+  const talentPoolCount = React.useMemo(
+    () => candidates.filter((c) => Boolean(c.talent_pool)).length,
+    [candidates]
+  );
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -183,11 +201,18 @@ export function GlobalCandidatesClient({
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return candidates.filter((c) => {
-      if (onlyShortlisted && !c.shortlisted && c.stage !== "shortlisted") {
+      if (
+        quickView === "shortlisted" &&
+        !c.shortlisted &&
+        c.stage !== "shortlisted"
+      ) {
         return false;
       }
-      if (onlyTalentPool && !c.talent_pool) return false;
-      if (onlyRepeat && (countByHash.get(c.dedup_hash || "") || 0) <= 1) {
+      if (quickView === "talent_pool" && !c.talent_pool) return false;
+      if (
+        quickView === "repeat" &&
+        (countByHash.get(c.dedup_hash || "") || 0) <= 1
+      ) {
         return false;
       }
       if (jobFilter !== "all" && c.job_id !== jobFilter) return false;
@@ -223,24 +248,14 @@ export function GlobalCandidatesClient({
     jobFilter,
     platformFilter,
     stageFilter,
-    onlyShortlisted,
-    onlyTalentPool,
-    onlyRepeat,
+    quickView,
     countByHash,
     jobById,
   ]);
 
   React.useEffect(() => {
     setPage(1);
-  }, [
-    query,
-    jobFilter,
-    platformFilter,
-    stageFilter,
-    onlyShortlisted,
-    onlyTalentPool,
-    onlyRepeat,
-  ]);
+  }, [query, jobFilter, platformFilter, stageFilter, quickView]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = React.useMemo(() => {
@@ -265,35 +280,76 @@ export function GlobalCandidatesClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={onlyShortlisted ? "accent-star" : "secondary"}
-            size="sm"
-            onClick={() => setOnlyShortlisted((v) => !v)}
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-zinc-200/70 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setQuickView("all");
+              setStageFilter("all");
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              quickView === "all"
+                ? "bg-white text-zinc-900 shadow-2xs"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
+          >
+            <span>Semua ({candidates.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickView((v) =>
+                v === "shortlisted" ? "all" : "shortlisted"
+              );
+              setStageFilter("all");
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              quickView === "shortlisted"
+                ? "bg-amber-50 text-amber-900 border border-amber-200 shadow-2xs"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
           >
             <Star
               className={`h-3.5 w-3.5 ${
-                onlyShortlisted ? "text-amber-500 fill-amber-400" : ""
+                quickView === "shortlisted"
+                  ? "text-amber-500 fill-amber-400"
+                  : ""
               }`}
             />
             <span>Shortlist ({shortlistedCount})</span>
-          </Button>
-          <Button
-            variant={onlyRepeat ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => setOnlyRepeat((v) => !v)}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickView((v) => (v === "repeat" ? "all" : "repeat"));
+              setStageFilter("all");
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              quickView === "repeat"
+                ? "bg-zinc-900 text-white shadow-2xs"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
           >
             <Repeat className="h-3.5 w-3.5" />
             <span>Pelamar Berulang ({repeatPersonCount})</span>
-          </Button>
-          <Button
-            variant={onlyTalentPool ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => setOnlyTalentPool((v) => !v)}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickView((v) =>
+                v === "talent_pool" ? "all" : "talent_pool"
+              );
+              setStageFilter("all");
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              quickView === "talent_pool"
+                ? "bg-zinc-900 text-white shadow-2xs"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
           >
             <Bookmark className="h-3.5 w-3.5" />
-            <span>Talent Pool</span>
-          </Button>
+            <span>Talent Pool ({talentPoolCount})</span>
+          </button>
         </div>
       </div>
 
@@ -325,7 +381,13 @@ export function GlobalCandidatesClient({
         </Select>
         <Select
           value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            setStageFilter(val);
+            if (val !== "all" && quickView === "shortlisted") {
+              setQuickView("all");
+            }
+          }}
         >
           <option value="all">Semua Tahap</option>
           <option value="new">Baru Masuk</option>
@@ -340,7 +402,7 @@ export function GlobalCandidatesClient({
             ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama, no WA, skill, kampus (tekan /)..."
+            placeholder="Cari nama, WA, skill, kampus..."
             className="pl-9"
           />
         </div>
@@ -349,8 +411,43 @@ export function GlobalCandidatesClient({
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Users className="h-5 w-5" />}
-          title="Tidak ada pelamar yang cocok"
-          description="Coba ubah kata kunci pencarian atau pilih lowongan lain."
+          title={
+            quickView === "talent_pool"
+              ? "Talent Pool masih kosong"
+              : quickView === "repeat"
+                ? "Belum ada pelamar berulang"
+                : quickView === "shortlisted"
+                  ? "Belum ada kandidat Shortlist yang cocok"
+                  : "Tidak ada pelamar yang cocok"
+          }
+          description={
+            quickView === "talent_pool"
+              ? "Talent Pool adalah bank kandidat cadangan yang potensial untuk posisi mendatang. Klik tombol Talent Pool di profil kandidat untuk menyimpannya di sini."
+              : quickView === "repeat"
+                ? "Daftar ini otomatis terisi jika ada orang yang sama melamar ke lebih dari satu lowongan."
+                : "Coba ubah filter lowongan, platform, atau kata kunci pencarian."
+          }
+          actions={
+            quickView !== "all" ||
+            jobFilter !== "all" ||
+            platformFilter !== "all" ||
+            stageFilter !== "all" ||
+            query.trim().length > 0 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setQuickView("all");
+                  setJobFilter("all");
+                  setPlatformFilter("all");
+                  setStageFilter("all");
+                  setQuery("");
+                }}
+              >
+                Tampilkan Semua Pelamar
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <div className="space-y-3">

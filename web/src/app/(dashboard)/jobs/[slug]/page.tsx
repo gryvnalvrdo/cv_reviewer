@@ -72,6 +72,7 @@ export default async function JobScreeningPage({
 
   return (
     <ScreeningWorkspace
+      key={job.id}
       job={job}
       initialCandidates={candidates}
       initialPresets={presets}

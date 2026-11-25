@@ -99,6 +99,10 @@ export function SettingsClient({
     resolveInitialTab(initialTab, currentUser.role === "admin")
   );
 
+  React.useEffect(() => {
+    setTab(resolveInitialTab(initialTab, currentUser.role === "admin"));
+  }, [initialTab, currentUser.role]);
+
   const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
   const [label, setLabel] = React.useState("");
   const [creatingToken, setCreatingToken] = React.useState(false);
