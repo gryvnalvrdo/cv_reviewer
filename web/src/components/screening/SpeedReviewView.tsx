@@ -17,17 +17,13 @@ import {
   Star,
   XCircle,
 } from "lucide-react";
+import { ProfileSectionsView } from "@/components/screening/ProfileSectionsView";
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select } from "@/components/ui/Input";
-import {
-  buildCandidateMetaLine,
-  cleanDisplayText,
-  extractCleanEducation,
-} from "@/lib/format";
+import { useToast } from "@/components/ui/Toast";
+import { buildCandidateMetaLine } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
-import { matchKeywordInText } from "@/lib/scoring";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
 
 interface LastActionSnapshot {
@@ -56,6 +52,7 @@ export function SpeedReviewView({
   onChangeStage,
   onToggleTalentPool,
   onOpenFullDrawer,
+  onUpdateCandidate,
 }: {
   candidates: ScoredCandidate[];
   jobTitle: string;
@@ -64,7 +61,23 @@ export function SpeedReviewView({
   onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
   onToggleTalentPool: (id: string, next: boolean) => Promise<void>;
   onOpenFullDrawer: (id: string) => void;
+  onUpdateCandidate?: (
+    id: string,
+    patch: {
+      tentang_saya?: string;
+      pengalaman_kerja?: string;
+      tabel_pengalaman?: string;
+      pendidikan?: string;
+      tabel_pendidikan?: string;
+      sertifikat?: string;
+      organisasi?: string;
+      preferensi_kerja?: string;
+      informasi_tambahan?: string;
+      ai_summary?: string;
+    }
+  ) => void;
 }) {
+  const { showToast } = useToast();
   const [onlyUnreviewed, setOnlyUnreviewed] = React.useState(false);
   const [autoAdvance, setAutoAdvance] = React.useState(true);
   const [queueSearch, setQueueSearch] = React.useState("");
@@ -74,9 +87,12 @@ export function SpeedReviewView({
     candidates[0]?.id || null
   );
   const [cvUrl, setCvUrl] = React.useState<string | null>(null);
+  const [translatingProfile, setTranslatingProfile] = React.useState(false);
   const [lastAction, setLastAction] = React.useState<LastActionSnapshot | null>(
     null
   );
+  const railScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const activeRailItemRef = React.useRef<HTMLButtonElement | null>(null);
 
   const queue = React.useMemo(() => {
     const q = queueSearch.trim().toLowerCase();
@@ -108,6 +124,34 @@ export function SpeedReviewView({
     activeIndex >= 0 ? queue[activeIndex] : queue[0] || null;
 
   React.useEffect(() => {
+    if (activeIndex >= railVisibleCount) {
+      setRailVisibleCount(
+        Math.ceil((activeIndex + 1) / RAIL_BATCH) * RAIL_BATCH
+      );
+    }
+  }, [activeIndex, railVisibleCount]);
+
+  React.useEffect(() => {
+    const container = railScrollRef.current;
+    const item = activeRailItemRef.current;
+    if (!container || !item) return;
+    const containerRect = container.getBoundingClientRect();
+    if (containerRect.height <= 0) return;
+    const itemRect = item.getBoundingClientRect();
+    if (itemRect.bottom > containerRect.bottom - 8) {
+      container.scrollBy({
+        top: itemRect.bottom - containerRect.bottom + 8,
+        behavior: "smooth",
+      });
+    } else if (itemRect.top < containerRect.top + 8) {
+      container.scrollBy({
+        top: itemRect.top - containerRect.top - 8,
+        behavior: "smooth",
+      });
+    }
+  }, [active?.id, railVisibleCount]);
+
+  React.useEffect(() => {
     setCvUrl(null);
     if (!active?.cv_file_path) return;
     fetch(`/api/candidates/${active.id}/cv-url`)
@@ -117,6 +161,32 @@ export function SpeedReviewView({
       })
       .catch(() => {});
   }, [active?.id, active?.cv_file_path]);
+
+  async function handleTranslateProfile() {
+    if (!active || !onUpdateCandidate) return;
+    setTranslatingProfile(true);
+    try {
+      const res = await fetch(`/api/candidates/${active.id}/translate`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menerjemahkan profil.", "error");
+        return;
+      }
+      if (data.patch) {
+        onUpdateCandidate(active.id, data.patch);
+      }
+      showToast(
+        "Teks profil kandidat berhasil diterjemahkan ke Bahasa Indonesia.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setTranslatingProfile(false);
+    }
+  }
 
   const decide = React.useCallback(
     async (
@@ -263,25 +333,6 @@ export function SpeedReviewView({
       )}`
     : null;
 
-  const cleanEdu = extractCleanEducation(active);
-  const cleanExp = cleanDisplayText(
-    active.pengalaman_kerja || active.tabel_pengalaman
-  );
-  const cleanQa = cleanDisplayText(active.informasi_tambahan);
-  const cleanBio = cleanDisplayText(active.tentang_saya);
-
-  const sortedSkills = [...(active.skills_list || [])]
-    .sort((a, b) => {
-      const aMatch = highlightKeywords.some((kw) => matchKeywordInText(a, kw))
-        ? 1
-        : 0;
-      const bMatch = highlightKeywords.some((kw) => matchKeywordInText(b, kw))
-        ? 1
-        : 0;
-      return bMatch - aMatch;
-    })
-    .slice(0, 20);
-
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-zinc-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -407,6 +458,7 @@ export function SpeedReviewView({
           </div>
 
           <div
+            ref={railScrollRef}
             className={`${
               mobileQueueOpen ? "block max-h-64 overflow-y-auto" : "hidden"
             } lg:block divide-y divide-zinc-100 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto custom-scroll`}
@@ -416,6 +468,7 @@ export function SpeedReviewView({
               return (
                 <button
                   key={c.id}
+                  ref={isSelected ? activeRailItemRef : null}
                   type="button"
                   onClick={() => {
                     setSelectedId(c.id);
@@ -625,84 +678,25 @@ export function SpeedReviewView({
             </div>
           )}
 
-          {cleanQa && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 space-y-1 text-xs">
-              <div className="font-semibold text-emerald-900">
-                Jawaban Pertanyaan HRD
+          {active.ai_summary ? (
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
+                Ringkasan AI CV Parser
               </div>
-              <div className="whitespace-pre-line text-zinc-800 leading-relaxed">
-                <HighlightText
-                  text={cleanQa}
-                  keywords={highlightKeywords}
-                />
-              </div>
+              <p className="text-xs text-zinc-800 leading-relaxed">
+                {active.ai_summary}
+              </p>
             </div>
-          )}
+          ) : null}
 
-          <div className="space-y-1.5 text-xs">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-              Pendidikan
-            </h3>
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3.5 text-[13px] font-medium text-zinc-900 leading-relaxed">
-              <HighlightText
-                text={cleanEdu}
-                keywords={highlightKeywords}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 text-xs">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-              Pengalaman Kerja
-            </h3>
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-4 text-[13px] whitespace-pre-line text-zinc-800 leading-relaxed">
-              <HighlightText
-                text={cleanExp || "Belum mencantumkan riwayat pekerjaan"}
-                keywords={highlightKeywords}
-              />
-            </div>
-          </div>
-
-          {cleanBio && (
-            <div className="space-y-1.5 text-xs">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                Ringkasan Profil
-              </h3>
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3.5 text-[13px] whitespace-pre-line text-zinc-700 leading-relaxed">
-                <HighlightText
-                  text={cleanBio}
-                  keywords={highlightKeywords}
-                />
-              </div>
-            </div>
-          )}
-
-          {sortedSkills.length > 0 && (
-            <div className="space-y-2 text-xs">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                Keahlian
-              </h3>
-              <div className="flex flex-wrap gap-1.5">
-                {sortedSkills.map((skill, idx) => {
-                  const matched = highlightKeywords.some((kw) =>
-                    matchKeywordInText(skill, kw)
-                  );
-                  return (
-                    <span
-                      key={`${skill}-${idx}`}
-                      className={`px-2.5 py-1 rounded-md text-xs border ${
-                        matched
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200 font-medium"
-                          : "bg-zinc-100 text-zinc-700 border-zinc-200"
-                      }`}
-                    >
-                      {skill}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <ProfileSectionsView
+            candidate={active}
+            highlightKeywords={highlightKeywords}
+            onTranslateProfile={
+              onUpdateCandidate ? handleTranslateProfile : undefined
+            }
+            translatingProfile={translatingProfile}
+          />
         </section>
       </div>
     </div>

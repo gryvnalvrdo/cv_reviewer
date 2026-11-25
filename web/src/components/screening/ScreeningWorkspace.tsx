@@ -1911,6 +1911,7 @@ export function ScreeningWorkspace({
           onChangeStage={handleChangeStage}
           onToggleTalentPool={handleToggleTalentPool}
           onOpenFullDrawer={(id) => setActiveCandidateId(id)}
+          onUpdateCandidate={handlePatchLocalCandidate}
         />
       ) : displayMode === "kanban" ? (
         <KanbanPipelineView
