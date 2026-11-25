@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 
 export default function ImportLoading() {
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-2">
           <Skeleton className="h-7 w-40" />

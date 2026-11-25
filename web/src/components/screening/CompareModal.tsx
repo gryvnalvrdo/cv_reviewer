@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, MapPin, X } from "lucide-react";
+import { Download, MapPin, Printer, X } from "lucide-react";
 import { PlatformBadge, ScorePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { HighlightText } from "@/components/ui/HighlightText";
@@ -17,6 +17,7 @@ export function CompareModal({
   onToggleShortlist,
   onChangeStage,
   onExportStarred,
+  onPrintShortlist,
 }: {
   open: boolean;
   onClose: () => void;
@@ -25,6 +26,7 @@ export function CompareModal({
   onToggleShortlist: (id: string, next: boolean) => Promise<void>;
   onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
   onExportStarred: () => Promise<void>;
+  onPrintShortlist?: () => void;
 }) {
   return (
     <Modal
@@ -34,14 +36,24 @@ export function CompareModal({
       subtitle="Bandingkan kualifikasi kandidat terbaik secara berdampingan sebelum mengundang interview."
       maxWidthClass="max-w-7xl"
       headerActions={
-        <Button variant="accent-star" size="sm" onClick={onExportStarred}>
-          <Download className="h-3.5 w-3.5" />
-          <span>Export Excel</span>
-        </Button>
+        candidates.length > 0 ? (
+          <div className="flex items-center gap-2">
+            {onPrintShortlist ? (
+              <Button variant="secondary" size="sm" onClick={onPrintShortlist}>
+                <Printer className="h-3.5 w-3.5" />
+                <span>Cetak / PDF</span>
+              </Button>
+            ) : null}
+            <Button variant="accent-star" size="sm" onClick={onExportStarred}>
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Excel</span>
+            </Button>
+          </div>
+        ) : null
       }
     >
       {candidates.length === 0 ? (
-        <div className="py-12 text-center text-xs text-slate-500">
+        <div className="py-12 text-center text-xs text-zinc-500">
           Belum ada kandidat yang ditandai bintang shortlist.
         </div>
       ) : (
@@ -49,15 +61,15 @@ export function CompareModal({
           {candidates.map((c, idx) => (
             <div
               key={c.id}
-              className="w-[320px] shrink-0 rounded-xl border border-slate-200 bg-slate-50 flex flex-col overflow-hidden"
+              className="w-[320px] shrink-0 rounded-xl border border-zinc-200 bg-zinc-50 flex flex-col overflow-hidden"
             >
-              <div className="p-3.5 bg-white border-b border-slate-200 space-y-2 shrink-0">
+              <div className="p-3.5 bg-white border-b border-zinc-200 space-y-2 shrink-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
+                    <div className="text-xs font-bold text-zinc-900 truncate">
                       #{idx + 1} {c.nama}
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+                    <div className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-1">
                       <MapPin className="h-3 w-3 shrink-0" />
                       <span className="truncate">{c.lokasi || "Tidak diisi"}</span>
                     </div>
@@ -97,8 +109,8 @@ export function CompareModal({
               </div>
 
               <div className="p-3 space-y-2.5 overflow-y-auto custom-scroll flex-1 text-xs">
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-400">
+                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
                     Ringkasan
                   </div>
                   <div>
@@ -115,11 +127,11 @@ export function CompareModal({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-400">
+                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
                     Pendidikan
                   </div>
-                  <div className="whitespace-pre-line text-slate-800">
+                  <div className="whitespace-pre-line text-zinc-800">
                     <HighlightText
                       text={c.pendidikan || c.tabel_pendidikan}
                       keywords={highlightKeywords}
@@ -132,7 +144,7 @@ export function CompareModal({
                     <div className="text-[10px] font-semibold uppercase text-emerald-800">
                       Jawaban HRD
                     </div>
-                    <div className="whitespace-pre-line text-slate-800">
+                    <div className="whitespace-pre-line text-zinc-800">
                       <HighlightText
                         text={c.informasi_tambahan}
                         keywords={highlightKeywords}
@@ -141,11 +153,11 @@ export function CompareModal({
                   </div>
                 ) : null}
 
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-slate-400">
+                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
+                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
                     Pengalaman Kerja
                   </div>
-                  <div className="whitespace-pre-line text-slate-700 leading-relaxed">
+                  <div className="whitespace-pre-line text-zinc-700 leading-relaxed">
                     <HighlightText
                       text={c.pengalaman_kerja || c.tabel_pengalaman}
                       keywords={highlightKeywords}

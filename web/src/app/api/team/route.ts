@@ -122,3 +122,109 @@ export async function PATCH(request: Request) {
 
   return NextResponse.json({ ok: true, profile: updatedRow });
 }
+
+export async function DELETE(request: Request) {
+  const { profile, error } = await getAuthenticatedProfile();
+  if (!profile) {
+    return NextResponse.json({ ok: false, error }, { status: 401 });
+  }
+  if (profile.role !== "admin") {
+    return NextResponse.json(
+      { ok: false, error: "Hanya HR Admin yang dapat menghapus akun tim." },
+      { status: 403 }
+    );
+  }
+
+  const { searchParams } = new URL(request.url);
+  const userId = searchParams.get("user_id") || "";
+  if (!z.string().uuid().safeParse(userId).success) {
+    return NextResponse.json(
+      { ok: false, error: "ID anggota tim tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  if (userId === profile.id) {
+    return NextResponse.json(
+      { ok: false, error: "Tidak dapat menghapus akun Anda sendiri." },
+      { status: 400 }
+    );
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      { ok: false, error: "SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi." },
+      { status: 503 }
+    );
+  }
+
+  const { data: targetProfile } = await admin
+    .from("profiles")
+    .select("id, full_name, email, role")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (!targetProfile) {
+    return NextResponse.json(
+      { ok: false, error: "Akun anggota tim tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  await admin
+    .from("candidate_notes")
+    .update({ author_id: profile.id })
+    .eq("author_id", userId);
+
+  try {
+    const [{ data: adminScores }, { data: targetScores }] = await Promise.all([
+      admin
+        .from("interview_scorecards")
+        .select("candidate_id")
+        .eq("reviewer_id", profile.id),
+      admin
+        .from("interview_scorecards")
+        .select("id, candidate_id")
+        .eq("reviewer_id", userId),
+    ]);
+
+    const adminScoredCands = new Set(
+      (adminScores || []).map((r) => String(r.candidate_id))
+    );
+    const reassignIds = (targetScores || [])
+      .filter((r) => !adminScoredCands.has(String(r.candidate_id)))
+      .map((r) => String(r.id));
+
+    if (reassignIds.length > 0) {
+      await admin
+        .from("interview_scorecards")
+        .update({ reviewer_id: profile.id })
+        .in("id", reassignIds);
+    }
+  } catch {}
+
+  const { error: delErr } = await admin.auth.admin.deleteUser(userId);
+  if (delErr) {
+    return NextResponse.json(
+      { ok: false, error: delErr.message || "Gagal menghapus akun pengguna." },
+      { status: 500 }
+    );
+  }
+
+  await admin.from("profiles").delete().eq("id", userId);
+
+  const supabase = await createClient();
+  const targetName = targetProfile.full_name || targetProfile.email || userId;
+  await recordActivity(supabase, profile, {
+    action: "delete_user",
+    entity_type: "profile",
+    entity_id: userId,
+    summary: `Menghapus permanen akun ${targetName} (${targetProfile.email})`,
+  });
+
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+
+  return NextResponse.json({ ok: true });
+}

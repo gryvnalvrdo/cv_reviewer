@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 
 export default function SettingsLoading() {
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       <div className="space-y-2">
         <Skeleton className="h-7 w-48" />
         <Skeleton className="h-3.5 w-96 max-w-full" />

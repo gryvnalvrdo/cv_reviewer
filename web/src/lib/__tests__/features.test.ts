@@ -9,6 +9,7 @@ import {
 } from "../share-token";
 import type { CandidateRecord, JobRecord } from "../types";
 import { normalizeWaSettings, renderWaTemplate } from "../wa-templates";
+import { buildShortlistPrintHtml } from "../print-shortlist";
 
 function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
   return {
@@ -154,5 +155,35 @@ describe("feature helpers", () => {
     assert.equal(report.summary.avgResponseHours, 4);
     assert.equal(report.byPlatform.length, 2);
     assert.equal(report.byJob[0]?.total, 2);
+  });
+
+  it("renders printable shortlist HTML and escapes special HTML characters", () => {
+    const html = buildShortlistPrintHtml({
+      companyName: "PT <Test> & Co",
+      jobTitle: "Finance & Accounting",
+      jobLocation: "Makassar",
+      generatedAtLabel: "25 November 2026",
+      items: [
+        {
+          nama: "Budi <script>alert(1)</script>",
+          score: 92,
+          stageLabel: "Shortlisted",
+          platformLabel: "Glints",
+          lokasi: "Makassar",
+          pengalaman: "4 tahun",
+          pendidikan: "S1 Akuntansi",
+          gaji: "Rp 5 jt",
+          phone: "6281234567890",
+          summary: "Berpengalaman membuat laporan keuangan bulanan.",
+          highlights: ["S1 Akuntansi", "Domisili sesuai"],
+        },
+      ],
+    });
+
+    assert.ok(html.includes("PT &lt;Test&gt; &amp; Co"));
+    assert.ok(html.includes("Finance &amp; Accounting"));
+    assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert.equal(html.includes("<script>alert(1)</script>"), false);
+    assert.ok(html.includes("92%"));
   });
 });

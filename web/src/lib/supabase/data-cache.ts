@@ -38,7 +38,7 @@ function getCacheStore(): WorkspaceCacheStore {
 }
 
 const JOB_STATS_SELECT =
-  "id, job_id, source_platform, stage, shortlisted, nama, lokasi, tabel_pengalaman, tabel_pendidikan, tentang_saya, pengalaman_kerja, pengalaman_raw, pendidikan, skill_kriteria, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, pengalaman_tahun, gaji_rp, usia, gender, jarak_km, terakhir_aktif";
+  "id, job_id, source_platform, stage, shortlisted, phone, whatsapp_invited_at, applied_at, nama, lokasi, tabel_pengalaman, tabel_pendidikan, tentang_saya, pengalaman_kerja, pengalaman_raw, pendidikan, skill_kriteria, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, pengalaman_tahun, gaji_rp, usia, gender, jarak_km, terakhir_aktif";
 
 const JOB_CANDIDATES_SELECT =
   "id, job_id, external_key, dedup_hash, source_platform, secondary_sources, stage, shortlisted, talent_pool, talent_tags, whatsapp_invited_at, interview_questions, nama, email, phone, usia, gender, lokasi, jarak_km, gaji_raw, gaji_rp, pengalaman_raw, pengalaman_tahun, tentang_saya, pengalaman_kerja, tabel_pengalaman, pendidikan, tabel_pendidikan, skill_kriteria, skills_list, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, ai_summary, cv_file_path, tanggal_melamar, terakhir_aktif, applied_at";

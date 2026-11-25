@@ -16,12 +16,12 @@ export default async function PublicApplyPage({
   const admin = createAdminClient();
   if (!admin) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl border border-amber-200 bg-white p-6 text-center space-y-2">
-          <h1 className="text-base font-bold text-slate-900">
+          <h1 className="text-base font-bold text-zinc-900">
             Portal Lamaran Belum Siap
           </h1>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-zinc-600">
             Admin HR perlu menambahkan{" "}
             <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> di
             konfigurasi server untuk mengaktifkan form lamaran publik.

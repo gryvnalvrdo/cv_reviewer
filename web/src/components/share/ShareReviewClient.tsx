@@ -3,17 +3,20 @@
 import * as React from "react";
 import {
   CheckCircle2,
+  Clock,
   FileText,
   MapPin,
   MessageSquare,
+  Printer,
   Send,
   ThumbsDown,
   ThumbsUp,
-  Clock,
 } from "lucide-react";
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
+import { PLATFORM_META, STAGE_META } from "@/lib/constants";
+import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import type { ManagerDecision } from "@/lib/share-token";
 import type { CandidateStage, EvaluationReason, PlatformSource } from "@/lib/types";
 
@@ -236,30 +239,73 @@ export function ShareReviewClient({
               </div>
             </div>
 
-            <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-xs font-medium shrink-0">
-              {(
-                [
-                  ["all", `Semua (${candidates.length})`],
-                  ["approved", `Interview (${approvedCount})`],
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const sourceList =
+                    visibleCandidates.length > 0 ? visibleCandidates : candidates;
+                  openShortlistPrintWindow({
+                    companyName: `Review Manager (${sharedBy})`,
+                    jobTitle,
+                    jobLocation,
+                    items: sourceList.map((c) => {
+                      const latestFb = (feedbacksByCand.get(c.id) || [])[0];
+                      return {
+                        nama: c.nama,
+                        score: c.score,
+                        stageLabel: STAGE_META[c.stage]?.label || c.stage,
+                        platformLabel:
+                          PLATFORM_META[c.source_platform]?.label ||
+                          c.source_platform,
+                        lokasi: c.lokasi,
+                        pengalaman: c.pengalaman_raw,
+                        pendidikan: c.educationLabel,
+                        gaji: c.gaji_raw,
+                        summary: c.ai_summary,
+                        highlights: [
+                          ...(latestFb
+                            ? [`Manager (${latestFb.reviewerName}): ${latestFb.decisionLabel}`]
+                            : []),
+                          ...c.reasons
+                            .filter((r) => r.passed)
+                            .slice(0, 4)
+                            .map((r) => r.text.replace(/^\[[^\]]+\]\s*/, "")),
+                        ],
+                      };
+                    }),
+                  });
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Cetak / PDF</span>
+              </Button>
+              <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-xs font-medium">
+                {(
                   [
-                    "pending",
-                    `Belum Direview (${candidates.length - reviewedCount})`,
-                  ],
-                ] as const
-              ).map(([mode, lbl]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setFilterMode(mode)}
-                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                    filterMode === mode
-                      ? "bg-white text-zinc-900 shadow-2xs"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
+                    ["all", `Semua (${candidates.length})`],
+                    ["approved", `Interview (${approvedCount})`],
+                    [
+                      "pending",
+                      `Belum Direview (${candidates.length - reviewedCount})`,
+                    ],
+                  ] as const
+                ).map(([mode, lbl]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setFilterMode(mode)}
+                    className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                      filterMode === mode
+                        ? "bg-white text-zinc-900 shadow-2xs"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

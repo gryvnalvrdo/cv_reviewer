@@ -6,10 +6,13 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Briefcase,
+  Calendar,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   MapPin,
+  MessageCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -30,11 +33,18 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { normalizePhone } from "@/lib/normalize";
 import type {
   CandidateStage,
   JobRecord,
   PlatformSource,
 } from "@/lib/types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_WA_SETTINGS,
+  renderWaTemplate,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 export interface JobCardStats {
   total: number;
@@ -43,6 +53,17 @@ export interface JobCardStats {
   interviewCount: number;
   highMatch: number;
   byPlatform: Partial<Record<PlatformSource, number>>;
+}
+
+export interface TodayInterviewPreview {
+  candidateId: string;
+  candidateName: string;
+  phone: string;
+  jobTitle: string;
+  jobSlug: string;
+  date: string;
+  time: string;
+  location: string;
 }
 
 export interface TopCandidatePreview {
@@ -63,11 +84,15 @@ export function JobsBoardClient({
   initialJobs,
   statsByJob,
   topCandidates,
+  todayInterviews = [],
+  waSettings = DEFAULT_WA_SETTINGS,
   isAdmin = false,
 }: {
   initialJobs: JobRecord[];
   statsByJob: Record<string, JobCardStats>;
   topCandidates: TopCandidatePreview[];
+  todayInterviews?: TodayInterviewPreview[];
+  waSettings?: WorkspaceWaSettings;
   isAdmin?: boolean;
 }) {
   const router = useRouter();
@@ -116,6 +141,27 @@ export function JobsBoardClient({
     (acc, s) => acc + s.shortlisted,
     0
   );
+
+  const shortlistJobs = jobs.filter(
+    (j) => (statsByJob[j.id]?.shortlisted || 0) > 0
+  );
+  const newJobs = jobs.filter((j) => (statsByJob[j.id]?.newCount || 0) > 0);
+  const matchJobs = jobs.filter((j) => (statsByJob[j.id]?.highMatch || 0) > 0);
+
+  const shortlistKpiHref =
+    shortlistJobs.length === 1
+      ? `/jobs/${shortlistJobs[0].slug}?stage=shortlisted&fit=all`
+      : shortlistJobs.length > 1
+        ? "/candidates?shortlisted=1"
+        : null;
+  const newKpiHref =
+    newJobs.length === 1
+      ? `/jobs/${newJobs[0].slug}?stage=new&fit=all`
+      : newJobs.length > 1
+        ? "/candidates?stage=new"
+        : null;
+  const matchKpiHref =
+    matchJobs.length === 1 ? `/jobs/${matchJobs[0].slug}?fit=matched70` : null;
 
   async function copyApplyLink(slug: string) {
     const origin =
@@ -229,7 +275,7 @@ export function JobsBoardClient({
         </div>
       </div>
 
-      <section className="rounded-xl border border-zinc-200 bg-white grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200">
+      <section className="rounded-xl border border-zinc-200 bg-white grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 overflow-hidden">
         <div className="px-5 py-4">
           <div className="text-xs font-medium text-zinc-500">
             Lowongan Aktif
@@ -238,34 +284,181 @@ export function JobsBoardClient({
             {activeJobsCount}
           </div>
         </div>
-        <div className="px-5 py-4">
-          <div className="text-xs font-medium text-zinc-500">
-            Perlu Ditinjau
+        {newKpiHref ? (
+          <Link
+            href={newKpiHref}
+            className="px-5 py-4 hover:bg-zinc-50 transition group block"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+              <span>Perlu Ditinjau</span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-zinc-900">
+                <span>Buka</span>
+                <ArrowRight className="h-3 w-3" />
+              </span>
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
+              {totalNewReview}
+            </div>
+          </Link>
+        ) : (
+          <div className="px-5 py-4">
+            <div className="text-xs font-medium text-zinc-500">
+              Perlu Ditinjau
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
+              {totalNewReview}
+            </div>
           </div>
-          <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
-            {totalNewReview}
+        )}
+        {matchKpiHref ? (
+          <Link
+            href={matchKpiHref}
+            className="px-5 py-4 hover:bg-zinc-50 transition group block"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+              <span>Skor Cocok ≥ 70%</span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-emerald-700">
+                <span>Buka</span>
+                <ArrowRight className="h-3 w-3" />
+              </span>
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
+              {totalHighMatch}
+            </div>
+          </Link>
+        ) : (
+          <div className="px-5 py-4">
+            <div className="text-xs font-medium text-zinc-500">
+              Skor Cocok ≥ 70%
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
+              {totalHighMatch}
+            </div>
           </div>
-        </div>
-        <div className="px-5 py-4">
-          <div className="text-xs font-medium text-zinc-500">
-            Skor Cocok ≥ 75%
+        )}
+        {shortlistKpiHref ? (
+          <Link
+            href={shortlistKpiHref}
+            className="px-5 py-4 hover:bg-amber-50/60 transition group block"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
+              <span>Ditandai Shortlist</span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-amber-700">
+                <span>Buka</span>
+                <ArrowRight className="h-3 w-3" />
+              </span>
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-amber-700 mt-1">
+              {totalShortlisted}
+            </div>
+          </Link>
+        ) : (
+          <div className="px-5 py-4">
+            <div className="text-xs font-medium text-zinc-500">
+              Ditandai Shortlist
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-amber-700 mt-1">
+              {totalShortlisted}
+            </div>
           </div>
-          <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
-            {totalHighMatch}
-          </div>
-        </div>
-        <div className="px-5 py-4">
-          <div className="text-xs font-medium text-zinc-500">
-            Ditandai Shortlist
-          </div>
-          <div className="font-mono-num text-2xl font-bold text-amber-700 mt-1">
-            {totalShortlisted}
-          </div>
-        </div>
+        )}
       </section>
 
-      <section className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      {todayInterviews.length > 0 && (
+        <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+          <div className="px-5 py-3 border-b border-zinc-200 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-zinc-700" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Interview Hari Ini ({todayInterviews.length})
+              </h2>
+              <span className="text-[11px] font-medium text-zinc-500">
+                · {waSettings.timezone}
+              </span>
+            </div>
+            <Link
+              href="/interviews"
+              className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 hover:text-zinc-950"
+            >
+              <span>Lihat Semua Jadwal</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          <div className="divide-y divide-zinc-200">
+            {todayInterviews.map((item) => {
+              const cleanedPhone = normalizePhone(item.phone);
+              const reminderHref =
+                cleanedPhone.length >= 9
+                  ? buildWhatsAppUrl(
+                      cleanedPhone,
+                      renderWaTemplate(waSettings, "reminder", {
+                        nama: item.candidateName,
+                        posisi: item.jobTitle,
+                        dateStr: item.date,
+                        timeStr: item.time,
+                        locationStr: item.location,
+                      }),
+                      "app"
+                    )
+                  : null;
+              return (
+                <div
+                  key={item.candidateId}
+                  className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-zinc-50/60 transition"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-zinc-900">
+                        {item.candidateName}
+                      </span>
+                      <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+                        {item.jobTitle}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+                      <span className="inline-flex items-center gap-1 font-mono-num text-zinc-800 font-medium">
+                        <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>
+                          {item.time} {waSettings.timezone}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 truncate max-w-xs">
+                        <MapPin className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                        <span className="truncate">{item.location}</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {reminderHref ? (
+                      <a
+                        href={reminderHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button variant="secondary" size="sm">
+                          <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Pengingat WA</span>
+                        </Button>
+                      </a>
+                    ) : null}
+                    <Link
+                      href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}&tab=interview`}
+                    >
+                      <Button variant="secondary" size="sm">
+                        <span>Buka Profil</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h2 className="text-sm font-semibold text-zinc-900">
             Daftar Posisi Lowongan ({filteredJobs.length})
           </h2>
@@ -301,31 +494,33 @@ export function JobsBoardClient({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari posisi atau kota..."
-                className="pl-9 h-9"
+                className="pl-9 h-9 bg-white"
               />
             </div>
           </div>
         </div>
 
         {filteredJobs.length === 0 ? (
-          <EmptyState
-            icon={<Briefcase className="h-5 w-5" />}
-            title="Belum ada lowongan yang cocok"
-            description="Buat lowongan baru seperti Finance, Admin, atau Marketing untuk mulai menampung pelamar."
-            actions={
-              <Button
-                onClick={() => {
-                  setEditingJob(null);
-                  setModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                <span>Buat Lowongan</span>
-              </Button>
-            }
-          />
+          <div className="p-4">
+            <EmptyState
+              icon={<Briefcase className="h-5 w-5" />}
+              title="Belum ada lowongan yang cocok"
+              description="Buat lowongan baru seperti Finance, Admin, atau Marketing untuk mulai menampung pelamar."
+              actions={
+                <Button
+                  onClick={() => {
+                    setEditingJob(null);
+                    setModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Buat Lowongan</span>
+                </Button>
+              }
+            />
+          </div>
         ) : (
-          <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200 overflow-hidden">
+          <div className="divide-y divide-zinc-200">
             {filteredJobs.map((job) => {
               const stats = statsByJob[job.id] || {
                 total: 0,
@@ -369,7 +564,7 @@ export function JobsBoardClient({
                             <PlatformBadge
                               key={plat}
                               platform={plat}
-                              secondaryCount={count}
+                              count={count}
                             />
                           ))}
                         </div>
@@ -378,33 +573,49 @@ export function JobsBoardClient({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-5 shrink-0">
-                    <div className="grid grid-cols-4 gap-4 text-center border-r border-zinc-200 pr-5">
-                      <div>
+                    <div className="grid grid-cols-4 gap-2 text-center border-r border-zinc-200 pr-4">
+                      <Link
+                        href={`/jobs/${job.slug}?fit=all`}
+                        className="rounded-lg px-2 py-1 hover:bg-zinc-100 transition"
+                        title="Lihat semua pelamar di posisi ini"
+                      >
                         <div className="font-mono-num text-sm font-bold text-zinc-900">
                           {stats.total}
                         </div>
                         <div className="text-[11px] text-zinc-500">Pelamar</div>
-                      </div>
-                      <div>
+                      </Link>
+                      <Link
+                        href={`/jobs/${job.slug}?stage=new&fit=all`}
+                        className="rounded-lg px-2 py-1 hover:bg-zinc-100 transition"
+                        title="Lihat pelamar yang perlu ditinjau"
+                      >
                         <div className="font-mono-num text-sm font-bold text-zinc-900">
                           {stats.newCount}
                         </div>
                         <div className="text-[11px] text-zinc-500">Baru</div>
-                      </div>
-                      <div>
+                      </Link>
+                      <Link
+                        href={`/jobs/${job.slug}?fit=matched70`}
+                        className="rounded-lg px-2 py-1 hover:bg-emerald-50 transition"
+                        title="Lihat pelamar lolos kriteria"
+                      >
                         <div className="font-mono-num text-sm font-bold text-emerald-700">
                           {stats.highMatch}
                         </div>
                         <div className="text-[11px] text-zinc-500">Cocok</div>
-                      </div>
-                      <div>
+                      </Link>
+                      <Link
+                        href={`/jobs/${job.slug}?stage=shortlisted&fit=all`}
+                        className="rounded-lg px-2 py-1 hover:bg-amber-50 transition"
+                        title="Langsung buka daftar Shortlist"
+                      >
                         <div className="font-mono-num text-sm font-bold text-amber-700">
                           {stats.shortlisted}
                         </div>
                         <div className="text-[11px] text-zinc-500">
                           Shortlist
                         </div>
-                      </div>
+                      </Link>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

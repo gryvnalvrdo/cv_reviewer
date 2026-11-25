@@ -32,7 +32,7 @@ import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
-import { PLATFORM_META } from "@/lib/constants";
+import { PLATFORM_META, REJECT_REASONS } from "@/lib/constants";
 import { cleanDisplayText } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
@@ -162,12 +162,21 @@ export function CandidateDrawer({
   const [reparsingCv, setReparsingCv] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deletingCandidate, setDeletingCandidate] = React.useState(false);
+  const [rejectPromptOpen, setRejectPromptOpen] = React.useState(false);
+  const [rejectReason, setRejectReason] = React.useState("");
+  const [rejectExtra, setRejectExtra] = React.useState("");
+  const [rejectAddPool, setRejectAddPool] = React.useState(false);
+  const [savingRejectReason, setSavingRejectReason] = React.useState(false);
   const cvInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     if (!candidate) return;
     setTab(initialTab);
     setPromptScheduleBanner(false);
+    setRejectPromptOpen(false);
+    setRejectReason("");
+    setRejectExtra("");
+    setRejectAddPool(Boolean(candidate.talent_pool));
     setConfirmDelete(false);
     setNotes([]);
     setHistory([]);
@@ -672,6 +681,53 @@ export function CandidateDrawer({
     }
   }
 
+  async function handleSaveRejectReason() {
+    if (!candidate) return;
+    const parts = [rejectReason.trim(), rejectExtra.trim()].filter(Boolean);
+    if (parts.length === 0) {
+      showToast("Pilih atau tulis alasan penolakan terlebih dahulu.", "error");
+      return;
+    }
+    const noteText = `[Alasan Ditolak] ${parts.join(" · ")}`;
+    setSavingRejectReason(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: noteText }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.note) {
+        showToast(data.error || "Gagal menyimpan alasan penolakan.", "error");
+        return;
+      }
+      setNotes((prev) => [data.note, ...prev]);
+
+      if (rejectAddPool && !candidate.talent_pool) {
+        const poolRes = await fetch(`/api/candidates/${candidate.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ talent_pool: true }),
+        });
+        if (poolRes.ok) {
+          onUpdateCandidate(candidate.id, { talent_pool: true });
+        }
+      }
+
+      setRejectPromptOpen(false);
+      showToast(
+        rejectAddPool
+          ? "Alasan penolakan dicatat & kandidat disimpan ke Talent Pool."
+          : "Alasan penolakan dicatat di tab Catatan.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingRejectReason(false);
+    }
+  }
+
   async function handleDeleteCandidate() {
     if (!candidate) return;
     setDeletingCandidate(true);
@@ -743,6 +799,14 @@ export function CandidateDrawer({
                 if (nextStage === "interview") {
                   setTab("interview");
                   setPromptScheduleBanner(true);
+                  setRejectPromptOpen(false);
+                } else if (nextStage === "rejected") {
+                  setRejectReason("");
+                  setRejectExtra("");
+                  setRejectAddPool(Boolean(candidate.talent_pool));
+                  setRejectPromptOpen(true);
+                } else {
+                  setRejectPromptOpen(false);
                 }
               }}
             >
@@ -808,6 +872,68 @@ export function CandidateDrawer({
       }
     >
       <div className="space-y-4">
+        {rejectPromptOpen && candidate.stage === "rejected" && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-rose-900">
+                Catat Alasan Penolakan (Opsional)
+              </span>
+              <button
+                type="button"
+                onClick={() => setRejectPromptOpen(false)}
+                className="text-[11px] text-rose-700 hover:underline cursor-pointer"
+              >
+                Lewati
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {REJECT_REASONS.map((reason) => {
+                const active = rejectReason === reason;
+                return (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setRejectReason(active ? "" : reason)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                      active
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    {reason}
+                  </button>
+                );
+              })}
+            </div>
+            <Input
+              compact
+              value={rejectExtra}
+              onChange={(e) => setRejectExtra(e.target.value)}
+              placeholder="Catatan tambahan singkat (opsional)..."
+              className="bg-white"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label className="inline-flex items-center gap-2 text-[11px] text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rejectAddPool}
+                  onChange={(e) => setRejectAddPool(e.target.checked)}
+                  className="rounded accent-zinc-900"
+                />
+                <span>Simpan juga ke Talent Pool sebagai cadangan</span>
+              </label>
+              <Button
+                variant="primary"
+                size="sm"
+                loading={savingRejectReason}
+                onClick={handleSaveRejectReason}
+              >
+                Simpan Alasan
+              </Button>
+            </div>
+          </div>
+        )}
+
         {history.length > 0 && (
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 space-y-1.5 text-xs text-zinc-900">
             <div className="flex items-center gap-1.5 font-semibold">
@@ -830,11 +956,11 @@ export function CandidateDrawer({
                     >
                       {h.job_title}
                     </Link>{" "}
-                    <span className="text-slate-500">
+                    <span className="text-zinc-500">
                       ({h.tanggal_melamar})
                     </span>
                     {h.latest_note ? (
-                      <div className="text-slate-600 mt-0.5">
+                      <div className="text-zinc-600 mt-0.5">
                         Catatan: {h.latest_note}
                       </div>
                     ) : null}
@@ -879,7 +1005,7 @@ export function CandidateDrawer({
 
         {tab === "profile" && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-xs">
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 {candidate.email ? (
                   <button
@@ -905,7 +1031,7 @@ export function CandidateDrawer({
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center gap-2 pt-1 border-t border-zinc-100">
                 <Input
                   compact
                   value={phoneDraft}
@@ -922,8 +1048,8 @@ export function CandidateDrawer({
                 </Button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                <span className="text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-100">
+                <span className="text-[11px] text-zinc-500">
                   Tag Talent Pool:
                 </span>
                 {(candidate.talent_tags || []).map((t) => (
@@ -946,14 +1072,14 @@ export function CandidateDrawer({
                       }
                     }}
                     placeholder="Tambah tag + Enter"
-                    className="h-6 rounded-md border border-slate-300 px-2 text-[11px] w-32"
+                    className="h-6 rounded-md border border-zinc-300 px-2 text-[11px] w-32"
                   />
                 </div>
               </div>
 
               {transferableJobs.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                  <span className="text-[11px] text-slate-500 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100">
+                  <span className="text-[11px] text-zinc-500 shrink-0">
                     Pindahkan ke lowongan lain:
                   </span>
                   <div className="flex-1 min-w-[170px]">
@@ -996,8 +1122,8 @@ export function CandidateDrawer({
             ) : null}
 
             {candidate.reasons.length > 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
                   Rincian Skor Kriteria
                 </div>
                 <div className="space-y-1.5">
@@ -1026,13 +1152,13 @@ export function CandidateDrawer({
                 className={`rounded-xl border p-4 space-y-1.5 ${
                   sec.accent
                     ? "border-emerald-200 bg-emerald-50/60"
-                    : "border-slate-200 bg-white"
+                    : "border-zinc-200 bg-white"
                 }`}
               >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
                   {sec.title}
                 </div>
-                <div className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">
+                <div className="text-xs text-zinc-800 whitespace-pre-line leading-relaxed">
                   <HighlightText
                     text={sec.content}
                     keywords={highlightKeywords}
@@ -1087,7 +1213,7 @@ export function CandidateDrawer({
         )}
 
         {tab === "cv" && (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
             <input
               ref={cvInputRef}
               type="file"
@@ -1112,7 +1238,7 @@ export function CandidateDrawer({
             ) : cvUrl ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-600">
+                  <span className="text-xs font-medium text-zinc-600">
                     Tautan privat aktif selama 5 menit.
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1152,11 +1278,11 @@ export function CandidateDrawer({
                   <iframe
                     src={`${cvUrl}#navpanes=0&view=FitH`}
                     title={`CV ${candidate.nama}`}
-                    className="w-full h-[76vh] rounded-lg border border-slate-200 bg-slate-100"
+                    className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-100"
                   />
                 ) : (
-                  <div className="py-10 text-center text-xs text-slate-500 space-y-2">
-                    <FileText className="h-8 w-8 mx-auto text-slate-400" />
+                  <div className="py-10 text-center text-xs text-zinc-500 space-y-2">
+                    <FileText className="h-8 w-8 mx-auto text-zinc-400" />
                     <p>
                       File berformat DOCX. Klik tombol Download di atas untuk
                       membuka dokumen asli.
@@ -1165,8 +1291,8 @@ export function CandidateDrawer({
                 )}
               </>
             ) : (
-              <div className="py-12 text-center text-xs text-slate-500 space-y-3">
-                <FileText className="h-8 w-8 mx-auto text-slate-300" />
+              <div className="py-12 text-center text-xs text-zinc-500 space-y-3">
+                <FileText className="h-8 w-8 mx-auto text-zinc-300" />
                 <p>
                   Kandidat ini berasal dari scrape profil{" "}
                   {PLATFORM_META[candidate.source_platform]?.label} tanpa
@@ -1279,7 +1405,7 @@ export function CandidateDrawer({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-slate-600">
+                  <label className="text-[11px] font-medium text-zinc-600">
                     No. WhatsApp Kandidat
                   </label>
                   <Input
@@ -1290,7 +1416,7 @@ export function CandidateDrawer({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-slate-600">
+                  <label className="text-[11px] font-medium text-zinc-600">
                     Tanggal Interview
                   </label>
                   <Input
@@ -1312,7 +1438,7 @@ export function CandidateDrawer({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-slate-600">
+                  <label className="text-[11px] font-medium text-zinc-600">
                     Jam ({waSettings.timezone})
                   </label>
                   <Input
@@ -1334,7 +1460,7 @@ export function CandidateDrawer({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-slate-600">
+                  <label className="text-[11px] font-medium text-zinc-600">
                     Lokasi / Link Meet
                   </label>
                   <Input
@@ -1481,7 +1607,7 @@ export function CandidateDrawer({
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
                   <Sparkles className="h-4 w-4 text-zinc-700" />
@@ -1512,12 +1638,12 @@ export function CandidateDrawer({
                   ))}
                 </div>
               ) : questions.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-zinc-500">
                   Klik tombol di atas untuk menyiapkan 5 pertanyaan tajam
                   berdasarkan pengalaman dan red flag kandidat ini.
                 </p>
               ) : (
-                <ol className="space-y-2 list-decimal pl-4 text-xs text-slate-800">
+                <ol className="space-y-2 list-decimal pl-4 text-xs text-zinc-800">
                   {questions.map((item, idx) => (
                     <li key={idx} className="leading-relaxed">
                       <span className="inline-block rounded bg-zinc-100 text-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold mr-1.5">
@@ -1532,10 +1658,10 @@ export function CandidateDrawer({
 
             <form
               onSubmit={handleSaveScorecard}
-              className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+              className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
-                <div className="text-xs font-semibold text-slate-900">
+                <div className="text-xs font-semibold text-zinc-900">
                   Scorecard Penilaian Interview (Skala 1 sampai 5)
                 </div>
                 {avgScorecard ? (
@@ -1562,7 +1688,7 @@ export function CandidateDrawer({
                       ] as const
                     ).map(([lbl, val, setter]) => (
                       <div key={lbl} className="space-y-1">
-                        <label className="text-[11px] font-medium text-slate-600 block">
+                        <label className="text-[11px] font-medium text-zinc-600 block">
                           {lbl}
                         </label>
                         <Select
@@ -1582,7 +1708,7 @@ export function CandidateDrawer({
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-start">
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-slate-600 block">
+                      <label className="text-[11px] font-medium text-zinc-600 block">
                         Rekomendasi Akhir
                       </label>
                       <Select
@@ -1598,7 +1724,7 @@ export function CandidateDrawer({
                       </Select>
                     </div>
                     <div className="sm:col-span-2 space-y-1">
-                      <label className="text-[11px] font-medium text-slate-600 block">
+                      <label className="text-[11px] font-medium text-zinc-600 block">
                         Ringkasan Hasil Interview
                       </label>
                       <Input
@@ -1621,14 +1747,14 @@ export function CandidateDrawer({
                   </div>
 
                   {scorecards.length > 0 && (
-                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="pt-2 border-t border-zinc-100 space-y-2">
                       {scorecards.map((sc) => (
                         <div
                           key={sc.id}
-                          className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-xs space-y-1"
+                          className="rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 text-xs space-y-1"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-zinc-900">
                               {sc.reviewer?.full_name || "Penilai"}
                             </span>
                             <span className="font-mono-num text-[11px] text-zinc-800 font-semibold">
@@ -1638,7 +1764,7 @@ export function CandidateDrawer({
                             </span>
                           </div>
                           {sc.notes ? (
-                            <p className="text-[11px] text-slate-600">
+                            <p className="text-[11px] text-zinc-600">
                               {sc.notes}
                             </p>
                           ) : null}
@@ -1656,9 +1782,9 @@ export function CandidateDrawer({
           <div className="space-y-4">
             <form
               onSubmit={handleAddNote}
-              className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+              className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2.5"
             >
-              <label className="text-xs font-semibold text-slate-800 block">
+              <label className="text-xs font-semibold text-zinc-800 block">
                 Tambah Catatan Kolaboratif HR / User
               </label>
               <Textarea
@@ -1697,8 +1823,8 @@ export function CandidateDrawer({
                 ))}
               </div>
             ) : notes.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs text-slate-500">
-                <MessageSquare className="h-6 w-6 mx-auto text-slate-300 mb-2" />
+              <div className="rounded-xl border border-dashed border-zinc-300 bg-white py-8 text-center text-xs text-zinc-500">
+                <MessageSquare className="h-6 w-6 mx-auto text-zinc-300 mb-2" />
                 Belum ada catatan tim untuk kandidat ini.
               </div>
             ) : (
@@ -1706,20 +1832,20 @@ export function CandidateDrawer({
                 {notes.map((n) => (
                   <div
                     key={n.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1"
+                    className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-semibold text-slate-900">
+                      <span className="font-semibold text-zinc-900">
                         {n.author?.full_name || "Anggota HR"}
                       </span>
-                      <span className="font-mono-num text-slate-400">
+                      <span className="font-mono-num text-zinc-400">
                         {new Date(n.created_at).toLocaleString("id-ID", {
                           dateStyle: "short",
                           timeStyle: "short",
                         })}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                    <p className="text-xs text-zinc-700 whitespace-pre-line leading-relaxed">
                       {n.note}
                     </p>
                   </div>

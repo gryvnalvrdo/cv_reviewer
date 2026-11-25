@@ -260,7 +260,7 @@ export function ImportHubClient({
   }
 
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">

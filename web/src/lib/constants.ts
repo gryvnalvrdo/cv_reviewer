@@ -40,7 +40,7 @@ export const PLATFORM_META: Record<
   },
   manual_upload: {
     label: "Upload PDF",
-    className: "bg-slate-100 text-slate-700 border-slate-300",
+    className: "bg-zinc-100 text-zinc-700 border-zinc-300",
   },
 };
 
@@ -50,7 +50,7 @@ export const STAGE_META: Record<
 > = {
   new: {
     label: "Baru Masuk",
-    className: "bg-slate-100 text-slate-700 border-slate-200",
+    className: "bg-zinc-100 text-zinc-700 border-zinc-200",
   },
   shortlisted: {
     label: "Shortlisted",
@@ -80,13 +80,22 @@ export const JOB_STATUS_META: Record<
   },
   draft: {
     label: "Draft",
-    className: "bg-slate-100 text-slate-700 border-slate-200",
+    className: "bg-zinc-100 text-zinc-700 border-zinc-200",
   },
   closed: {
     label: "Ditutup",
     className: "bg-rose-50 text-rose-700 border-rose-200",
   },
 };
+
+export const REJECT_REASONS: readonly string[] = [
+  "Ekspektasi gaji melebihi budget",
+  "Domisili terlalu jauh",
+  "Pengalaman belum sesuai",
+  "Kualifikasi pendidikan belum sesuai",
+  "Kurang responsif / mengundurkan diri",
+  "Posisi sudah terisi",
+];
 
 export const DEFAULT_WEIGHTS: ScreeningWeights = {
   edu: 35,

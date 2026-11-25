@@ -87,22 +87,22 @@ export function PublicApplyForm({
 
   if (refCode) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-6 text-center space-y-3 shadow-xs">
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-xl border border-zinc-200 bg-white p-6 text-center space-y-3 shadow-xs">
           <div className="mx-auto h-12 w-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <CheckCircle2 className="h-6 w-6" />
           </div>
-          <h1 className="text-lg font-bold text-slate-900">
+          <h1 className="text-lg font-bold text-zinc-900">
             Lamaran Anda Berhasil Dikirim!
           </h1>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-zinc-600 leading-relaxed">
             Terima kasih telah melamar untuk posisi <strong>{jobTitle}</strong>.
             Tim HR kami akan meninjau profil Anda dan menghubungi melalui
             WhatsApp atau Email apabila sesuai kualifikasi.
           </p>
-          <div className="rounded-lg bg-slate-50 border border-slate-200 py-2 px-3 text-xs">
+          <div className="rounded-lg bg-zinc-50 border border-zinc-200 py-2 px-3 text-xs">
             Kode Referensi:{" "}
-            <span className="font-mono-num font-bold text-slate-900">
+            <span className="font-mono-num font-bold text-zinc-900">
               {refCode}
             </span>
           </div>
@@ -112,14 +112,14 @@ export function PublicApplyForm({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4">
+    <div className="min-h-screen bg-zinc-50 py-8 px-4">
       <div className="max-w-xl mx-auto space-y-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-2 shadow-xs">
+        <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-2 shadow-xs">
           <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
             Form Lamaran Resmi
           </div>
-          <h1 className="text-xl font-bold text-slate-900">{jobTitle}</h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <h1 className="text-xl font-bold text-zinc-900">{jobTitle}</h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
             {department ? <span>Divisi {department}</span> : null}
             {location ? (
               <span className="inline-flex items-center gap-1">
@@ -129,7 +129,7 @@ export function PublicApplyForm({
             ) : null}
           </div>
           {description ? (
-            <p className="text-xs text-slate-600 pt-2 leading-relaxed whitespace-pre-line">
+            <p className="text-xs text-zinc-600 pt-2 leading-relaxed whitespace-pre-line">
               {description}
             </p>
           ) : null}
@@ -137,7 +137,7 @@ export function PublicApplyForm({
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-xs"
+          className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4 shadow-xs"
         >
           {errorMsg ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
@@ -157,7 +157,7 @@ export function PublicApplyForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Nama Lengkap *
               </label>
               <Input
@@ -169,7 +169,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Email Aktif *
               </label>
               <Input
@@ -182,7 +182,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 No. WhatsApp *
               </label>
               <Input
@@ -194,7 +194,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Domisili (Kota) *
               </label>
               <Input
@@ -206,7 +206,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Ekspektasi Gaji (Rp)
               </label>
               <Input
@@ -217,7 +217,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">Usia</label>
+              <label className="text-xs font-medium text-zinc-700">Usia</label>
               <Input
                 type="number"
                 min={16}
@@ -229,7 +229,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Gender
               </label>
               <Select
@@ -243,7 +243,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Pendidikan Terakhir & Jurusan *
               </label>
               <Input
@@ -255,7 +255,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Lama Pengalaman Kerja (Tahun)
               </label>
               <Input
@@ -269,7 +269,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Skill / Software Utama
               </label>
               <Input
@@ -280,7 +280,7 @@ export function PublicApplyForm({
             </div>
 
             <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-slate-700">
+              <label className="text-xs font-medium text-zinc-700">
                 Ringkasan Pengalaman Kerja
               </label>
               <Textarea
@@ -293,13 +293,13 @@ export function PublicApplyForm({
           </div>
 
           {questions.length > 0 && (
-            <div className="pt-3 border-t border-slate-200 space-y-3">
-              <div className="text-xs font-semibold text-slate-800">
+            <div className="pt-3 border-t border-zinc-200 space-y-3">
+              <div className="text-xs font-semibold text-zinc-800">
                 Pertanyaan Screening HR
               </div>
               {questions.map((q) => (
                 <div key={q.id} className="space-y-1">
-                  <label className="text-xs text-slate-700 block">
+                  <label className="text-xs text-zinc-700 block">
                     {q.label} {q.required ? "*" : ""}
                   </label>
                   <Input
@@ -319,7 +319,7 @@ export function PublicApplyForm({
           )}
 
           <div className="pt-2 space-y-1.5">
-            <label className="text-xs font-medium text-slate-700 block">
+            <label className="text-xs font-medium text-zinc-700 block">
               Upload CV (PDF atau DOCX, maks. 5 MB)
             </label>
             <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 p-4 text-xs text-zinc-600 cursor-pointer">

@@ -77,15 +77,26 @@ interface PersonScorecardRow {
 export function GlobalCandidatesClient({
   candidates,
   jobs,
+  initialStage = "all",
+  initialOnlyShortlisted = false,
+  initialOnlyTalentPool = false,
 }: {
   candidates: CandidateRecord[];
   jobs: Pick<JobRecord, "id" | "slug" | "title">[];
+  initialStage?: string;
+  initialOnlyShortlisted?: boolean;
+  initialOnlyTalentPool?: boolean;
 }) {
   const [query, setQuery] = React.useState("");
   const [jobFilter, setJobFilter] = React.useState("all");
   const [platformFilter, setPlatformFilter] = React.useState("all");
-  const [stageFilter, setStageFilter] = React.useState("all");
-  const [onlyTalentPool, setOnlyTalentPool] = React.useState(false);
+  const [stageFilter, setStageFilter] = React.useState(initialStage);
+  const [onlyShortlisted, setOnlyShortlisted] = React.useState(
+    initialOnlyShortlisted
+  );
+  const [onlyTalentPool, setOnlyTalentPool] = React.useState(
+    initialOnlyTalentPool
+  );
   const [onlyRepeat, setOnlyRepeat] = React.useState(false);
   const [page, setPage] = React.useState(1);
 
@@ -113,6 +124,13 @@ export function GlobalCandidatesClient({
     }
     return map;
   }, [candidates]);
+
+  const shortlistedCount = React.useMemo(
+    () =>
+      candidates.filter((c) => c.shortlisted || c.stage === "shortlisted")
+        .length,
+    [candidates]
+  );
 
   const repeatPersonCount = React.useMemo(() => {
     let total = 0;
@@ -165,6 +183,9 @@ export function GlobalCandidatesClient({
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return candidates.filter((c) => {
+      if (onlyShortlisted && !c.shortlisted && c.stage !== "shortlisted") {
+        return false;
+      }
       if (onlyTalentPool && !c.talent_pool) return false;
       if (onlyRepeat && (countByHash.get(c.dedup_hash || "") || 0) <= 1) {
         return false;
@@ -202,6 +223,7 @@ export function GlobalCandidatesClient({
     jobFilter,
     platformFilter,
     stageFilter,
+    onlyShortlisted,
     onlyTalentPool,
     onlyRepeat,
     countByHash,
@@ -210,7 +232,15 @@ export function GlobalCandidatesClient({
 
   React.useEffect(() => {
     setPage(1);
-  }, [query, jobFilter, platformFilter, stageFilter, onlyTalentPool, onlyRepeat]);
+  }, [
+    query,
+    jobFilter,
+    platformFilter,
+    stageFilter,
+    onlyShortlisted,
+    onlyTalentPool,
+    onlyRepeat,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = React.useMemo(() => {
@@ -226,16 +256,28 @@ export function GlobalCandidatesClient({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h1 className="text-[22px] leading-7 font-bold text-slate-900">
+          <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
             Semua Pelamar &amp; Talent Pool
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-zinc-500 mt-1">
             Cari pelamar lintas lowongan, pantau pelamar berulang, dan buka
             riwayat timeline lengkap tiap individu.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={onlyShortlisted ? "accent-star" : "secondary"}
+            size="sm"
+            onClick={() => setOnlyShortlisted((v) => !v)}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                onlyShortlisted ? "text-amber-500 fill-amber-400" : ""
+              }`}
+            />
+            <span>Shortlist ({shortlistedCount})</span>
+          </Button>
           <Button
             variant={onlyRepeat ? "primary" : "secondary"}
             size="sm"
@@ -250,7 +292,7 @@ export function GlobalCandidatesClient({
             onClick={() => setOnlyTalentPool((v) => !v)}
           >
             <Bookmark className="h-3.5 w-3.5" />
-            <span>Hanya Talent Pool (Cadangan)</span>
+            <span>Talent Pool</span>
           </Button>
         </div>
       </div>

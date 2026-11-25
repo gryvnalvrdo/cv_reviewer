@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BarChart3,
   Briefcase,
   Calendar,
   LogOut,
@@ -30,7 +29,6 @@ const NAV_ITEMS = [
   { href: "/jobs", label: "Lowongan", icon: Briefcase },
   { href: "/candidates", label: "Semua Pelamar", icon: Users },
   { href: "/interviews", label: "Jadwal Interview", icon: Calendar },
-  { href: "/analytics", label: "Laporan & Funnel", icon: BarChart3 },
   { href: "/import", label: "Tambah CV", icon: Upload },
   { href: "/settings", label: "Pengaturan", icon: Settings },
 ];

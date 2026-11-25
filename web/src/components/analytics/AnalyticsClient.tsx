@@ -12,9 +12,11 @@ import type { CandidateRecord, JobRecord } from "@/lib/types";
 export function AnalyticsClient({
   jobs,
   candidates,
+  embedded = false,
 }: {
   jobs: JobRecord[];
   candidates: CandidateRecord[];
+  embedded?: boolean;
 }) {
   const [jobFilter, setJobFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState<
@@ -45,17 +47,24 @@ export function AnalyticsClient({
   const maxFunnel = Math.max(1, report.summary.total);
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-6">
+    <div className={embedded ? "w-full space-y-5" : "w-full space-y-6"}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
-            Laporan &amp; Corong Rekrutmen
-          </h1>
-          <p className="text-xs text-zinc-500 mt-1">
+        {embedded ? (
+          <p className="text-xs text-zinc-500">
             Pantau rasio pelamar lolos kriteria, perbandingan kualitas sumber
             platform, dan kecepatan respons tim HR.
           </p>
-        </div>
+        ) : (
+          <div>
+            <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
+              Laporan &amp; Corong Rekrutmen
+            </h1>
+            <p className="text-xs text-zinc-500 mt-1">
+              Pantau rasio pelamar lolos kriteria, perbandingan kualitas sumber
+              platform, dan kecepatan respons tim HR.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="w-40">

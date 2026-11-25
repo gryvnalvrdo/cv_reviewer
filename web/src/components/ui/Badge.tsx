@@ -57,16 +57,20 @@ function PlatformIcon({ platform }: { platform: PlatformSource }) {
 export function PlatformBadge({
   platform,
   secondaryCount = 0,
+  count,
 }: {
   platform: PlatformSource;
   secondaryCount?: number;
+  count?: number;
 }) {
   const meta = PLATFORM_META[platform] || PLATFORM_META.manual_upload;
   return (
     <Badge className={meta.className}>
       <PlatformIcon platform={platform} />
       <span>{meta.label}</span>
-      {secondaryCount > 0 ? (
+      {typeof count === "number" && count > 0 ? (
+        <span className="font-mono-num opacity-80">· {count}</span>
+      ) : secondaryCount > 0 ? (
         <span className="font-mono-num opacity-80">+{secondaryCount}</span>
       ) : null}
     </Badge>

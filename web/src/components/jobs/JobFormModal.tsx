@@ -159,7 +159,7 @@ export function JobFormModal({
       <form id="job-form-modal" onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-xs font-medium text-zinc-700">
               Nama Posisi / Lowongan *
             </label>
             <Input
@@ -170,7 +170,7 @@ export function JobFormModal({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-xs font-medium text-zinc-700">
               Divisi / Departemen
             </label>
             <Input
@@ -180,7 +180,7 @@ export function JobFormModal({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-xs font-medium text-zinc-700">
               Lokasi Penempatan
             </label>
             <Input
@@ -190,7 +190,7 @@ export function JobFormModal({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-xs font-medium text-zinc-700">
               Status Lowongan
             </label>
             <Select
@@ -205,7 +205,7 @@ export function JobFormModal({
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-medium text-slate-700">
+          <label className="text-xs font-medium text-zinc-700">
             Deskripsi Singkat (Tampil di Smart Apply Link)
           </label>
           <Textarea
@@ -216,13 +216,13 @@ export function JobFormModal({
           />
         </div>
 
-        <div className="space-y-2 pt-2 border-t border-slate-200">
+        <div className="space-y-2 pt-2 border-t border-zinc-200">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-slate-800">
+              <div className="text-xs font-semibold text-zinc-800">
                 Pertanyaan Screening di Smart Apply Link
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-zinc-500">
                 Pelamar dari Facebook / LinkedIn / WA akan menjawab pertanyaan
                 ini sebelum mengirim CV.
               </div>
@@ -250,7 +250,7 @@ export function JobFormModal({
             {questions.map((q, idx) => (
               <div
                 key={q.id}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2"
+                className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2"
               >
                 <Input
                   compact
@@ -264,7 +264,7 @@ export function JobFormModal({
                   }
                   placeholder="Tulis pertanyaan screening HR..."
                 />
-                <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 whitespace-nowrap cursor-pointer">
+                <label className="inline-flex items-center gap-1 text-[11px] text-zinc-600 whitespace-nowrap cursor-pointer">
                   <input
                     type="checkbox"
                     checked={q.required}

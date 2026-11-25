@@ -1,6 +1,10 @@
 import { redirect } from "next/navigation";
 import { SettingsClient } from "@/components/settings/SettingsClient";
 import { getSessionProfile } from "@/lib/supabase/auth";
+import {
+  getCachedJobs,
+  getCachedJobStatsCandidates,
+} from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { Profile } from "@/lib/types";
@@ -19,7 +23,14 @@ export default async function SettingsPage({
   }
 
   const supabase = await createClient();
-  const [{ data: tokens }, { data: profiles }, waSettings] = await Promise.all([
+  const isAdmin = profile.role === "admin";
+  const [
+    { data: tokens },
+    { data: profiles },
+    waSettings,
+    analyticsJobs,
+    analyticsCandidates,
+  ] = await Promise.all([
     supabase
       .from("api_tokens")
       .select("id, label, last_used_at, revoked_at, created_at")
@@ -30,6 +41,8 @@ export default async function SettingsPage({
       .select("*")
       .order("created_at", { ascending: true }),
     getWorkspaceWaSettings(supabase),
+    isAdmin ? getCachedJobs() : Promise.resolve([]),
+    isAdmin ? getCachedJobStatsCandidates(supabase) : Promise.resolve([]),
   ]);
 
   return (
@@ -39,6 +52,8 @@ export default async function SettingsPage({
       initialTeam={(profiles || []) as Profile[]}
       initialWaSettings={waSettings}
       initialTab={sp.tab}
+      analyticsJobs={analyticsJobs}
+      analyticsCandidates={analyticsCandidates}
     />
   );
 }

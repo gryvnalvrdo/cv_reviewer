@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  BarChart3,
   Check,
   Copy,
   HardDrive,
@@ -16,6 +17,7 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
+import { AnalyticsClient } from "@/components/analytics/AnalyticsClient";
 import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput, Select, Textarea } from "@/components/ui/Input";
@@ -24,7 +26,13 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
-import type { ActivityLog, Profile, UserRole } from "@/lib/types";
+import type {
+  ActivityLog,
+  CandidateRecord,
+  JobRecord,
+  Profile,
+  UserRole,
+} from "@/lib/types";
 import {
   DEFAULT_WA_SETTINGS,
   renderWaTemplate,
@@ -43,9 +51,16 @@ interface TokenRow {
   created_at: string;
 }
 
-type SettingsTab = "team" | "activity" | "tokens" | "wa" | "storage";
+type SettingsTab =
+  | "team"
+  | "analytics"
+  | "activity"
+  | "tokens"
+  | "wa"
+  | "storage";
 
-function resolveInitialTab(raw?: string): SettingsTab {
+function resolveInitialTab(raw: string | undefined, isAdmin: boolean): SettingsTab {
+  if (raw === "analytics" && isAdmin) return "analytics";
   if (raw === "tokens" || raw === "activity" || raw === "wa" || raw === "storage") {
     return raw;
   }
@@ -67,17 +82,21 @@ export function SettingsClient({
   initialTeam,
   initialWaSettings = DEFAULT_WA_SETTINGS,
   initialTab,
+  analyticsJobs = [],
+  analyticsCandidates = [],
 }: {
   currentUser: Profile;
   initialTokens: TokenRow[];
   initialTeam: Profile[];
   initialWaSettings?: WorkspaceWaSettings;
   initialTab?: string;
+  analyticsJobs?: JobRecord[];
+  analyticsCandidates?: CandidateRecord[];
 }) {
   const router = useRouter();
   const { showToast } = useToast();
   const [tab, setTab] = React.useState<SettingsTab>(() =>
-    resolveInitialTab(initialTab)
+    resolveInitialTab(initialTab, currentUser.role === "admin")
   );
 
   const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
@@ -105,6 +124,9 @@ export function SettingsClient({
   const [updatingMemberId, setUpdatingMemberId] = React.useState<string | null>(
     null
   );
+  const [deleteMemberTarget, setDeleteMemberTarget] =
+    React.useState<Profile | null>(null);
+  const [deletingMember, setDeletingMember] = React.useState(false);
 
   React.useEffect(() => {
     setTeam(initialTeam);
@@ -301,6 +323,31 @@ export function SettingsClient({
     }
   }
 
+  async function handleDeleteMember() {
+    if (!deleteMemberTarget) return;
+    const display = deleteMemberTarget.full_name || deleteMemberTarget.email;
+    setDeletingMember(true);
+    try {
+      const res = await fetch(
+        `/api/team?user_id=${encodeURIComponent(deleteMemberTarget.id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus akun anggota tim.", "error");
+        return;
+      }
+      setTeam((prev) => prev.filter((m) => m.id !== deleteMemberTarget.id));
+      setDeleteMemberTarget(null);
+      router.refresh();
+      showToast(`Akun ${display} dihapus permanen.`, "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingMember(false);
+    }
+  }
+
   async function handleChangeOwnPassword(e: React.FormEvent) {
     e.preventDefault();
     if (selfPassNew.length < 8) {
@@ -419,6 +466,12 @@ export function SettingsClient({
   }> = [
     { key: "team", label: "Tim & Akun HR", icon: Shield },
     {
+      key: "analytics",
+      label: "Laporan & Funnel",
+      icon: BarChart3,
+      adminOnly: true,
+    },
+    {
       key: "activity",
       label: "Riwayat Aktivitas",
       icon: Activity,
@@ -440,14 +493,14 @@ export function SettingsClient({
   ];
 
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-5">
+    <div className="w-full space-y-5">
       <div>
         <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
           Pengaturan &amp; Tim HR
         </h1>
         <p className="text-xs text-zinc-500 mt-1">
-          Kelola akun anggota HR, pantau riwayat aktivitas, atur koneksi Ekstensi
-          Chrome, dan bersihkan file PDF lama.
+          Kelola tim HR, laporan rekrutmen, riwayat aktivitas, Ekstensi Chrome,
+          template WA, dan penyimpanan file PDF.
         </p>
       </div>
 
@@ -474,6 +527,14 @@ export function SettingsClient({
             );
           })}
       </div>
+
+      {tab === "analytics" && currentUser.role === "admin" && (
+        <AnalyticsClient
+          jobs={analyticsJobs}
+          candidates={analyticsCandidates}
+          embedded
+        />
+      )}
 
       {tab === "team" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
@@ -614,6 +675,17 @@ export function SettingsClient({
                               }
                             >
                               {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
+                              aria-label={`Hapus permanen ${display}`}
+                              title="Hapus akun permanen"
+                              disabled={updatingMemberId === m.id}
+                              onClick={() => setDeleteMemberTarget(m)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
                         ) : (
@@ -1344,6 +1416,48 @@ export function SettingsClient({
             />
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteMemberTarget)}
+        onClose={() => {
+          if (!deletingMember) setDeleteMemberTarget(null);
+        }}
+        title="Hapus Akun Anggota Permanen"
+        subtitle={
+          deleteMemberTarget
+            ? `Akun ${deleteMemberTarget.full_name || deleteMemberTarget.email} (${deleteMemberTarget.email}) akan dihapus permanen dan tidak lagi bisa masuk ke portal.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={deletingMember}
+              onClick={() => setDeleteMemberTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              loading={deletingMember}
+              onClick={handleDeleteMember}
+            >
+              Ya, Hapus Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-xs text-zinc-700 leading-relaxed">
+          <p>
+            Lowongan kerja, data pelamar, jadwal interview, dan catatan HR yang
+            pernah dibuat tetap aman tersimpan di sistem.
+          </p>
+          <p className="text-zinc-500">
+            Jika penonaktifan hanya bersifat sementara agar suatu saat akunnya
+            bisa diaktifkan lagi, gunakan tombol <strong>Nonaktifkan</strong>.
+          </p>
+        </div>
       </Modal>
     </div>
   );

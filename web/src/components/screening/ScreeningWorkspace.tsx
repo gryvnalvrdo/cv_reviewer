@@ -17,15 +17,17 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Filter,
   History,
   LayoutList,
+  ListChecks,
   MapPin,
   MessageCircle,
   MoreHorizontal,
   Paperclip,
+  Printer,
   Search,
   Share2,
-  SlidersHorizontal,
   Star,
   Trash2,
   UploadCloud,
@@ -43,13 +45,19 @@ import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
-import { mergeCriteria, PLATFORM_META } from "@/lib/constants";
+import {
+  mergeCriteria,
+  PLATFORM_META,
+  REJECT_REASONS,
+  STAGE_META,
+} from "@/lib/constants";
 import {
   buildCandidateMetaLine,
   extractCampusName,
   extractCleanEducation,
   extractCleanRole,
 } from "@/lib/format";
+import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import {
   getActiveHighlightKeywords,
   matchKeywordInText,
@@ -248,6 +256,10 @@ export function ScreeningWorkspace({
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const [confirmRejectLow, setConfirmRejectLow] = React.useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = React.useState(false);
+  const [bulkRejectOpen, setBulkRejectOpen] = React.useState(false);
+  const [bulkRejectReason, setBulkRejectReason] = React.useState("");
+  const [bulkRejectExtra, setBulkRejectExtra] = React.useState("");
+  const [bulkRejectPool, setBulkRejectPool] = React.useState(false);
   const [confirmDeleteJob, setConfirmDeleteJob] = React.useState(false);
   const [deletingJob, setDeletingJob] = React.useState(false);
   const [batchWaOpen, setBatchWaOpen] = React.useState(false);
@@ -867,6 +879,74 @@ export function ScreeningWorkspace({
     }
   }
 
+  function handlePrintShortlist() {
+    if (starredCandidates.length === 0) {
+      showToast("Belum ada kandidat Shortlist untuk dicetak.", "info");
+      return;
+    }
+    const ok = openShortlistPrintWindow({
+      companyName: waSettings.company_name,
+      jobTitle: job.title,
+      jobLocation: job.location,
+      items: starredCandidates.map((c) => ({
+        nama: c.nama,
+        score: c.score,
+        stageLabel: STAGE_META[c.stage]?.label || c.stage,
+        platformLabel: PLATFORM_META[c.source_platform]?.label || c.source_platform,
+        lokasi: c.lokasi || "",
+        pengalaman: c.pengalaman_raw || (c.pengalaman_tahun ? `${c.pengalaman_tahun} thn` : ""),
+        pendidikan: extractCleanEducation(c) || c.pendidikan || c.tabel_pendidikan || "",
+        gaji: c.gaji_raw || "",
+        phone: c.phone || "",
+        summary: c.ai_summary || "",
+        highlights: c.reasons
+          .filter((r) => r.passed)
+          .slice(0, 5)
+          .map((r) => r.text.replace(/^\[[^\]]+\]\s*/, "")),
+      })),
+    });
+    if (!ok) {
+      showToast(
+        "Popup cetak diblokir browser. Izinkan popup lalu coba lagi.",
+        "info"
+      );
+    }
+  }
+
+  async function handleConfirmBulkReject() {
+    const targetIds = Array.from(selectedIds);
+    if (targetIds.length === 0) return;
+    const reasonParts = [
+      bulkRejectReason.trim(),
+      bulkRejectExtra.trim(),
+    ].filter(Boolean);
+    const noteText =
+      reasonParts.length > 0 ? `[Alasan Ditolak] ${reasonParts.join(" · ")}` : "";
+
+    await runBulkAction(targetIds, {
+      stage: "rejected",
+      shortlisted: false,
+      ...(bulkRejectPool ? { talent_pool: true } : {}),
+    });
+
+    if (noteText) {
+      await Promise.all(
+        targetIds.map((id) =>
+          fetch(`/api/candidates/${id}/notes`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ note: noteText }),
+          }).catch(() => null)
+        )
+      );
+    }
+
+    setBulkRejectOpen(false);
+    setBulkRejectReason("");
+    setBulkRejectExtra("");
+    setBulkRejectPool(false);
+  }
+
   async function copyApplyLink() {
     const url = `${window.location.origin}/apply/${job.slug}?src=facebook`;
     await navigator.clipboard.writeText(url);
@@ -917,10 +997,6 @@ export function ScreeningWorkspace({
               <span className="font-mono-num text-zinc-700 font-medium">
                 {candidates.length} pelamar
               </span>
-              <span>·</span>
-              <span className="font-mono-num text-emerald-700 font-medium">
-                {passedWeightedCount} cocok
-              </span>
             </div>
           </div>
         </div>
@@ -955,12 +1031,14 @@ export function ScreeningWorkspace({
             size="sm"
             onClick={() => setShowCriteria((v) => !v)}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>Kriteria</span>
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>Syarat Loker</span>
             {activeMaxPoints > 0 ? (
-              <span className="font-mono-num text-[11px] opacity-75">
-                · {passedWeightedCount} cocok
-              </span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  showCriteria ? "bg-emerald-400" : "bg-emerald-500"
+                }`}
+              />
             ) : null}
           </Button>
 
@@ -1029,6 +1107,17 @@ export function ScreeningWorkspace({
                     >
                       <Share2 className="h-3.5 w-3.5 text-zinc-500" />
                       <span>Bagikan Shortlist ke Manager</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionsOpen(false);
+                        handlePrintShortlist();
+                      }}
+                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-zinc-500" />
+                      <span>Cetak / PDF Shortlist</span>
                     </button>
                   </>
                 )}
@@ -1255,7 +1344,7 @@ export function ScreeningWorkspace({
                 size="sm"
                 onClick={() => setFiltersOpen((v) => !v)}
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <Filter className="h-3.5 w-3.5" />
                 <span>
                   Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
                 </span>
@@ -1991,12 +2080,12 @@ export function ScreeningWorkspace({
                 variant="secondary"
                 size="sm"
                 loading={bulkBusy}
-                onClick={() =>
-                  void runBulkAction(Array.from(selectedIds), {
-                    stage: "rejected",
-                    shortlisted: false,
-                  })
-                }
+                onClick={() => {
+                  setBulkRejectReason("");
+                  setBulkRejectExtra("");
+                  setBulkRejectPool(false);
+                  setBulkRejectOpen(true);
+                }}
               >
                 Tolak
               </Button>
@@ -2058,7 +2147,72 @@ export function ScreeningWorkspace({
         onToggleShortlist={handleToggleShortlist}
         onChangeStage={handleChangeStage}
         onExportStarred={() => handleExportExcel(starredCandidates)}
+        onPrintShortlist={handlePrintShortlist}
       />
+
+      <Modal
+        open={bulkRejectOpen}
+        onClose={() => {
+          if (!bulkBusy) setBulkRejectOpen(false);
+        }}
+        title={`Tolak ${selectedIds.size} Pelamar`}
+        subtitle="Pilih alasan penolakan (opsional) agar riwayat penolakan tercatat rapi untuk tim HR."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={bulkBusy}
+              onClick={() => setBulkRejectOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              loading={bulkBusy}
+              onClick={handleConfirmBulkReject}
+            >
+              Konfirmasi Tolak
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {REJECT_REASONS.map((reason) => {
+              const active = bulkRejectReason === reason;
+              return (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setBulkRejectReason(active ? "" : reason)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    active
+                      ? "bg-zinc-900 text-white border-zinc-900"
+                      : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                  }`}
+                >
+                  {reason}
+                </button>
+              );
+            })}
+          </div>
+          <Input
+            compact
+            value={bulkRejectExtra}
+            onChange={(e) => setBulkRejectExtra(e.target.value)}
+            placeholder="Catatan tambahan singkat (opsional)..."
+          />
+          <label className="flex items-center gap-2 text-zinc-700 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={bulkRejectPool}
+              onChange={(e) => setBulkRejectPool(e.target.checked)}
+              className="rounded accent-zinc-900"
+            />
+            <span>Simpan juga ke Talent Pool sebagai cadangan</span>
+          </label>
+        </div>
+      </Modal>
 
       <BatchWaModal
         open={batchWaOpen}
