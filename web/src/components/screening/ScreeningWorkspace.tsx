@@ -2374,15 +2374,16 @@ export function ScreeningWorkspace({
       )}
 
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs w-[94vw] sm:w-auto max-w-[95vw]">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-3 py-2 flex flex-nowrap items-center gap-1.5 text-xs w-max max-w-[96vw] overflow-x-auto no-scrollbar">
           {confirmBulkDelete ? (
             <>
-              <span className="font-semibold text-rose-300">
+              <span className="font-semibold text-rose-300 whitespace-nowrap shrink-0">
                 Hapus permanen {selectedIds.size} pelamar?
               </span>
               <Button
                 variant="destructive"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() => void runBulkDelete(Array.from(selectedIds))}
               >
@@ -2392,19 +2393,20 @@ export function ScreeningWorkspace({
                 type="button"
                 disabled={bulkBusy}
                 onClick={() => setConfirmBulkDelete(false)}
-                className="px-2 py-1 text-zinc-300 hover:text-white cursor-pointer"
+                className="px-2 py-1 text-zinc-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
             </>
           ) : (
             <>
-              <span className="font-semibold pr-1">
+              <span className="font-semibold pr-1 whitespace-nowrap shrink-0">
                 {selectedIds.size} dipilih
               </span>
               <Button
                 variant="accent-star"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
                   void runBulkAction(Array.from(selectedIds), {
@@ -2419,6 +2421,7 @@ export function ScreeningWorkspace({
                 <Button
                   variant="secondary"
                   size="sm"
+                  className="shrink-0 whitespace-nowrap"
                   disabled={bulkBusy}
                   onClick={() => {
                     setCompareSource("selected");
@@ -2432,6 +2435,7 @@ export function ScreeningWorkspace({
               <Button
                 variant="secondary"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
                   void runBulkAction(Array.from(selectedIds), {
@@ -2444,6 +2448,7 @@ export function ScreeningWorkspace({
               <Button
                 variant="secondary"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 disabled={bulkBusy}
                 onClick={() => {
                   setBatchWaSource("selected");
@@ -2456,6 +2461,7 @@ export function ScreeningWorkspace({
               <Button
                 variant="secondary"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
                   void runBulkAction(Array.from(selectedIds), {
@@ -2468,6 +2474,7 @@ export function ScreeningWorkspace({
               <Button
                 variant="secondary"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() => {
                   setBulkRejectReason("");
@@ -2481,16 +2488,21 @@ export function ScreeningWorkspace({
               <Button
                 variant="destructive"
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 disabled={bulkBusy}
                 onClick={() => setConfirmBulkDelete(true)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Hapus</span>
               </Button>
+              <span
+                className="h-4 w-px bg-zinc-700 shrink-0 mx-0.5"
+                aria-hidden="true"
+              />
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="px-2 py-1 text-zinc-300 hover:text-white cursor-pointer"
+                className="px-2 py-1 text-zinc-300 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
               >
                 Batal
               </button>

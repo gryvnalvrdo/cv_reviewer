@@ -95,6 +95,7 @@ function TimelineSectionCard({
   rawText,
   keywords,
   subtitleIcon = "building",
+  compact = false,
 }: {
   title: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -102,6 +103,7 @@ function TimelineSectionCard({
   rawText: string;
   keywords: string[];
   subtitleIcon?: "building" | "badge";
+  compact?: boolean;
 }) {
   const entries = React.useMemo(() => parseTimelineEntries(rawText), [rawText]);
   const fallbackBlocks = React.useMemo(
@@ -118,7 +120,12 @@ function TimelineSectionCard({
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-      <div className="px-4 py-2.5 border-b border-zinc-100 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2">
+      <div
+        className={cn(
+          "border-b border-zinc-100 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2",
+          compact ? "px-3.5 py-2" : "px-4 py-2.5"
+        )}
+      >
         <div className="flex items-center gap-2">
           <Icon className="h-3.5 w-3.5 text-zinc-700 shrink-0" />
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
@@ -139,9 +146,9 @@ function TimelineSectionCard({
         </div>
       </div>
 
-      <div className="p-4">
+      <div className={compact ? "p-3.5" : "p-4"}>
         {entries.length > 0 ? (
-          <div className="space-y-5">
+          <div className={compact ? "space-y-4" : "space-y-5"}>
             {entries.map((entry, idx) => {
               const descBlocks = parseDescriptionLines(entry.descriptionLines);
               const isHighlightedNode = idx === 0 || entry.isCurrent;
@@ -162,7 +169,12 @@ function TimelineSectionCard({
                     )}
                   />
 
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5">
+                  <div
+                    className={cn(
+                      "flex flex-col gap-1.5",
+                      !compact && "sm:flex-row sm:items-start justify-between"
+                    )}
+                  >
                     <h4 className="text-[13px] font-bold text-zinc-950 leading-snug">
                       <HighlightText text={entry.title} keywords={keywords} />
                     </h4>
@@ -232,11 +244,13 @@ export function ProfileSectionsView({
   highlightKeywords,
   onTranslateProfile,
   translatingProfile = false,
+  compact = false,
 }: {
   candidate: ScoredCandidate;
   highlightKeywords: string[];
   onTranslateProfile?: () => Promise<void>;
   translatingProfile?: boolean;
+  compact?: boolean;
 }) {
   const hrQaItems = React.useMemo(
     () => parseHrQaItems(candidate.informasi_tambahan),
@@ -309,7 +323,7 @@ export function ProfileSectionsView({
   ].filter((item) => item.value.length > 0);
 
   return (
-    <div className="space-y-4">
+    <div className={compact ? "space-y-3" : "space-y-4"}>
       {showTranslatePrompt && (
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-zinc-700 min-w-0">
@@ -329,7 +343,12 @@ export function ProfileSectionsView({
       )}
 
       {quickFacts.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div
+          className={cn(
+            "grid grid-cols-2 gap-2",
+            !compact && "sm:grid-cols-4"
+          )}
+        >
           {quickFacts.map((fact) => (
             <div
               key={fact.label}
@@ -420,6 +439,7 @@ export function ProfileSectionsView({
         rawText={expSource}
         keywords={highlightKeywords}
         subtitleIcon="building"
+        compact={compact}
       />
 
       <TimelineSectionCard
@@ -428,6 +448,7 @@ export function ProfileSectionsView({
         rawText={eduSource}
         keywords={highlightKeywords}
         subtitleIcon="building"
+        compact={compact}
       />
 
       <TimelineSectionCard
@@ -436,6 +457,7 @@ export function ProfileSectionsView({
         rawText={cleanDisplayText(candidate.sertifikat)}
         keywords={highlightKeywords}
         subtitleIcon="badge"
+        compact={compact}
       />
 
       <TimelineSectionCard
@@ -444,6 +466,7 @@ export function ProfileSectionsView({
         rawText={cleanDisplayText(candidate.organisasi)}
         keywords={highlightKeywords}
         subtitleIcon="badge"
+        compact={compact}
       />
 
       {skillChips.length > 0 && (

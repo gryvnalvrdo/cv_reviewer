@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Download, MapPin, Printer, X } from "lucide-react";
+import { AlertTriangle, Download, Printer, X } from "lucide-react";
 import { PlatformBadge, ScorePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { HighlightText } from "@/components/ui/HighlightText";
 import { Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
+import { cn } from "@/lib/cn";
+import { localizeScrapedTerms } from "@/lib/format";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
+import { CriteriaEvaluationCard } from "./CriteriaEvaluationCard";
+import { ProfileSectionsView } from "./ProfileSectionsView";
 
 export function CompareModal({
   open,
@@ -32,13 +35,42 @@ export function CompareModal({
   onExportStarred: () => Promise<void>;
   onPrintShortlist?: () => void;
 }) {
+  const modalMaxWidth =
+    candidates.length <= 1
+      ? "max-w-xl"
+      : candidates.length === 2
+        ? "max-w-5xl"
+        : "max-w-7xl";
+
+  const isHorizontalScroll = candidates.length >= 4;
+
+  const gridContainerClass =
+    candidates.length <= 1
+      ? "grid grid-cols-1 gap-4"
+      : candidates.length === 2
+        ? "grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch"
+        : candidates.length === 3
+          ? "grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch"
+          : "flex items-stretch gap-4 overflow-x-auto snap-x snap-mandatory custom-scroll pb-2";
+
+  const cardClass = cn(
+    "rounded-xl border border-zinc-200 bg-zinc-50/70 flex flex-col overflow-hidden",
+    isHorizontalScroll
+      ? "w-[86vw] sm:w-[400px] shrink-0 snap-start h-[70dvh]"
+      : candidates.length === 1
+        ? "max-h-[72dvh]"
+        : candidates.length === 2
+          ? "md:max-h-[72dvh]"
+          : "lg:max-h-[72dvh]"
+  );
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={`${titlePrefix} (${candidates.length})`}
       subtitle="Bandingkan kualifikasi kandidat terbaik secara berdampingan sebelum mengundang interview."
-      maxWidthClass="max-w-7xl"
+      maxWidthClass={modalMaxWidth}
       headerActions={
         candidates.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -62,125 +94,116 @@ export function CompareModal({
         </div>
       ) : (
         <>
-          {candidates.length > 1 ? (
-            <p className="sm:hidden text-[11px] text-zinc-500 mb-2">
-              Geser ke samping untuk membandingkan {candidates.length} kandidat.
+          {isHorizontalScroll ? (
+            <p className="text-[11px] text-zinc-500 mb-2">
+              Geser ke samping untuk membandingkan semua {candidates.length} kandidat.
             </p>
           ) : null}
-          <div className="flex items-stretch gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory custom-scroll pb-2 min-h-[55vh] sm:min-h-[65vh]">
-            {candidates.map((c, idx) => (
-              <div
-                key={c.id}
-                className="w-[82vw] max-w-[320px] sm:w-[320px] shrink-0 snap-start rounded-xl border border-zinc-200 bg-zinc-50 flex flex-col overflow-hidden"
-              >
-              <div className="p-3.5 bg-white border-b border-zinc-200 space-y-2 shrink-0">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-zinc-900 truncate">
-                      #{idx + 1} {c.nama}
+          <div className={gridContainerClass}>
+            {candidates.map((c, idx) => {
+              const metaLine = [
+                c.usia ? `${c.usia} thn` : "",
+                localizeScrapedTerms(c.gender || ""),
+                c.lokasi || "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              return (
+                <div key={c.id} className={cardClass}>
+                  <div className="p-3.5 bg-white border-b border-zinc-200 space-y-2.5 shrink-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <div className="text-sm font-bold text-zinc-950 truncate">
+                            #{idx + 1} {c.nama}
+                          </div>
+                          <ScorePill score={c.score} />
+                        </div>
+                        <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                          {metaLine || "Lokasi tidak diisi"}
+                        </div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0"
+                        aria-label="Keluarkan dari perbandingan"
+                        onClick={() =>
+                          onRemoveCandidate
+                            ? onRemoveCandidate(c.id)
+                            : void onToggleShortlist(c.id, false)
+                        }
+                      >
+                        <X className="h-3.5 w-3.5 text-rose-600" />
+                      </Button>
                     </div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-1">
-                      <MapPin className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{c.lokasi || "Tidak diisi"}</span>
-                    </div>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    aria-label="Keluarkan dari perbandingan"
-                    onClick={() =>
-                      onRemoveCandidate
-                        ? onRemoveCandidate(c.id)
-                        : void onToggleShortlist(c.id, false)
-                    }
-                  >
-                    <X className="h-3.5 w-3.5 text-rose-600" />
-                  </Button>
-                </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <PlatformBadge
-                    platform={c.source_platform}
-                    secondaryCount={(c.secondary_sources || []).length}
-                  />
-                  <ScorePill score={c.score} />
-                </div>
-
-                <Select
-                  compact
-                  value={c.stage}
-                  onChange={(e) =>
-                    onChangeStage(c.id, e.target.value as CandidateStage)
-                  }
-                >
-                  <option value="new">Baru Masuk</option>
-                  <option value="shortlisted">Shortlisted</option>
-                  <option value="interview">Interview</option>
-                  <option value="offer">Offer</option>
-                  <option value="rejected">Ditolak</option>
-                </Select>
-              </div>
-
-              <div className="p-3 space-y-2.5 overflow-y-auto custom-scroll flex-1 text-xs">
-                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
-                    Ringkasan
-                  </div>
-                  <div>
-                    Gaji:{" "}
-                    <span className="font-mono-num font-semibold">
-                      {c.gaji_raw || "Tidak diisi"}
-                    </span>
-                  </div>
-                  <div>
-                    Pengalaman:{" "}
-                    <span className="font-semibold">
-                      {c.pengalaman_raw || `${c.pengalaman_tahun} thn`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
-                    Pendidikan
-                  </div>
-                  <div className="whitespace-pre-line text-zinc-800">
-                    <HighlightText
-                      text={c.pendidikan || c.tabel_pendidikan}
-                      keywords={highlightKeywords}
-                    />
-                  </div>
-                </div>
-
-                {c.informasi_tambahan ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-1">
-                    <div className="text-[10px] font-semibold uppercase text-emerald-800">
-                      Jawaban HRD
-                    </div>
-                    <div className="whitespace-pre-line text-zinc-800">
-                      <HighlightText
-                        text={c.informasi_tambahan}
-                        keywords={highlightKeywords}
+                    <div className="flex items-center gap-2">
+                      <PlatformBadge
+                        platform={c.source_platform}
+                        secondaryCount={(c.secondary_sources || []).length}
                       />
+                      <div className="flex-1 min-w-0">
+                        <Select
+                          compact
+                          value={c.stage}
+                          onChange={(e) =>
+                            onChangeStage(c.id, e.target.value as CandidateStage)
+                          }
+                        >
+                          <option value="new">Baru Masuk</option>
+                          <option value="shortlisted">Shortlisted</option>
+                          <option value="interview">Interview</option>
+                          <option value="offer">Offer</option>
+                          <option value="rejected">Ditolak</option>
+                        </Select>
+                      </div>
                     </div>
                   </div>
-                ) : null}
 
-                <div className="rounded-lg border border-zinc-200 bg-white p-2.5 space-y-1">
-                  <div className="text-[10px] font-semibold uppercase text-zinc-400">
-                    Pengalaman Kerja
-                  </div>
-                  <div className="whitespace-pre-line text-zinc-700 leading-relaxed">
-                    <HighlightText
-                      text={c.pengalaman_kerja || c.tabel_pengalaman}
-                      keywords={highlightKeywords}
+                  <div className="p-3.5 space-y-3 overflow-y-auto custom-scroll flex-1">
+                    {c.redFlags.length > 0 ? (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-800 flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>Indikator Red Flag Terdeteksi</span>
+                        </div>
+                        <div className="space-y-1">
+                          {c.redFlags.map((flag) => (
+                            <div
+                              key={flag.code}
+                              className="text-xs text-rose-900"
+                            >
+                              <strong>{flag.label}:</strong> {flag.detail}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {c.ai_summary ? (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
+                          Ringkasan AI CV Parser
+                        </div>
+                        <p className="text-xs text-zinc-800 leading-relaxed">
+                          {c.ai_summary}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    <CriteriaEvaluationCard reasons={c.reasons} columns={1} />
+
+                    <ProfileSectionsView
+                      candidate={c}
+                      highlightKeywords={highlightKeywords}
+                      compact
                     />
                   </div>
                 </div>
-              </div>
-            </div>
-          ))}
+              );
+            })}
           </div>
         </>
       )}
