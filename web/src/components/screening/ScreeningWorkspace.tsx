@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Filter,
   History,
+  LayoutList,
   ListChecks,
   MapPin,
   MessageCircle,
@@ -32,6 +33,7 @@ import {
   UploadCloud,
   X,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
@@ -222,6 +224,22 @@ export function ScreeningWorkspace({
   const [campusFilter, setCampusFilter] = React.useState(
     () => searchParams.get("campus") || "all"
   );
+  const [salaryFilter, setSalaryFilter] = React.useState<
+    "all" | "le_4m" | "le_5m" | "le_7m" | "le_10m" | "gt_10m" | "unspecified"
+  >(() => {
+    const sal = searchParams.get("sal");
+    return sal === "le_4m" ||
+      sal === "le_5m" ||
+      sal === "le_7m" ||
+      sal === "le_10m" ||
+      sal === "gt_10m" ||
+      sal === "unspecified"
+      ? sal
+      : "all";
+  });
+  const [skillFilter, setSkillFilter] = React.useState(
+    () => searchParams.get("skill") || "all"
+  );
   const [onlyWithCv, setOnlyWithCv] = React.useState(
     () => searchParams.get("cv") === "1"
   );
@@ -300,6 +318,8 @@ export function ScreeningWorkspace({
   const activeFilterCount =
     (platformFilter !== "all" ? 1 : 0) +
     (campusFilter !== "all" ? 1 : 0) +
+    (salaryFilter !== "all" ? 1 : 0) +
+    (skillFilter !== "all" ? 1 : 0) +
     (sortBy !== "score" ? 1 : 0) +
     (displayMode === "list" && quickCap !== 0 ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
@@ -383,6 +403,68 @@ export function ScreeningWorkspace({
       .map(([name, count]) => ({ name, count }));
   }, [allScored]);
 
+  const detectedSkills = React.useMemo(() => {
+    const labelByKey = new Map<string, string>();
+    for (const kw of criteria.skill_keywords) {
+      const cleaned = kw.trim();
+      if (cleaned.length >= 2 && !labelByKey.has(cleaned.toLowerCase())) {
+        labelByKey.set(cleaned.toLowerCase(), cleaned);
+      }
+    }
+    for (const c of allScored) {
+      const list = c.skills_list?.length
+        ? c.skills_list
+        : c.skill_kriteria.split(",");
+      for (const raw of list) {
+        const cleaned = raw.trim();
+        if (cleaned.length >= 2 && cleaned.length <= 40) {
+          const key = cleaned.toLowerCase();
+          if (!labelByKey.has(key)) {
+            labelByKey.set(key, cleaned);
+          }
+        }
+      }
+    }
+
+    const result: Array<{ name: string; count: number }> = [];
+    for (const [, label] of labelByKey) {
+      let count = 0;
+      for (const c of allScored) {
+        const haystack = [
+          c.skill_kriteria,
+          ...(c.skills_list || []),
+          c.pengalaman_kerja,
+          c.tentang_saya,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        if (matchKeywordInText(haystack, label)) {
+          count += 1;
+        }
+      }
+      if (count > 0) {
+        result.push({ name: label, count });
+      }
+    }
+
+    return result
+      .sort((a, b) => {
+        const aInCrit = criteria.skill_keywords.some(
+          (k) => k.toLowerCase() === a.name.toLowerCase()
+        )
+          ? 1
+          : 0;
+        const bInCrit = criteria.skill_keywords.some(
+          (k) => k.toLowerCase() === b.name.toLowerCase()
+        )
+          ? 1
+          : 0;
+        if (aInCrit !== bInCrit) return bInCrit - aInCrit;
+        return b.count - a.count;
+      })
+      .slice(0, 15);
+  }, [allScored, criteria.skill_keywords]);
+
   const withCvCount = React.useMemo(
     () => criteriaFiltered.filter((c) => Boolean(c.cv_file_path)).length,
     [criteriaFiltered]
@@ -435,6 +517,32 @@ export function ScreeningWorkspace({
           extractCampusName(c).toLowerCase() === campusFilter.toLowerCase()
       );
     }
+    if (salaryFilter !== "all") {
+      list = list.filter((c) => {
+        const sal = Number(c.gaji_rp || 0);
+        if (salaryFilter === "unspecified") return sal <= 0;
+        if (salaryFilter === "gt_10m") return sal > 10_000_000;
+        if (sal <= 0) return false;
+        if (salaryFilter === "le_4m") return sal <= 4_000_000;
+        if (salaryFilter === "le_5m") return sal <= 5_000_000;
+        if (salaryFilter === "le_7m") return sal <= 7_000_000;
+        if (salaryFilter === "le_10m") return sal <= 10_000_000;
+        return true;
+      });
+    }
+    if (skillFilter !== "all") {
+      list = list.filter((c) => {
+        const haystack = [
+          c.skill_kriteria,
+          ...(c.skills_list || []),
+          c.pengalaman_kerja,
+          c.tentang_saya,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return matchKeywordInText(haystack, skillFilter);
+      });
+    }
 
     if (sortBy !== "score") {
       list = [...list].sort((a, b) => {
@@ -464,6 +572,8 @@ export function ScreeningWorkspace({
     onlyInBudget,
     onlyUninvitedWa,
     campusFilter,
+    salaryFilter,
+    skillFilter,
     criteria.max_salary_rp,
     sortBy,
     quickCap,
@@ -480,6 +590,8 @@ export function ScreeningWorkspace({
     criteriaFitMode,
     platformFilter,
     campusFilter,
+    salaryFilter,
+    skillFilter,
     onlyWithCv,
     onlyInBudget,
     onlyUninvitedWa,
@@ -499,6 +611,8 @@ export function ScreeningWorkspace({
     if (stagePreset !== "all") params.set("stage", stagePreset);
     if (platformFilter !== "all") params.set("platform", platformFilter);
     if (campusFilter !== "all") params.set("campus", campusFilter);
+    if (salaryFilter !== "all") params.set("sal", salaryFilter);
+    if (skillFilter !== "all") params.set("skill", skillFilter);
     if (sortBy !== "score") params.set("sort", sortBy);
     if (quickCap > 0) params.set("cap", String(quickCap));
     if (onlyWithCv) params.set("cv", "1");
@@ -519,6 +633,8 @@ export function ScreeningWorkspace({
     stagePreset,
     platformFilter,
     campusFilter,
+    salaryFilter,
+    skillFilter,
     sortBy,
     quickCap,
     onlyWithCv,
@@ -1006,6 +1122,8 @@ export function ScreeningWorkspace({
     setQuickCap(0);
     setPlatformFilter("all");
     setCampusFilter("all");
+    setSalaryFilter("all");
+    setSkillFilter("all");
     setOnlyWithCv(false);
     setOnlyInBudget(false);
     setOnlyUninvitedWa(false);
@@ -1215,10 +1333,14 @@ export function ScreeningWorkspace({
         />
       )}
 
-      {candidates.length > 0 && displayMode !== "focus" && (
+      {candidates.length > 0 && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-          <div className="px-3.5 border-b border-zinc-200 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <div
+            className={`px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              displayMode !== "focus" ? "border-b border-zinc-200" : ""
+            }`}
+          >
+            <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden no-scrollbar min-w-0 flex-1">
               {(
                 [
                   ["all", "Semua", stageCounts.all],
@@ -1238,7 +1360,7 @@ export function ScreeningWorkspace({
                     key={key}
                     type="button"
                     onClick={() => setStagePreset(key)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-2.5 text-xs border-b-2 -mb-px transition cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-2.5 text-xs border-b-2 transition cursor-pointer whitespace-nowrap ${
                       active
                         ? "border-zinc-900 text-zinc-950 font-semibold"
                         : "border-transparent text-zinc-500 hover:text-zinc-900 font-medium"
@@ -1257,100 +1379,103 @@ export function ScreeningWorkspace({
               })}
             </div>
 
-            <span className="text-[11px] text-zinc-500 font-mono-num whitespace-nowrap shrink-0">
-              <strong className="text-zinc-900">{filtered.length}</strong> /{" "}
-              {allScored.length} pelamar
-            </span>
+            <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5 shrink-0 my-1.5 self-start sm:self-auto">
+              {(
+                [
+                  ["list", "Daftar", LayoutList],
+                  ["kanban", "Kanban", Columns3],
+                  ["focus", "Fokus", Zap],
+                ] as const
+              ).map(([mode, label, Icon]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setDisplayMode(mode)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                    displayMode === mode
+                      ? "bg-white text-zinc-900 shadow-2xs font-semibold"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center gap-2">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
-              <Input
-                compact
-                value={quickQuery}
-                onChange={(e) => setQuickQuery(e.target.value)}
-                placeholder="Cari nama, kampus, skill..."
-                className="pl-8"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {activeMaxPoints > 0 ? (
-                <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5 gap-0.5">
-                  {(
-                    [
-                      ["strict", `100% (${perfect100Count})`],
-                      ["matched70", `≥ 70% (${passedWeightedCount})`],
-                      ["all", `Semua (${allScored.length})`],
-                    ] as const
-                  ).map(([fitKey, fitLabel]) => (
-                    <button
-                      key={fitKey}
-                      type="button"
-                      onClick={() => setCriteriaFitMode(fitKey)}
-                      className={`whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] transition cursor-pointer ${
-                        criteriaFitMode === fitKey
-                          ? fitKey === "all"
-                            ? "bg-white text-zinc-900 font-semibold shadow-2xs"
-                            : "bg-white text-emerald-700 font-semibold shadow-2xs"
-                          : "text-zinc-600 font-medium hover:text-zinc-900"
-                      }`}
-                    >
-                      {fitLabel}
-                    </button>
-                  ))}
+          {displayMode !== "focus" && (
+            <>
+              <div className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                  <Input
+                    compact
+                    value={quickQuery}
+                    onChange={(e) => setQuickQuery(e.target.value)}
+                    placeholder="Cari nama, kampus, skill..."
+                    className="pl-8"
+                  />
                 </div>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setShowCriteria(true);
-                    setFiltersOpen(false);
-                  }}
-                >
-                  Atur Syarat Skor
-                </Button>
-              )}
 
-              <Button
-                variant={
-                  filtersOpen || activeFilterCount > 0 ? "primary" : "secondary"
-                }
-                size="sm"
-                onClick={() => {
-                  setFiltersOpen((v) => {
-                    const next = !v;
-                    if (next) setShowCriteria(false);
-                    return next;
-                  });
-                }}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                <span>
-                  Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-                </span>
-              </Button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {activeMaxPoints > 0 ? (
+                    <div className="w-full sm:w-52">
+                      <Select
+                        compact
+                        aria-label="Filter skor"
+                        value={criteriaFitMode}
+                        onChange={(e) =>
+                          setCriteriaFitMode(e.target.value as CriteriaFitMode)
+                        }
+                      >
+                        <option value="strict">
+                          Skor: Cocok 100% ({perfect100Count})
+                        </option>
+                        <option value="matched70">
+                          Skor: Lolos ≥ 70% ({passedWeightedCount})
+                        </option>
+                        <option value="all">
+                          Skor: Semua ({allScored.length})
+                        </option>
+                      </Select>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setShowCriteria(true);
+                        setFiltersOpen(false);
+                      }}
+                    >
+                      Atur Syarat Skor
+                    </Button>
+                  )}
 
-              <div className="w-36">
-                <Select
-                  compact
-                  aria-label="Mode tampilan"
-                  value={displayMode}
-                  onChange={(e) =>
-                    setDisplayMode(
-                      e.target.value as "list" | "kanban" | "focus"
-                    )
-                  }
-                >
-                  <option value="list">Tampilan: Daftar</option>
-                  <option value="kanban">Tampilan: Kanban</option>
-                  <option value="focus">Tampilan: Fokus</option>
-                </Select>
+                  <Button
+                    variant={
+                      filtersOpen || activeFilterCount > 0
+                        ? "primary"
+                        : "secondary"
+                    }
+                    size="sm"
+                    onClick={() => {
+                      setFiltersOpen((v) => {
+                        const next = !v;
+                        if (next) setShowCriteria(false);
+                        return next;
+                      });
+                    }}
+                  >
+                    <Filter className="h-3.5 w-3.5" />
+                    <span>
+                      Filter
+                      {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                    </span>
+                  </Button>
+                </div>
               </div>
-            </div>
-          </div>
 
           {stagePreset === "shortlisted" && starredCandidates.length > 0 && (
             <div className="border-t border-amber-200/80 bg-amber-50/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1470,6 +1595,48 @@ export function ScreeningWorkspace({
                     {detectedCampuses.map((camp) => (
                       <option key={camp.name} value={camp.name}>
                         {camp.name} ({camp.count})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+
+                <Select
+                  compact
+                  aria-label="Filter rentang gaji"
+                  value={salaryFilter}
+                  onChange={(e) =>
+                    setSalaryFilter(
+                      e.target.value as
+                        | "all"
+                        | "le_4m"
+                        | "le_5m"
+                        | "le_7m"
+                        | "le_10m"
+                        | "gt_10m"
+                        | "unspecified"
+                    )
+                  }
+                >
+                  <option value="all">Semua Rentang Gaji</option>
+                  <option value="le_4m">Gaji ≤ Rp 4 Jt</option>
+                  <option value="le_5m">Gaji ≤ Rp 5 Jt</option>
+                  <option value="le_7m">Gaji ≤ Rp 7 Jt</option>
+                  <option value="le_10m">Gaji ≤ Rp 10 Jt</option>
+                  <option value="gt_10m">Gaji &gt; Rp 10 Jt</option>
+                  <option value="unspecified">Gaji belum diisi</option>
+                </Select>
+
+                {detectedSkills.length > 0 && (
+                  <Select
+                    compact
+                    aria-label="Filter kata kunci skill"
+                    value={skillFilter}
+                    onChange={(e) => setSkillFilter(e.target.value)}
+                  >
+                    <option value="all">Semua Skill</option>
+                    {detectedSkills.map((sk) => (
+                      <option key={sk.name} value={sk.name}>
+                        {sk.name} ({sk.count})
                       </option>
                     ))}
                   </Select>
@@ -1597,6 +1764,39 @@ export function ScreeningWorkspace({
                   <X className="h-3 w-3" />
                 </button>
               )}
+              {salaryFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSalaryFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>
+                    Gaji:{" "}
+                    {salaryFilter === "le_4m"
+                      ? "≤ 4 Jt"
+                      : salaryFilter === "le_5m"
+                        ? "≤ 5 Jt"
+                        : salaryFilter === "le_7m"
+                          ? "≤ 7 Jt"
+                          : salaryFilter === "le_10m"
+                            ? "≤ 10 Jt"
+                            : salaryFilter === "gt_10m"
+                              ? "> 10 Jt"
+                              : "Belum diisi"}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {skillFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSkillFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>Skill: {skillFilter}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
               {onlyWithCv && (
                 <button
                   type="button"
@@ -1635,6 +1835,8 @@ export function ScreeningWorkspace({
                 Reset semua
               </button>
             </div>
+          )}
+            </>
           )}
         </section>
       )}
@@ -1701,42 +1903,15 @@ export function ScreeningWorkspace({
           }
         />
       ) : displayMode === "focus" ? (
-        <div className="space-y-3">
-          <div className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-zinc-700">
-              <span className="font-semibold text-zinc-900">Mode Fokus</span>
-              <span className="text-zinc-400">·</span>
-              <span className="font-mono-num text-zinc-600">
-                {filtered.length} pelamar
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setDisplayMode("kanban")}
-              >
-                Kanban
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setDisplayMode("list")}
-              >
-                Kembali ke Daftar
-              </Button>
-            </div>
-          </div>
-          <SpeedReviewView
-            candidates={filtered}
-            jobTitle={job.title}
-            highlightKeywords={highlightKeywords}
-            onToggleShortlist={handleToggleShortlist}
-            onChangeStage={handleChangeStage}
-            onToggleTalentPool={handleToggleTalentPool}
-            onOpenFullDrawer={(id) => setActiveCandidateId(id)}
-          />
-        </div>
+        <SpeedReviewView
+          candidates={filtered}
+          jobTitle={job.title}
+          highlightKeywords={highlightKeywords}
+          onToggleShortlist={handleToggleShortlist}
+          onChangeStage={handleChangeStage}
+          onToggleTalentPool={handleToggleTalentPool}
+          onOpenFullDrawer={(id) => setActiveCandidateId(id)}
+        />
       ) : displayMode === "kanban" ? (
         <KanbanPipelineView
           candidates={filtered}

@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { normalizeIncomingCandidate } from "@/lib/normalize";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
@@ -80,6 +82,13 @@ export async function POST(request: Request) {
   );
 
   invalidateWorkspaceCache(job_id);
+
+  if (summary.ids.length > 0) {
+    after(async () => {
+      const client = createAdminClient() || supabase;
+      await translateImportedCandidatesInBackground(client, job_id, summary.ids);
+    });
+  }
 
   await recordActivity(supabase, profile, {
     action: "import_json",

@@ -937,7 +937,20 @@ export function CandidateDrawer({
       }
     >
       <div className="space-y-4">
-        {rejectPromptOpen && candidate.stage === "rejected" && (
+        {rejectPromptOpen && candidate.stage === "rejected" && (() => {
+          const cleanRejectPhone = normalizePhone(candidate.phone);
+          const rejectWaHref =
+            cleanRejectPhone.length >= 9
+              ? buildWhatsAppUrl(
+                  cleanRejectPhone,
+                  renderWaTemplate(waSettings, "reject", {
+                    nama: candidate.nama,
+                    posisi: jobTitle,
+                  }),
+                  waMode
+                )
+              : null;
+          return (
           <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-rose-900">
@@ -987,17 +1000,32 @@ export function CandidateDrawer({
                 />
                 <span>Simpan juga ke Talent Pool sebagai cadangan</span>
               </label>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={savingRejectReason}
-                onClick={handleSaveRejectReason}
-              >
-                Simpan Alasan
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {rejectWaHref ? (
+                  <a
+                    href={rejectWaHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="secondary" size="sm">
+                      <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Kirim WA Penolakan</span>
+                    </Button>
+                  </a>
+                ) : null}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={savingRejectReason}
+                  onClick={handleSaveRejectReason}
+                >
+                  Simpan Alasan
+                </Button>
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {history.length > 0 && (
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 space-y-1.5 text-xs text-zinc-900">

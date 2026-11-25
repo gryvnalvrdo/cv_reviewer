@@ -8,10 +8,17 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import type { JobRecord, JobStatus, ScreeningQuestion } from "@/lib/types";
 
+export interface CopyableJobOption {
+  id: string;
+  title: string;
+  screening_questions?: ScreeningQuestion[];
+}
+
 export function JobFormModal({
   open,
   onClose,
   editingJob,
+  copyableJobs = [],
   isAdmin = false,
   onSaved,
   onDeleted,
@@ -19,6 +26,7 @@ export function JobFormModal({
   open: boolean;
   onClose: () => void;
   editingJob?: JobRecord | null;
+  copyableJobs?: CopyableJobOption[];
   isAdmin?: boolean;
   onSaved: (job: JobRecord, isEdit: boolean) => void;
   onDeleted?: (jobId: string) => void;
@@ -29,6 +37,7 @@ export function JobFormModal({
   const [location, setLocation] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [status, setStatus] = React.useState<JobStatus>("active");
+  const [copyFromJobId, setCopyFromJobId] = React.useState("");
   const [questions, setQuestions] = React.useState<ScreeningQuestion[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -37,6 +46,7 @@ export function JobFormModal({
   React.useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
+    setCopyFromJobId("");
     if (editingJob) {
       setTitle(editingJob.title);
       setDepartment(editingJob.department || "");
@@ -82,6 +92,9 @@ export function JobFormModal({
           location: location.trim(),
           description: description.trim(),
           status,
+          ...(!isEdit && copyFromJobId
+            ? { copy_criteria_from_job_id: copyFromJobId }
+            : {}),
           screening_questions: questions.filter((q) => q.label.trim()),
         }),
       });
@@ -157,6 +170,51 @@ export function JobFormModal({
       }
     >
       <form id="job-form-modal" onSubmit={handleSubmit} className="space-y-4">
+        {!editingJob && copyableJobs.length > 0 && (
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 space-y-1.5">
+            <label
+              htmlFor="copy-job-criteria-select"
+              className="text-xs font-medium text-zinc-700 block"
+            >
+              Salin Syarat Skor &amp; Pertanyaan dari Lowongan Lain (Opsional)
+            </label>
+            <Select
+              id="copy-job-criteria-select"
+              compact
+              value={copyFromJobId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setCopyFromJobId(nextId);
+                const src = copyableJobs.find((j) => j.id === nextId);
+                if (
+                  src &&
+                  Array.isArray(src.screening_questions) &&
+                  src.screening_questions.length > 0
+                ) {
+                  setQuestions(
+                    src.screening_questions.map((q, idx) => ({
+                      id: `q${Date.now()}_${idx}`,
+                      label: q.label,
+                      required: q.required,
+                    }))
+                  );
+                }
+              }}
+            >
+              <option value="">Mulai dari kriteria kosong</option>
+              {copyableJobs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  Salin dari: {j.title}
+                </option>
+              ))}
+            </Select>
+            <p className="text-[11px] text-zinc-500">
+              Syarat penyaringan dan pertanyaan form akan disalin dan tetap bisa
+              diubah nanti.
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-xs font-medium text-zinc-700">

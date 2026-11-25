@@ -46,9 +46,13 @@ export default async function JobsPage() {
 
   const tzIana =
     TIMEZONE_CONFIG[waSettings.timezone]?.iana || TIMEZONE_CONFIG.WITA.iana;
+  const nowDate = new Date();
   const todayYmd = new Intl.DateTimeFormat("en-CA", {
     timeZone: tzIana,
-  }).format(new Date());
+  }).format(nowDate);
+  const tomorrowYmd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tzIana,
+  }).format(new Date(nowDate.getTime() + 86_400_000));
 
   const todayInterviews: TodayInterviewPreview[] = [];
   const seenScheduleCands = new Set<string>();
@@ -67,7 +71,7 @@ export default async function JobsPage() {
     const parsed = parseInterviewScheduleNote(rawNote, waSettings.timezone);
     if (!parsed) continue;
     seenScheduleCands.add(candId);
-    if (parsed.date !== todayYmd) continue;
+    if (parsed.date !== todayYmd && parsed.date !== tomorrowYmd) continue;
     todayInterviews.push({
       candidateId: cand.id,
       candidateName: cand.nama,
@@ -77,9 +81,13 @@ export default async function JobsPage() {
       date: parsed.date,
       time: parsed.time,
       location: parsed.location,
+      dayType: parsed.date === todayYmd ? "today" : "tomorrow",
     });
   }
-  todayInterviews.sort((a, b) => a.time.localeCompare(b.time));
+  todayInterviews.sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    return dateCmp !== 0 ? dateCmp : a.time.localeCompare(b.time);
+  });
 
   for (const j of jobs) {
     statsByJob[j.id] = {

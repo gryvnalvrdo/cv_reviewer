@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Calendar,
   CalendarPlus,
+  Check,
   ChevronDown,
   Clock,
   Download,
@@ -158,6 +159,10 @@ export function InterviewsClient({
     "keep_interview" | "revert_shortlist"
   >("revert_shortlist");
   const [cancellingSched, setCancellingSched] = React.useState(false);
+  const [batchReminderOpen, setBatchReminderOpen] = React.useState(false);
+  const [remindedIds, setRemindedIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
 
   React.useEffect(() => {
     setScheduledList(scheduled);
@@ -195,6 +200,12 @@ export function InterviewsClient({
         .filter((s) => s.date >= today)
         .sort((a, b) => a.slotKey.localeCompare(b.slotKey)),
     [scheduledList, today]
+  );
+
+  const tomorrow = React.useMemo(() => getTomorrowYmd(), []);
+  const tomorrowItems = React.useMemo(
+    () => upcoming.filter((s) => s.date === tomorrow),
+    [upcoming, tomorrow]
   );
 
   const past = React.useMemo(
@@ -409,9 +420,26 @@ export function InterviewsClient({
       ) : (
         <>
           <section className="space-y-3">
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Agenda Mendatang &amp; Hari Ini ({upcoming.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Agenda Mendatang &amp; Hari Ini ({upcoming.length})
+              </h2>
+              {tomorrowItems.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 font-medium">
+                    Besok (H-1) ada {tomorrowItems.length} interview
+                  </span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setBatchReminderOpen(true)}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Kirim Pengingat WA Besok</span>
+                  </Button>
+                </div>
+              )}
+            </div>
 
             {upcoming.length === 0 ? (
               <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-500">
@@ -470,13 +498,26 @@ export function InterviewsClient({
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-600">
-                          <span className="inline-flex items-center gap-1 font-medium text-zinc-800">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-800">
                             <Calendar className="h-3.5 w-3.5 text-zinc-500" />
                             <span>
                               {item.date === today
                                 ? "Hari Ini"
-                                : formatReadableDate(item.date)}
+                                : item.date === tomorrow
+                                  ? "Besok (H-1)"
+                                  : formatReadableDate(item.date)}
                             </span>
+                            {(item.date === today || item.date === tomorrow) && (
+                              <span
+                                className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  item.date === today
+                                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                                    : "bg-amber-50 border-amber-200 text-amber-800"
+                                }`}
+                              >
+                                {item.date === today ? "Hari Ini" : "H-1"}
+                              </span>
+                            )}
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono-num">
                             <Clock className="h-3.5 w-3.5 text-zinc-500" />
@@ -865,6 +906,96 @@ export function InterviewsClient({
                 </div>
               </button>
             </div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={batchReminderOpen}
+        onClose={() => setBatchReminderOpen(false)}
+        title={`Pengingat WA Interview Besok (${tomorrowItems.length})`}
+        subtitle={`Kirim pesan pengingat H-1 untuk jadwal tanggal ${formatReadableDate(tomorrow)}.`}
+        footer={
+          <Button variant="secondary" onClick={() => setBatchReminderOpen(false)}>
+            Tutup
+          </Button>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
+            WhatsApp membuka satu chat per kandidat. Klik <strong>Buka WA</strong> lalu kirim pesan pada tiap chat.
+          </div>
+          <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white overflow-hidden">
+            {tomorrowItems.map((item) => {
+              const cleanPhone = normalizePhone(item.phone);
+              const waHref =
+                cleanPhone.length >= 9
+                  ? buildWhatsAppUrl(
+                      cleanPhone,
+                      renderWaTemplate(waSettings, "reminder", {
+                        nama: item.candidateName,
+                        posisi: item.jobTitle,
+                        dateStr: item.date,
+                        timeStr: item.time,
+                        locationStr: item.location,
+                      }),
+                      "app"
+                    )
+                  : null;
+              const isSent = remindedIds.has(item.candidateId);
+              return (
+                <div
+                  key={item.id}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-zinc-900 truncate">
+                      {item.candidateName}
+                    </div>
+                    <div className="text-[11px] text-zinc-500 truncate">
+                      {item.jobTitle} · {item.time} {waSettings.timezone} ·{" "}
+                      {item.location}
+                    </div>
+                  </div>
+                  {waHref ? (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        setRemindedIds((prev) => {
+                          const next = new Set(prev);
+                          next.add(item.candidateId);
+                          return next;
+                        })
+                      }
+                      className="shrink-0"
+                    >
+                      <Button
+                        variant={isSent ? "secondary" : "primary"}
+                        size="sm"
+                      >
+                        {isSent ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Terbuka</span>
+                          </>
+                        ) : (
+                          <>
+                            <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                            <span>Buka WA</span>
+                          </>
+                        )}
+                      </Button>
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-zinc-400 shrink-0">
+                      Nomor tidak valid
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </Modal>

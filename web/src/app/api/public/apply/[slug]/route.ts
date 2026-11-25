@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { parseCvDocument } from "@/lib/ai-cv-parser";
+import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import {
   normalizeIncomingCandidate,
@@ -174,20 +175,25 @@ export async function POST(
   invalidateWorkspaceCache(job.id);
 
   const candidateId = summary.ids[0];
-  if (candidateId && pdfBufferForEnrich) {
+  if (candidateId) {
     const fileToParse = pdfBufferForEnrich;
     after(async () => {
       try {
-        const { data: enriched } = await parseCvDocument(fileToParse);
-        await admin
-          .from("candidates")
-          .update({
-            ai_summary: enriched.ai_summary || undefined,
-            sertifikat: enriched.sertifikat || undefined,
-            organisasi: enriched.organisasi || undefined,
-          })
-          .eq("id", candidateId)
-          .eq("ai_summary", "");
+        if (fileToParse) {
+          const { data: enriched } = await parseCvDocument(fileToParse);
+          await admin
+            .from("candidates")
+            .update({
+              ai_summary: enriched.ai_summary || undefined,
+              sertifikat: enriched.sertifikat || undefined,
+              organisasi: enriched.organisasi || undefined,
+            })
+            .eq("id", candidateId)
+            .eq("ai_summary", "");
+        }
+        await translateImportedCandidatesInBackground(admin, job.id, [
+          candidateId,
+        ]);
       } catch {
       }
     });

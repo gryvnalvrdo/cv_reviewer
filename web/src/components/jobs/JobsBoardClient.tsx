@@ -65,6 +65,7 @@ export interface TodayInterviewPreview {
   date: string;
   time: string;
   location: string;
+  dayType?: "today" | "tomorrow";
 }
 
 export interface TopCandidatePreview {
@@ -386,13 +387,26 @@ export function JobsBoardClient({
         )}
       </section>
 
-      {todayInterviews.length > 0 && (
+      {todayInterviews.length > 0 && (() => {
+        const hasToday = todayInterviews.some(
+          (item) => (item.dayType || "today") === "today"
+        );
+        const hasTomorrow = todayInterviews.some(
+          (item) => item.dayType === "tomorrow"
+        );
+        const cardTitle =
+          hasToday && hasTomorrow
+            ? `Interview Hari Ini & Besok · H-1 (${todayInterviews.length})`
+            : hasToday
+              ? `Interview Hari Ini (${todayInterviews.length})`
+              : `Pengingat Interview Besok · H-1 (${todayInterviews.length})`;
+        return (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
           <div className="px-5 py-3 border-b border-zinc-200 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-zinc-700" strokeWidth={1.75} />
               <h2 className="text-sm font-semibold text-zinc-900">
-                Interview Hari Ini ({todayInterviews.length})
+                {cardTitle}
               </h2>
               <span className="text-[11px] font-medium text-zinc-500">
                 · {waSettings.timezone}
@@ -408,6 +422,7 @@ export function JobsBoardClient({
           </div>
           <div className="divide-y divide-zinc-200">
             {todayInterviews.map((item) => {
+              const isTomorrow = item.dayType === "tomorrow";
               const cleanedPhone = normalizePhone(item.phone);
               const reminderHref =
                 cleanedPhone.length >= 9
@@ -432,6 +447,15 @@ export function JobsBoardClient({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-zinc-900">
                         {item.candidateName}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          isTomorrow
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        }`}
+                      >
+                        {isTomorrow ? "Besok (H-1)" : "Hari Ini"}
                       </span>
                       <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
                         {item.jobTitle}
@@ -477,7 +501,8 @@ export function JobsBoardClient({
             })}
           </div>
         </section>
-      )}
+        );
+      })()}
 
       <section className="rounded-xl border border-zinc-200 bg-white">
         <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 rounded-t-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -895,6 +920,11 @@ export function JobsBoardClient({
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         editingJob={editingJob}
+        copyableJobs={jobs.map((j) => ({
+          id: j.id,
+          title: j.title,
+          screening_questions: j.screening_questions,
+        }))}
         isAdmin={isAdmin}
         onSaved={(saved, isEdit) => {
           if (isEdit) {
