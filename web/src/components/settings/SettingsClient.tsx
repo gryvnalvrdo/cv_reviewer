@@ -42,6 +42,7 @@ const LOG_PAGE_SIZE = 25;
 
 interface TokenRow {
   id: string;
+  user_id: string;
   label: string;
   last_used_at: string | null;
   revoked_at: string | null;
@@ -203,16 +204,12 @@ export function SettingsClient({
     try {
       const res = await fetch(`/api/tokens?id=${id}`, { method: "DELETE" });
       if (!res.ok) {
-        showToast("Gagal mencabut kunci.", "error");
+        showToast("Gagal mencabut perangkat.", "error");
         return;
       }
-      setTokens((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, revoked_at: new Date().toISOString() } : t
-        )
-      );
+      setTokens((prev) => prev.filter((t) => t.id !== id));
       router.refresh();
-      showToast("Kunci ekstensi dicabut.", "info");
+      showToast("Koneksi perangkat ekstensi dicabut.", "info");
     } catch {
       showToast("Gagal menghubungi server.", "error");
     }
@@ -979,8 +976,9 @@ export function SettingsClient({
       )}
 
       {tab === "tokens" && (() => {
+        const isAdmin = currentUser.role === "admin";
         const activeTokens = tokens.filter((t) => !t.revoked_at);
-        const revokedTokens = tokens.filter((t) => Boolean(t.revoked_at));
+        const teamById = new Map(team.map((m) => [m.id, m]));
         return (
           <div className="space-y-4">
             <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
@@ -989,13 +987,15 @@ export function SettingsClient({
                   <div className="flex items-center gap-2">
                     <KeyRound className="h-4 w-4 text-zinc-700" />
                     <h2 className="text-sm font-semibold text-zinc-900">
-                      Perangkat Chrome Aktif ({activeTokens.length})
+                      {isAdmin
+                        ? `Perangkat Chrome Aktif Tim (${activeTokens.length})`
+                        : `Perangkat Chrome Aktif (${activeTokens.length})`}
                     </h2>
                   </div>
                   <p className="text-[11px] text-zinc-500">
-                    Daftar browser atau laptop yang terhubung ke akun Anda (
-                    {currentUser.email}). Jika Anda login ekstensi di laptop lain,
-                    perangkatnya muncul di sini dan bisa dicabut jarak jauh.
+                    {isAdmin
+                      ? "Seluruh browser anggota tim HR yang terhubung ke ekstensi Chrome. Setiap tarikan pelamar dari Glints & JobStreet otomatis tercatat di Riwayat Aktivitas."
+                      : `Daftar browser atau laptop yang terhubung ke akun Anda (${currentUser.email}). Jika login ekstensi di laptop lain, perangkatnya muncul di sini dan bisa dicabut jarak jauh.`}
                   </p>
                 </div>
                 <Link href="/import?tab=extension" className="shrink-0">
@@ -1008,70 +1008,98 @@ export function SettingsClient({
               <div className="divide-y divide-zinc-200">
                 {activeTokens.length === 0 ? (
                   <div className="p-6 text-xs text-zinc-500 text-center">
-                    Belum ada perangkat Chrome aktif untuk akun Anda.
+                    {isAdmin
+                      ? "Belum ada anggota tim HR yang menghubungkan Chrome Extension."
+                      : "Belum ada perangkat Chrome aktif untuk akun Anda."}
                   </div>
                 ) : (
-                  activeTokens.map((t) => (
-                    <div
-                      key={t.id}
-                      className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <div className="font-semibold text-zinc-900">
-                          {t.label}
-                        </div>
-                        <div className="text-[11px] text-zinc-500">
-                          Dibuat:{" "}
-                          {new Date(t.created_at).toLocaleDateString("id-ID")} ·{" "}
-                          {t.last_used_at
-                            ? `Terakhir dipakai ${new Date(
-                                t.last_used_at
-                              ).toLocaleDateString("id-ID")}`
-                            : "Aktif"}
-                        </div>
-                      </div>
-                      <Button
-                        variant="destructive-outline"
-                        size="sm"
-                        onClick={() => void revokeToken(t.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Cabut</span>
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {revokedTokens.length > 0 && (
-                <details className="border-t border-zinc-200 bg-zinc-50/40 px-5 py-3 text-xs">
-                  <summary className="cursor-pointer font-medium text-zinc-600">
-                    Riwayat perangkat yang sudah dicabut ({revokedTokens.length})
-                  </summary>
-                  <div className="mt-2.5 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
-                    {revokedTokens.map((t) => (
+                  activeTokens.map((t) => {
+                    const owner = teamById.get(t.user_id);
+                    const ownerName =
+                      owner?.full_name || owner?.email || currentUser.full_name || currentUser.email;
+                    const ownerRoleLabel =
+                      owner?.role === "admin" ? "HR Admin" : "HR Staff";
+                    const createdLabel = new Date(
+                      t.created_at
+                    ).toLocaleDateString("id-ID");
+                    const lastUsedLabel = t.last_used_at
+                      ? `Terakhir dipakai ${new Date(
+                          t.last_used_at
+                        ).toLocaleDateString("id-ID")}`
+                      : "Belum dipakai menarik data";
+                    return (
                       <div
                         key={t.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-[11px]"
+                        className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                       >
-                        <div>
-                          <span className="font-medium text-zinc-700">
-                            {t.label}
-                          </span>
-                          <span className="text-zinc-500">
-                            {" "}
-                            · Dibuat{" "}
-                            {new Date(t.created_at).toLocaleDateString("id-ID")}
-                          </span>
+                        <div className="space-y-0.5 min-w-0">
+                          {isAdmin ? (
+                            <>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-zinc-900">
+                                  {ownerName}
+                                </span>
+                                {owner && (
+                                  <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700">
+                                    {ownerRoleLabel}
+                                  </span>
+                                )}
+                                <span className="text-zinc-400">·</span>
+                                <span className="font-medium text-zinc-700">
+                                  {t.label}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                {owner?.email ? (
+                                  <>
+                                    <span>{owner.email}</span>
+                                    <span>·</span>
+                                  </>
+                                ) : null}
+                                <span>Terhubung {createdLabel}</span>
+                                <span>·</span>
+                                <span>{lastUsedLabel}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="font-semibold text-zinc-900">
+                                {t.label}
+                              </div>
+                              <div className="text-[11px] text-zinc-500">
+                                Terhubung {createdLabel} · {lastUsedLabel}
+                              </div>
+                            </>
+                          )}
                         </div>
-                        <span className="text-rose-600 font-semibold">
-                          Dicabut
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isAdmin && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setActorFilter(t.user_id);
+                                setTab("activity");
+                              }}
+                            >
+                              <Activity className="h-3.5 w-3.5" />
+                              <span>Aktivitas</span>
+                            </Button>
+                          )}
+                          <Button
+                            variant="destructive-outline"
+                            size="sm"
+                            onClick={() => void revokeToken(t.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Cabut</span>
+                          </Button>
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                </details>
-              )}
+                    );
+                  })
+                )}
+              </div>
             </section>
           </div>
         );

@@ -16,11 +16,15 @@ export async function GET() {
   }
 
   const supabase = await createClient();
-  const { data: tokens, error: dbErr } = await supabase
+  let query = supabase
     .from("api_tokens")
-    .select("id, label, last_used_at, revoked_at, created_at")
-    .eq("user_id", profile.id)
+    .select("id, user_id, label, last_used_at, revoked_at, created_at")
+    .is("revoked_at", null)
     .order("created_at", { ascending: false });
+  if (profile.role !== "admin") {
+    query = query.eq("user_id", profile.id);
+  }
+  const { data: tokens, error: dbErr } = await query;
 
   if (dbErr) {
     return NextResponse.json(
@@ -64,7 +68,7 @@ export async function POST(request: Request) {
       label: parsed.data.label,
       token_hash: tokenHash,
     })
-    .select("id, label, last_used_at, revoked_at, created_at")
+    .select("id, user_id, label, last_used_at, revoked_at, created_at")
     .single();
 
   if (dbErr) {
@@ -107,6 +111,12 @@ export async function DELETE(request: Request) {
   }
 
   const supabase = await createClient();
+  const { data: targetToken } = await supabase
+    .from("api_tokens")
+    .select("id, label, user_id")
+    .eq("id", id)
+    .maybeSingle();
+
   const { error: dbErr } = await supabase
     .from("api_tokens")
     .update({ revoked_at: new Date().toISOString() })
@@ -119,11 +129,25 @@ export async function DELETE(request: Request) {
     );
   }
 
+  let ownerSuffix = "";
+  if (targetToken?.user_id && targetToken.user_id !== profile.id) {
+    const { data: owner } = await supabase
+      .from("profiles")
+      .select("full_name, email")
+      .eq("id", targetToken.user_id)
+      .maybeSingle();
+    const ownerName = owner?.full_name || owner?.email;
+    if (ownerName) {
+      ownerSuffix = ` milik ${ownerName}`;
+    }
+  }
+
+  const labelText = targetToken?.label || id;
   await recordActivity(supabase, profile, {
     action: "revoke_api_token",
     entity_type: "api_token",
     entity_id: id,
-    summary: `Mencabut token Chrome Extension ID ${id}`,
+    summary: `Mencabut perangkat Chrome "${labelText}"${ownerSuffix}`,
   });
 
   return NextResponse.json({ ok: true });

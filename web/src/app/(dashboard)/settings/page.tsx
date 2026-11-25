@@ -24,6 +24,15 @@ export default async function SettingsPage({
 
   const supabase = await createClient();
   const isAdmin = profile.role === "admin";
+  let tokensQuery = supabase
+    .from("api_tokens")
+    .select("id, user_id, label, last_used_at, revoked_at, created_at")
+    .is("revoked_at", null)
+    .order("created_at", { ascending: false });
+  if (!isAdmin) {
+    tokensQuery = tokensQuery.eq("user_id", profile.id);
+  }
+
   const [
     { data: tokens },
     { data: profiles },
@@ -31,11 +40,7 @@ export default async function SettingsPage({
     analyticsJobs,
     analyticsCandidates,
   ] = await Promise.all([
-    supabase
-      .from("api_tokens")
-      .select("id, label, last_used_at, revoked_at, created_at")
-      .eq("user_id", profile.id)
-      .order("created_at", { ascending: false }),
+    tokensQuery,
     supabase
       .from("profiles")
       .select("*")

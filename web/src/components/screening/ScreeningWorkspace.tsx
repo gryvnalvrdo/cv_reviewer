@@ -19,13 +19,11 @@ import {
   ExternalLink,
   Filter,
   History,
-  LayoutList,
   ListChecks,
   MapPin,
   MessageCircle,
   MoreHorizontal,
   Paperclip,
-  Pencil,
   Printer,
   Search,
   Share2,
@@ -34,7 +32,6 @@ import {
   UploadCloud,
   X,
   XCircle,
-  Zap,
 } from "lucide-react";
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
@@ -1046,84 +1043,62 @@ export function ScreeningWorkspace({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+          <Button
+            variant={showCriteria ? "primary" : "secondary"}
+            size="sm"
+            className="flex-1 sm:flex-initial"
+            title={
+              activeCriteriaChips.length > 0
+                ? activeCriteriaChips.join(" · ")
+                : "Atur syarat penyaringan pelamar"
+            }
+            onClick={() => {
+              setShowCriteria((v) => {
+                const next = !v;
+                if (next) setFiltersOpen(false);
+                return next;
+              });
+            }}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>
+              Syarat Loker
+              {activeCriteriaChips.length > 0
+                ? ` (${activeCriteriaChips.length})`
+                : ""}
+            </span>
+            {activeMaxPoints > 0 ? (
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  showCriteria ? "bg-emerald-400" : "bg-emerald-500"
+                }`}
+              />
+            ) : null}
+          </Button>
+
           {candidates.length > 0 && (
-            <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-lg bg-zinc-200/70 p-0.5">
-              {(
-                [
-                  ["list", "Daftar", LayoutList],
-                  ["kanban", "Kanban", Columns3],
-                  ["focus", "Fokus", Zap],
-                ] as const
-              ).map(([mode, label, Icon]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setDisplayMode(mode)}
-                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
-                    displayMode === mode
-                      ? "bg-white text-zinc-900 shadow-2xs"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1 sm:flex-initial"
+              onClick={() => setIntakeModalOpen(true)}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Tambah Pelamar</span>
+            </Button>
           )}
 
-          <div
-            className={`grid ${
-              candidates.length > 0 ? "grid-cols-3" : "grid-cols-2"
-            } sm:flex items-center gap-2 w-full sm:w-auto`}
-          >
-            {candidates.length > 0 && (
-              <Button
-                variant="primary"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() => setIntakeModalOpen(true)}
-              >
-                <UploadCloud className="h-3.5 w-3.5" />
-                <span>Tambah Pelamar</span>
-              </Button>
-            )}
-
+          <div className="relative" ref={actionsRef}>
             <Button
-              variant={showCriteria ? "primary" : "secondary"}
+              variant="secondary"
               size="sm"
-              className="w-full sm:w-auto"
-              onClick={() => {
-                setShowCriteria((v) => {
-                  const next = !v;
-                  if (next) setFiltersOpen(false);
-                  return next;
-                });
-              }}
+              onClick={() => setActionsOpen((v) => !v)}
             >
-              <ListChecks className="h-3.5 w-3.5" />
-              <span>Syarat Loker</span>
-              {activeMaxPoints > 0 ? (
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    showCriteria ? "bg-emerald-400" : "bg-emerald-500"
-                  }`}
-                />
-              ) : null}
+              <MoreHorizontal className="h-3.5 w-3.5" />
+              <span>Aksi</span>
+              <ChevronDown className="h-3.5 w-3.5" />
             </Button>
-
-            <div className="relative w-full sm:w-auto" ref={actionsRef}>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() => setActionsOpen((v) => !v)}
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-                <span>Aksi</span>
-                <ChevronDown className="h-3.5 w-3.5" />
-              </Button>
 
             {actionsOpen && (
               <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
@@ -1225,7 +1200,6 @@ export function ScreeningWorkspace({
                 )}
               </div>
             )}
-            </div>
           </div>
         </div>
       </div>
@@ -1243,18 +1217,72 @@ export function ScreeningWorkspace({
 
       {candidates.length > 0 && displayMode !== "focus" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-zinc-200/80 bg-zinc-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
-            {activeMaxPoints > 0 ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-medium text-zinc-500 shrink-0">
-                  Saringan Skor:
-                </span>
-                <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-0.5 gap-0.5">
+          <div className="px-3.5 border-b border-zinc-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  ["all", "Semua", stageCounts.all],
+                  ["new", "Baru Masuk", stageCounts.new],
+                  ["shortlisted", "Shortlist", stageCounts.shortlisted],
+                  ["interview", "Interview", stageCounts.interview],
+                  ["offer", "Offer", stageCounts.offer],
+                  ["rejected", "Ditolak", stageCounts.rejected],
+                  ...(stageCounts.talentPool > 0
+                    ? ([["talent_pool", "Talent Pool", stageCounts.talentPool]] as const)
+                    : []),
+                ] as const
+              ).map(([key, label, count]) => {
+                const active = stagePreset === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setStagePreset(key)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-2.5 text-xs border-b-2 -mb-px transition cursor-pointer whitespace-nowrap ${
+                      active
+                        ? "border-zinc-900 text-zinc-950 font-semibold"
+                        : "border-transparent text-zinc-500 hover:text-zinc-900 font-medium"
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span
+                      className={`font-mono-num text-[11px] ${
+                        active ? "text-zinc-700" : "text-zinc-400"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="text-[11px] text-zinc-500 font-mono-num whitespace-nowrap shrink-0">
+              <strong className="text-zinc-900">{filtered.length}</strong> /{" "}
+              {allScored.length} pelamar
+            </span>
+          </div>
+
+          <div className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+              <Input
+                compact
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="Cari nama, kampus, skill..."
+                className="pl-8"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeMaxPoints > 0 ? (
+                <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5 gap-0.5">
                   {(
                     [
-                      ["strict", `Cocok 100% (${perfect100Count})`],
-                      ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
-                      ["all", `Semua Skor (${allScored.length})`],
+                      ["strict", `100% (${perfect100Count})`],
+                      ["matched70", `≥ 70% (${passedWeightedCount})`],
+                      ["all", `Semua (${allScored.length})`],
                     ] as const
                   ).map(([fitKey, fitLabel]) => (
                     <button
@@ -1273,16 +1301,7 @@ export function ScreeningWorkspace({
                     </button>
                   ))}
                 </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
-                <span>
-                  Belum ada kriteria aktif · menampilkan semua{" "}
-                  <strong className="font-mono-num text-zinc-800">
-                    {allScored.length}
-                  </strong>{" "}
-                  pelamar.
-                </span>
+              ) : (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -1291,84 +1310,14 @@ export function ScreeningWorkspace({
                     setFiltersOpen(false);
                   }}
                 >
-                  Atur Syarat
+                  Atur Syarat Skor
                 </Button>
-              </div>
-            )}
+              )}
 
-            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
-              {activeMaxPoints > 0 &&
-                !showCriteria &&
-                activeCriteriaChips.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCriteria(true);
-                      setFiltersOpen(false);
-                    }}
-                    title="Ubah syarat lowongan"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 hover:bg-zinc-50 transition cursor-pointer"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-                    <span className="truncate max-w-[260px]">
-                      {activeCriteriaChips.slice(0, 3).join(" · ")}
-                      {activeCriteriaChips.length > 3
-                        ? ` (+${activeCriteriaChips.length - 3})`
-                        : ""}
-                    </span>
-                    <Pencil className="h-3 w-3 text-zinc-400 shrink-0" />
-                  </button>
-                )}
-
-              <span className="text-[11px] text-zinc-500 font-mono-num whitespace-nowrap">
-                Ditampilkan:{" "}
-                <strong className="text-zinc-900">{filtered.length}</strong> /{" "}
-                {allScored.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  ["all", `Semua Tahap (${stageCounts.all})`],
-                  ["new", `Baru Masuk (${stageCounts.new})`],
-                  ["shortlisted", `Shortlist (${stageCounts.shortlisted})`],
-                  ["interview", `Interview (${stageCounts.interview})`],
-                  ["offer", `Offer (${stageCounts.offer})`],
-                  ["rejected", `Ditolak (${stageCounts.rejected})`],
-                  ...(stageCounts.talentPool > 0
-                    ? ([
-                        [
-                          "talent_pool",
-                          `Talent Pool (${stageCounts.talentPool})`,
-                        ],
-                      ] as const)
-                    : []),
-                ] as const
-              ).map(([key, label]) => {
-                const active = stagePreset === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setStagePreset(key)}
-                    className={`px-2.5 py-1.5 text-[11px] sm:text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
-                      active
-                        ? "bg-zinc-900 text-white font-semibold"
-                        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2 w-full lg:w-auto shrink-0">
               <Button
-                variant={filtersOpen || activeFilterCount > 0 ? "primary" : "secondary"}
+                variant={
+                  filtersOpen || activeFilterCount > 0 ? "primary" : "secondary"
+                }
                 size="sm"
                 onClick={() => {
                   setFiltersOpen((v) => {
@@ -1383,15 +1332,22 @@ export function ScreeningWorkspace({
                   Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
                 </span>
               </Button>
-              <div className="relative flex-1 lg:w-64">
-                <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
-                <Input
+
+              <div className="w-36">
+                <Select
                   compact
-                  value={quickQuery}
-                  onChange={(e) => setQuickQuery(e.target.value)}
-                  placeholder="Cari nama, kampus, skill..."
-                  className="pl-8"
-                />
+                  aria-label="Mode tampilan"
+                  value={displayMode}
+                  onChange={(e) =>
+                    setDisplayMode(
+                      e.target.value as "list" | "kanban" | "focus"
+                    )
+                  }
+                >
+                  <option value="list">Tampilan: Daftar</option>
+                  <option value="kanban">Tampilan: Kanban</option>
+                  <option value="focus">Tampilan: Fokus</option>
+                </Select>
               </div>
             </div>
           </div>
@@ -1499,7 +1455,7 @@ export function ScreeningWorkspace({
                   <option value="facebook">Facebook</option>
                   <option value="email">Email</option>
                   <option value="whatsapp">WhatsApp</option>
-                  <option value="apply_link">Apply Link</option>
+                  <option value="apply_link">Form Lamaran</option>
                   <option value="manual_upload">Upload PDF</option>
                 </Select>
 
@@ -1745,15 +1701,42 @@ export function ScreeningWorkspace({
           }
         />
       ) : displayMode === "focus" ? (
-        <SpeedReviewView
-          candidates={filtered}
-          jobTitle={job.title}
-          highlightKeywords={highlightKeywords}
-          onToggleShortlist={handleToggleShortlist}
-          onChangeStage={handleChangeStage}
-          onToggleTalentPool={handleToggleTalentPool}
-          onOpenFullDrawer={(id) => setActiveCandidateId(id)}
-        />
+        <div className="space-y-3">
+          <div className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-zinc-700">
+              <span className="font-semibold text-zinc-900">Mode Fokus</span>
+              <span className="text-zinc-400">·</span>
+              <span className="font-mono-num text-zinc-600">
+                {filtered.length} pelamar
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setDisplayMode("kanban")}
+              >
+                Kanban
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setDisplayMode("list")}
+              >
+                Kembali ke Daftar
+              </Button>
+            </div>
+          </div>
+          <SpeedReviewView
+            candidates={filtered}
+            jobTitle={job.title}
+            highlightKeywords={highlightKeywords}
+            onToggleShortlist={handleToggleShortlist}
+            onChangeStage={handleChangeStage}
+            onToggleTalentPool={handleToggleTalentPool}
+            onOpenFullDrawer={(id) => setActiveCandidateId(id)}
+          />
+        </div>
       ) : displayMode === "kanban" ? (
         <KanbanPipelineView
           candidates={filtered}

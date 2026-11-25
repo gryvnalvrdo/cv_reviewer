@@ -1,3 +1,17 @@
+function detectDeviceLabel() {
+  if (typeof navigator === "undefined") return "Chrome Desktop";
+  const ua = navigator.userAgent || "";
+  const browser = /Edg\//.test(ua) ? "Edge" : "Chrome";
+  const os = /Windows/i.test(ua)
+    ? "Windows"
+    : /Macintosh|Mac OS/i.test(ua)
+      ? "macOS"
+      : /Linux/i.test(ua)
+        ? "Linux"
+        : "Desktop";
+  return `${browser} · ${os}`;
+}
+
 async function getConfig() {
   const res = await chrome.storage.local.get([
     "cvr_base_url",
@@ -108,7 +122,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       body: JSON.stringify({
         email: msg.email,
         password: msg.password,
-        device_label: "Chrome HR",
+        device_label: detectDeviceLabel(),
       }),
     })
       .then(async (resp) => {

@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   const { job_id, source_platform, candidates } = parsed.data;
   const { data: job } = await admin
     .from("jobs")
-    .select("id")
+    .select("id, title")
     .eq("id", job_id)
     .maybeSingle();
 
@@ -83,6 +83,25 @@ export async function POST(request: Request) {
   );
 
   invalidateWorkspaceCache(job_id);
+
+  const platformLabel = source_platform === "jobstreet" ? "JobStreet" : "Glints";
+  try {
+    await admin.from("activity_logs").insert({
+      actor_id: auth.profile.id,
+      actor_name: auth.profile.full_name || auth.profile.email,
+      actor_role: auth.profile.role,
+      action: "extension_import",
+      entity_type: "job",
+      entity_id: job_id,
+      summary: `Menarik ${normalized.length} pelamar (${summary.inserted} baru, ${summary.merged} diperbarui) dari ${platformLabel} ke "${job.title}" via Chrome Extension`,
+      metadata: {
+        source_platform,
+        inserted: summary.inserted,
+        merged: summary.merged,
+        total: normalized.length,
+      },
+    });
+  } catch {}
 
   return NextResponse.json(
     {

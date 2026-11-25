@@ -13,6 +13,7 @@ import {
   Copy,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
@@ -110,10 +111,30 @@ export function JobsBoardClient({
   const [statusBusy, setStatusBusy] = React.useState(false);
   const [deletingJob, setDeletingJob] = React.useState<JobRecord | null>(null);
   const [deletingBusy, setDeletingBusy] = React.useState(false);
+  const [openMenuJobId, setOpenMenuJobId] = React.useState<string | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     setJobs(initialJobs);
   }, [initialJobs]);
+
+  React.useEffect(() => {
+    if (!openMenuJobId) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpenMenuJobId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuJobId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenuJobId]);
 
   const filteredJobs = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -458,8 +479,8 @@ export function JobsBoardClient({
         </section>
       )}
 
-      <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <section className="rounded-xl border border-zinc-200 bg-white">
+        <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 rounded-t-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <h2 className="text-sm font-semibold text-zinc-900">
             Daftar Posisi Lowongan ({filteredJobs.length})
           </h2>
@@ -619,33 +640,7 @@ export function JobsBoardClient({
                       </Link>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {job.status === "active" && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setClosingJob(job);
-                            setArchivePool(true);
-                          }}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>Tandai Terisi</span>
-                        </Button>
-                      )}
-                      {job.status === "closed" && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={statusBusy}
-                          onClick={() =>
-                            void handleUpdateJobStatus(job, "active", false)
-                          }
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Buka Kembali</span>
-                        </Button>
-                      )}
+                    <div className="flex items-center gap-2">
                       <Button
                         variant="secondary"
                         size="sm"
@@ -659,34 +654,9 @@ export function JobsBoardClient({
                         )}
                         <span>Link Form</span>
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        aria-label={`Edit ${job.title}`}
-                        title="Edit info lowongan"
-                        onClick={() => {
-                          setEditingJob(job);
-                          setModalOpen(true);
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-zinc-500" />
-                      </Button>
-                      {isAdmin && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
-                          aria-label={`Hapus ${job.title}`}
-                          title="Hapus lowongan permanen (khusus HR Admin)"
-                          onClick={() => setDeletingJob(job)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
                       <Link
                         href={`/jobs/${job.slug}`}
-                        className="w-full sm:w-auto"
+                        className="flex-1 sm:flex-initial"
                       >
                         <Button
                           variant="primary"
@@ -697,6 +667,89 @@ export function JobsBoardClient({
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Button>
                       </Link>
+                      <div
+                        className="relative"
+                        ref={openMenuJobId === job.id ? menuRef : null}
+                      >
+                        <Button
+                          variant="secondary"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`Menu lowongan ${job.title}`}
+                          aria-expanded={openMenuJobId === job.id}
+                          onClick={() =>
+                            setOpenMenuJobId((cur) =>
+                              cur === job.id ? null : job.id
+                            )
+                          }
+                        >
+                          <MoreHorizontal className="h-4 w-4 text-zinc-600" />
+                        </Button>
+                        {openMenuJobId === job.id && (
+                          <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuJobId(null);
+                                setEditingJob(job);
+                                setModalOpen(true);
+                              }}
+                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+                              <span>Edit Info Lowongan</span>
+                            </button>
+                            {job.status === "active" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuJobId(null);
+                                  setClosingJob(job);
+                                  setArchivePool(true);
+                                }}
+                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Tandai Terisi</span>
+                              </button>
+                            )}
+                            {job.status === "closed" && (
+                              <button
+                                type="button"
+                                disabled={statusBusy}
+                                onClick={() => {
+                                  setOpenMenuJobId(null);
+                                  void handleUpdateJobStatus(
+                                    job,
+                                    "active",
+                                    false
+                                  );
+                                }}
+                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5 text-zinc-500" />
+                                <span>Buka Kembali</span>
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <>
+                                <div className="my-1 border-t border-zinc-100" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuJobId(null);
+                                    setDeletingJob(job);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Hapus Permanen</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
