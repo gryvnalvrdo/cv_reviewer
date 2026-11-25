@@ -26,6 +26,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   Paperclip,
+  Pencil,
   Printer,
   Search,
   Share2,
@@ -1426,58 +1427,36 @@ export function ScreeningWorkspace({
 
       {displayMode !== "focus" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-zinc-100 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="px-3.5 py-2.5 border-b border-zinc-200/80 bg-zinc-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             {activeMaxPoints > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-zinc-500 mr-0.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-zinc-500 shrink-0">
                   Saringan Skor:
                 </span>
-                {(
-                  [
-                    ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
-                    ["strict", `Cocok 100% (${perfect100Count})`],
-                    ["all", `Semua Skor (${allScored.length})`],
-                  ] as const
-                ).map(([fitKey, fitLabel]) => (
-                  <button
-                    key={fitKey}
-                    type="button"
-                    onClick={() => setCriteriaFitMode(fitKey)}
-                    className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-                      criteriaFitMode === fitKey
-                        ? fitKey === "all"
-                          ? "bg-zinc-900 text-white border-zinc-900"
-                          : "bg-emerald-700 text-white border-emerald-700"
-                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                    }`}
-                  >
-                    {fitLabel}
-                  </button>
-                ))}
-                {!showCriteria && activeCriteriaChips.length > 0 && (
-                  <div className="hidden xl:flex items-center gap-1 ml-2 pl-2 border-l border-zinc-200">
-                    {activeCriteriaChips.slice(0, 3).map((ch) => (
-                      <span
-                        key={ch}
-                        className="rounded-md bg-white border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-600 whitespace-nowrap"
-                      >
-                        {ch}
-                      </span>
-                    ))}
-                    {activeCriteriaChips.length > 3 && (
-                      <span className="text-[11px] text-zinc-500">
-                        +{activeCriteriaChips.length - 3}
-                      </span>
-                    )}
+                <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-0.5 gap-0.5">
+                  {(
+                    [
+                      ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
+                      ["strict", `Cocok 100% (${perfect100Count})`],
+                      ["all", `Semua Skor (${allScored.length})`],
+                    ] as const
+                  ).map(([fitKey, fitLabel]) => (
                     <button
+                      key={fitKey}
                       type="button"
-                      onClick={() => setShowCriteria(true)}
-                      className="text-[11px] font-medium text-zinc-700 hover:text-zinc-950 underline ml-1 cursor-pointer"
+                      onClick={() => setCriteriaFitMode(fitKey)}
+                      className={`whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] transition cursor-pointer ${
+                        criteriaFitMode === fitKey
+                          ? fitKey === "all"
+                            ? "bg-white text-zinc-900 font-semibold shadow-2xs"
+                            : "bg-white text-emerald-700 font-semibold shadow-2xs"
+                          : "text-zinc-600 font-medium hover:text-zinc-900"
+                      }`}
                     >
-                      Ubah
+                      {fitLabel}
                     </button>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
@@ -1488,20 +1467,43 @@ export function ScreeningWorkspace({
                   </strong>{" "}
                   pelamar.
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setShowCriteria(true)}
-                  className="font-semibold text-zinc-900 underline cursor-pointer"
                 >
-                  Atur Kriteria
-                </button>
+                  Atur Syarat
+                </Button>
               </div>
             )}
 
-            <span className="text-[11px] text-zinc-500 font-mono-num">
-              Ditampilkan: <strong className="text-zinc-900">{filtered.length}</strong>{" "}
-              dari {allScored.length} pelamar
-            </span>
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
+              {activeMaxPoints > 0 &&
+                !showCriteria &&
+                activeCriteriaChips.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCriteria(true)}
+                    title="Ubah syarat lowongan"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 hover:bg-zinc-50 transition cursor-pointer"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="truncate max-w-[260px]">
+                      {activeCriteriaChips.slice(0, 3).join(" · ")}
+                      {activeCriteriaChips.length > 3
+                        ? ` (+${activeCriteriaChips.length - 3})`
+                        : ""}
+                    </span>
+                    <Pencil className="h-3 w-3 text-zinc-400 shrink-0" />
+                  </button>
+                )}
+
+              <span className="text-[11px] text-zinc-500 font-mono-num whitespace-nowrap">
+                Ditampilkan:{" "}
+                <strong className="text-zinc-900">{filtered.length}</strong> /{" "}
+                {allScored.length}
+              </span>
+            </div>
           </div>
 
           <div className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
@@ -1785,13 +1787,13 @@ export function ScreeningWorkspace({
                 </div>
 
                 {activeFilterCount > 0 && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={resetAllFilters}
-                    className="text-zinc-600 hover:text-zinc-900 font-medium underline cursor-pointer"
                   >
                     Reset Filter
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
