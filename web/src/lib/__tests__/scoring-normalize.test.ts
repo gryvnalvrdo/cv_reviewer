@@ -1,0 +1,178 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  detectWorkStatusAndType,
+  evaluateCandidate,
+  matchKeywordInText,
+  rankAndFilterCandidates,
+  stripCompanyNamesFromWork,
+} from "../scoring";
+import {
+  computeDedupHash,
+  normalizePhone,
+  parseExperienceYears,
+  parseSalaryRp,
+  validateFileMagicBytes,
+} from "../normalize";
+import { detectCandidateRedFlags } from "../redflags";
+import { mergeCriteria } from "../constants";
+import type { CandidateRecord } from "../types";
+
+function makeCandidate(overrides: Partial<CandidateRecord> = {}): CandidateRecord {
+  return {
+    id: "cand-1",
+    job_id: "job-1",
+    external_key: null,
+    dedup_hash: "hash-1",
+    source_platform: "glints",
+    secondary_sources: [],
+    stage: "new",
+    shortlisted: false,
+    nama: "Budi Santoso",
+    email: "budi@example.com",
+    phone: "6281234567890",
+    usia: 26,
+    gender: "Laki-laki",
+    lokasi: "Makassar, Sulawesi Selatan",
+    jarak_km: 5,
+    gaji_raw: "Rp 4 Jt",
+    gaji_rp: 4000000,
+    pengalaman_raw: "2 tahun pengalaman",
+    pengalaman_tahun: 2,
+    tentang_saya: "",
+    pengalaman_kerja: "Staff Akuntansi\nJan'24 - Sekarang\nPT Maju Jaya",
+    tabel_pengalaman: "",
+    pendidikan: "S1 di bidang Akuntansi\nUniversitas Hasanuddin",
+    tabel_pendidikan: "S1 di bidang Akuntansi",
+    skill_kriteria: "Accurate, Excel, Rekonsiliasi",
+    skills_list: ["Accurate", "Excel", "Rekonsiliasi"],
+    preferensi_kerja: "Makassar",
+    sertifikat: "Brevet A & B",
+    organisasi: "",
+    informasi_tambahan: "",
+    profil_lengkap_raw: "",
+    ai_summary: "",
+    cv_file_path: null,
+    tanggal_melamar: "2026-11-24",
+    terakhir_aktif: "Aktif hari ini",
+    applied_at: "2026-11-24T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("scoring parity", () => {
+  it("enforces whole-word boundary for <=4 char keywords (ERP vs Perpajakan)", () => {
+    assert.equal(
+      matchKeywordInText("Menguasai Perpajakan dan berpengalaman", "ERP"),
+      false
+    );
+    assert.equal(
+      matchKeywordInText("Menguasai SAP / ERP dan Accurate", "ERP"),
+      true
+    );
+  });
+
+  it("matches Indonesian affixes for >=5 char keywords", () => {
+    assert.equal(
+      matchKeywordInText("Mengelola perpajakan perusahaan", "Pajak"),
+      true
+    );
+    assert.equal(
+      matchKeywordInText("Melakukan penjurnalan buku besar", "Jurnal"),
+      true
+    );
+  });
+
+  it("strips company names like PT BCA FINANCE before matching role keywords", () => {
+    const cleaned = stripCompanyNamesFromWork(
+      "Kurir Lapangan\nPT BCA FINANCE\nJan'23 - Des'24",
+      "Driver di PT BCA FINANCE"
+    );
+    assert.equal(matchKeywordInText(cleaned, "Finance"), false);
+  });
+
+  it("calculates weighted score and orders tie-breakers accurately", () => {
+    const crit = mergeCriteria({
+      min_education_level: "S1",
+      edu_keywords: ["Akuntansi"],
+      location_keywords: ["Makassar"],
+      skill_keywords: ["Accurate", "Excel"],
+      skill_mode: "all",
+      work_keywords: ["Akuntansi"],
+    });
+
+    const strong = makeCandidate({ id: "strong" });
+    const weak = makeCandidate({
+      id: "weak",
+      pendidikan: "S1 Teknik Informatika",
+      tabel_pendidikan: "S1 Teknik Informatika",
+      pengalaman_kerja: "Staff IT\nPT BCA FINANCE",
+      skill_kriteria: "Photoshop",
+      skills_list: ["Photoshop"],
+      sertifikat: "",
+    });
+
+    const evalStrong = evaluateCandidate(strong, crit);
+    const evalWeak = evaluateCandidate(weak, crit);
+    assert.equal(evalStrong.score, 100);
+    assert.ok(evalWeak.score < 50);
+
+    const ranked = rankAndFilterCandidates([weak, strong], crit, {
+      viewMode: "all",
+    });
+    assert.equal(ranked.filtered[0].id, "strong");
+  });
+});
+
+describe("normalization, red-flags & security", () => {
+  it("parses Indonesian salary, experience, and phone formats", () => {
+    assert.equal(parseSalaryRp("Rp 4,5 jt"), 4500000);
+    assert.equal(parseSalaryRp("Rp 4.500.000"), 4500000);
+    assert.equal(parseExperienceYears("2 tahun 6 bulan pengalaman"), 2.5);
+    assert.equal(normalizePhone("0812-3456-7890"), "6281234567890");
+  });
+
+  it("produces stable dedup_hash prioritizing email > phone > name+city", () => {
+    const h1 = computeDedupHash({ email: "Budi@Example.com", nama: "Budi" });
+    const h2 = computeDedupHash({ email: "budi@example.com", nama: "Budi S" });
+    assert.equal(h1, h2);
+  });
+
+  it("validates PDF & DOCX magic bytes and rejects spoofed files", () => {
+    const validPdf = Buffer.from("%PDF-1.7\n...");
+    const spoofPdf = Buffer.from("<script>alert(1)</script>");
+    const validDocx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+
+    assert.equal(
+      validateFileMagicBytes(validPdf, "application/pdf", "cv.pdf").ok,
+      true
+    );
+    assert.equal(
+      validateFileMagicBytes(spoofPdf, "application/pdf", "cv.pdf").ok,
+      false
+    );
+    assert.equal(
+      validateFileMagicBytes(
+        validDocx,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "cv.docx"
+      ).ok,
+      true
+    );
+  });
+
+  it("detects job_hopper, career_gap, and over_budget red flags", () => {
+    const flagged = makeCandidate({
+      gaji_raw: "Rp 6,5 Jt",
+      gaji_rp: 6500000,
+      pengalaman_kerja:
+        "Staff\nJan'26 - Apr'26\nPT A\n\nAdmin\nJan'25 - Apr'25\nPT B\n\nKasir\nJan'23 - Apr'23\nPT C",
+    });
+    const wt = detectWorkStatusAndType(flagged);
+    const flags = detectCandidateRedFlags(flagged, wt, 4500000);
+    const codes = flags.map((f) => f.code);
+    assert.ok(codes.includes("job_hopper"));
+    assert.ok(codes.includes("career_gap"));
+    assert.ok(codes.includes("over_budget"));
+  });
+});

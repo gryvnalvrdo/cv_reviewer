@@ -1,0 +1,805 @@
+"use client";
+
+import * as React from "react";
+import {
+  Activity,
+  Check,
+  Copy,
+  HardDrive,
+  KeyRound,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
+import { Button } from "@/components/ui/Button";
+import { Input, PasswordInput, Select } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
+import type { ActivityLog, Profile, UserRole } from "@/lib/types";
+
+interface TokenRow {
+  id: string;
+  label: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+type SettingsTab = "team" | "activity" | "tokens" | "storage";
+
+function resolveInitialTab(raw?: string): SettingsTab {
+  if (raw === "tokens" || raw === "activity" || raw === "storage") return raw;
+  return "team";
+}
+
+function getInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("");
+}
+
+export function SettingsClient({
+  currentUser,
+  initialTokens,
+  initialTeam,
+  initialTab,
+}: {
+  currentUser: Profile;
+  initialTokens: TokenRow[];
+  initialTeam: Profile[];
+  initialTab?: string;
+}) {
+  const { showToast } = useToast();
+  const [tab, setTab] = React.useState<SettingsTab>(() =>
+    resolveInitialTab(initialTab)
+  );
+
+  const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
+  const [label, setLabel] = React.useState("");
+  const [creatingToken, setCreatingToken] = React.useState(false);
+  const [newPlainToken, setNewPlainToken] = React.useState<string | null>(null);
+  const [copied, setCopied] = React.useState(false);
+
+  const [team, setTeam] = React.useState<Profile[]>(initialTeam);
+  const [addMemberOpen, setAddMemberOpen] = React.useState(false);
+  const [newFullName, setNewFullName] = React.useState("");
+  const [newEmail, setNewEmail] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [newRole, setNewRole] = React.useState<UserRole>("recruiter");
+  const [creatingUser, setCreatingUser] = React.useState(false);
+
+  const [logs, setLogs] = React.useState<ActivityLog[]>([]);
+  const [logsLoading, setLogsLoading] = React.useState(false);
+  const [logsNeedsMigration, setLogsNeedsMigration] = React.useState(false);
+  const [actorFilter, setActorFilter] = React.useState("all");
+  const [roleFilter, setRoleFilter] = React.useState<"all" | "admin" | "recruiter">("all");
+  const [logQuery, setLogQuery] = React.useState("");
+
+  const [cleanableCount, setCleanableCount] = React.useState<number | null>(
+    null
+  );
+  const [cleaningStorage, setCleaningStorage] = React.useState(false);
+
+  React.useEffect(() => {
+    if (tab === "activity" && currentUser.role === "admin") {
+      setLogsLoading(true);
+      fetch(
+        `/api/activity?actor_id=${encodeURIComponent(actorFilter)}&role=${encodeURIComponent(roleFilter)}`
+      )
+        .then((r) => r.json())
+        .then((d) => {
+          setLogs(d.logs || []);
+          setLogsNeedsMigration(Boolean(d.needsMigration));
+        })
+        .catch(() => {})
+        .finally(() => setLogsLoading(false));
+    }
+    if (tab === "storage" && currentUser.role === "admin") {
+      fetch("/api/storage/cleanup")
+        .then((r) => r.json())
+        .then((d) => setCleanableCount(d.cleanableCount ?? 0))
+        .catch(() => {});
+    }
+  }, [tab, actorFilter, roleFilter, currentUser.role]);
+
+  const filteredLogs = React.useMemo(() => {
+    const q = logQuery.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter(
+      (log) =>
+        log.summary.toLowerCase().includes(q) ||
+        log.actor_name.toLowerCase().includes(q)
+    );
+  }, [logs, logQuery]);
+
+  async function createToken(e: React.FormEvent) {
+    e.preventDefault();
+    if (!label.trim()) return;
+    setCreatingToken(true);
+    try {
+      const res = await fetch("/api/tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: label.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membuat kunci ekstensi.", "error");
+        return;
+      }
+      setTokens((prev) => [data.token, ...prev]);
+      setNewPlainToken(data.plaintextToken);
+      setLabel("");
+      showToast("Kunci ekstensi dibuat. Segera salin kunci Anda.", "success");
+    } catch {
+      showToast("Gagal membuat kunci ekstensi.", "error");
+    } finally {
+      setCreatingToken(false);
+    }
+  }
+
+  async function revokeToken(id: string) {
+    const res = await fetch(`/api/tokens?id=${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      showToast("Gagal mencabut kunci.", "error");
+      return;
+    }
+    setTokens((prev) =>
+      prev.map((t) =>
+        t.id === id ? { ...t, revoked_at: new Date().toISOString() } : t
+      )
+    );
+    showToast("Kunci ekstensi dicabut.", "info");
+  }
+
+  async function handleCreateTeamUser(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingUser(true);
+    try {
+      const res = await fetch("/api/team/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: newFullName.trim(),
+          email: newEmail.trim(),
+          password: newPassword,
+          role: newRole,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membuat akun baru.", "error");
+        return;
+      }
+      setTeam((prev) => [...prev, data.profile]);
+      setNewFullName("");
+      setNewEmail("");
+      setNewPassword("");
+      setNewRole("recruiter");
+      setAddMemberOpen(false);
+      showToast(`Akun ${data.profile.full_name} berhasil dibuat.`, "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setCreatingUser(false);
+    }
+  }
+
+  async function updateMember(
+    userId: string,
+    patch: { role?: UserRole; is_active?: boolean }
+  ) {
+    const res = await fetch("/api/team", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId, ...patch }),
+    });
+    if (!res.ok) {
+      const d = await res.json();
+      showToast(d.error || "Gagal memperbarui anggota tim.", "error");
+      return false;
+    }
+    if (patch.role !== undefined || patch.is_active !== undefined) {
+      setTeam((prev) =>
+        prev.map((m) => (m.id === userId ? { ...m, ...patch } : m))
+      );
+    }
+    showToast("Pengaturan anggota tim diperbarui.", "success");
+    return true;
+  }
+
+  async function runStorageCleanup() {
+    setCleaningStorage(true);
+    try {
+      const res = await fetch("/api/storage/cleanup", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membersihkan storage.", "error");
+        return;
+      }
+      setCleanableCount(0);
+      showToast(
+        `${data.cleanedCount} file PDF tidak terpakai berhasil dibersihkan.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setCleaningStorage(false);
+    }
+  }
+
+  const tabs: Array<{
+    key: SettingsTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    adminOnly?: boolean;
+  }> = [
+    { key: "team", label: "Tim & Akun HR", icon: Shield },
+    {
+      key: "activity",
+      label: "Riwayat Aktivitas",
+      icon: Activity,
+      adminOnly: true,
+    },
+    { key: "tokens", label: "Ekstensi Chrome", icon: KeyRound },
+    {
+      key: "storage",
+      label: "Penyimpanan PDF",
+      icon: HardDrive,
+      adminOnly: true,
+    },
+  ];
+
+  return (
+    <div className="w-full max-w-5xl mx-auto space-y-5">
+      <div>
+        <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
+          Pengaturan &amp; Tim HR
+        </h1>
+        <p className="text-xs text-zinc-500 mt-1">
+          Kelola akun anggota HR, pantau riwayat aktivitas, atur koneksi Ekstensi
+          Chrome, dan bersihkan file PDF lama.
+        </p>
+      </div>
+
+      <div className="border-b border-zinc-200 flex flex-wrap gap-1">
+        {tabs
+          .filter((t) => !t.adminOnly || currentUser.role === "admin")
+          .map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
+                  active
+                    ? "border-zinc-900 text-zinc-950 font-semibold"
+                    : "border-transparent text-zinc-500 hover:text-zinc-900"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+      </div>
+
+      {tab === "team" && (
+        <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 bg-zinc-50/70">
+            <div className="flex items-center gap-2">
+              <Shield className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Anggota Tim HR ({team.length})
+              </h2>
+            </div>
+
+            {currentUser.role === "admin" && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setNewFullName("");
+                  setNewEmail("");
+                  setNewPassword("");
+                  setNewRole("recruiter");
+                  setAddMemberOpen(true);
+                }}
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Tambah Anggota</span>
+              </Button>
+            )}
+          </div>
+
+          <div className="divide-y divide-zinc-200">
+            {team.map((m) => {
+              const display = m.full_name || m.email;
+              return (
+                <div
+                  key={m.id}
+                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-8 w-8 rounded-full bg-zinc-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                      {getInitials(display) || "HR"}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-zinc-900 truncate">
+                          {display}
+                        </span>
+                        {m.id === currentUser.id ? (
+                          <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                            Anda
+                          </span>
+                        ) : null}
+                        {!m.is_active && (
+                          <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                            Nonaktif
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 truncate">
+                        {m.email}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="w-36">
+                      <Select
+                        compact
+                        aria-label={`Role untuk ${display}`}
+                        disabled={
+                          currentUser.role !== "admin" ||
+                          m.id === currentUser.id
+                        }
+                        value={m.role}
+                        onChange={(e) =>
+                          updateMember(m.id, {
+                            role: e.target.value as UserRole,
+                          })
+                        }
+                      >
+                        <option value="admin">HR Admin</option>
+                        <option value="recruiter">HR Staff</option>
+                      </Select>
+                    </div>
+
+                    {currentUser.role === "admin" && m.id !== currentUser.id && (
+                      <Button
+                        variant={
+                          m.is_active ? "destructive-outline" : "secondary"
+                        }
+                        size="sm"
+                        onClick={() =>
+                          updateMember(m.id, { is_active: !m.is_active })
+                        }
+                      >
+                        {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {tab === "activity" && currentUser.role === "admin" && (
+        <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-zinc-50/70">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Riwayat Aktivitas Tim HR ({filteredLogs.length})
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-36">
+                <Select
+                  compact
+                  aria-label="Filter role pelaku"
+                  value={roleFilter}
+                  onChange={(e) =>
+                    setRoleFilter(
+                      e.target.value as "all" | "admin" | "recruiter"
+                    )
+                  }
+                >
+                  <option value="all">Semua Role</option>
+                  <option value="admin">HR Admin</option>
+                  <option value="recruiter">HR Staff</option>
+                </Select>
+              </div>
+              <div className="w-48">
+                <Select
+                  compact
+                  aria-label="Filter nama pelaku"
+                  value={actorFilter}
+                  onChange={(e) => setActorFilter(e.target.value)}
+                >
+                  <option value="all">Semua Pelaku</option>
+                  {team.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name || m.email}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="relative w-full sm:w-56">
+                <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                <Input
+                  compact
+                  value={logQuery}
+                  onChange={(e) => setLogQuery(e.target.value)}
+                  placeholder="Cari aktivitas..."
+                  className="pl-8"
+                />
+              </div>
+            </div>
+          </div>
+
+          {logsNeedsMigration ? (
+            <div className="m-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+              Tabel <code className="font-mono-num">activity_logs</code> belum
+              aktif di database. Jalankan file SQL{" "}
+              <code className="font-mono-num">
+                supabase/migrations/202611240002_phase2_features.sql
+              </code>{" "}
+              terlebih dahulu.
+            </div>
+          ) : logsLoading ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
+                    <th className="py-2.5 px-4">Waktu</th>
+                    <th className="py-2.5 px-4">Pelaku</th>
+                    <th className="py-2.5 px-4">Role</th>
+                    <th className="py-2.5 px-4">Aktivitas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i}>
+                      <td className="py-3 px-4">
+                        <Skeleton className="h-3.5 w-28" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <Skeleton className="h-3.5 w-32" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <Skeleton className="h-5 w-16 rounded-md" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <Skeleton className="h-3.5 w-72 max-w-full" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : filteredLogs.length === 0 ? (
+            <div className="py-10 text-center text-xs text-zinc-500">
+              Belum ada aktivitas yang cocok.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
+                    <th className="py-2.5 px-4">Waktu</th>
+                    <th className="py-2.5 px-4">Pelaku</th>
+                    <th className="py-2.5 px-4">Role</th>
+                    <th className="py-2.5 px-4">Aktivitas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {filteredLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-zinc-50">
+                      <td className="py-2.5 px-4 font-mono-num text-[11px] text-zinc-500 whitespace-nowrap">
+                        {new Date(log.created_at).toLocaleString("id-ID", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </td>
+                      <td className="py-2.5 px-4 font-medium text-zinc-900 whitespace-nowrap">
+                        {log.actor_name}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
+                          {log.actor_role === "admin"
+                            ? "HR Admin"
+                            : log.actor_role === "recruiter"
+                              ? "HR Staff"
+                              : log.actor_role}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-zinc-700">
+                        {log.summary}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "tokens" && (
+        <div className="space-y-4">
+          <ExtensionConnectCard
+            showGuideLink
+            onTokenCreated={(created) =>
+              setTokens((prev) => [created, ...prev])
+            }
+          />
+
+          <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center gap-2 bg-zinc-50/70">
+              <KeyRound className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Perangkat Chrome Terhubung ({tokens.length})
+              </h2>
+            </div>
+
+            <div className="divide-y divide-zinc-200">
+              {tokens.length === 0 ? (
+                <div className="p-6 text-xs text-zinc-500 text-center">
+                  Belum ada perangkat Chrome yang dihubungkan.
+                </div>
+              ) : (
+                tokens.map((t) => (
+                  <div
+                    key={t.id}
+                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-zinc-900">
+                        {t.label}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        Dibuat:{" "}
+                        {new Date(t.created_at).toLocaleDateString("id-ID")} ·{" "}
+                        {t.revoked_at ? (
+                          <span className="text-rose-600 font-semibold">
+                            Dicabut
+                          </span>
+                        ) : t.last_used_at ? (
+                          `Terakhir dipakai ${new Date(
+                            t.last_used_at
+                          ).toLocaleDateString("id-ID")}`
+                        ) : (
+                          "Aktif"
+                        )}
+                      </div>
+                    </div>
+                    {!t.revoked_at && (
+                      <Button
+                        variant="destructive-outline"
+                        size="sm"
+                        onClick={() => revokeToken(t.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Cabut</span>
+                      </Button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <details className="border-t border-zinc-200 bg-zinc-50/70 p-4 text-xs">
+              <summary className="cursor-pointer font-medium text-zinc-700">
+                Pengaturan lanjutan (IT): Buat kunci manual
+              </summary>
+              <div className="mt-3 space-y-3">
+                <form
+                  onSubmit={createToken}
+                  className="flex flex-col sm:flex-row gap-2"
+                >
+                  <Input
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Nama perangkat (misal: Laptop HR Dian)"
+                  />
+                  <Button
+                    type="submit"
+                    loading={creatingToken}
+                    className="shrink-0"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Buat Kunci Manual</span>
+                  </Button>
+                </form>
+
+                {newPlainToken ? (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2">
+                    <div className="text-xs font-semibold text-emerald-900">
+                      Salin kunci ini sekarang karena tidak akan ditampilkan
+                      lagi:
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 rounded-lg bg-white border border-emerald-200 px-3 py-2 font-mono-num text-xs text-zinc-900 break-all">
+                        {newPlainToken}
+                      </code>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(newPlainToken);
+                          setCopied(true);
+                          showToast("Kunci disalin.", "success");
+                        }}
+                      >
+                        {copied ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>Salin</span>
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </details>
+          </section>
+        </div>
+      )}
+
+      {tab === "storage" && currentUser.role === "admin" && (
+        <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <HardDrive className="h-4 w-4 text-zinc-700" />
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Pembersihan File PDF Lama
+            </h2>
+          </div>
+          <p className="text-xs text-zinc-600 leading-relaxed">
+            Agar kapasitas penyimpanan tetap hemat meski menampung ribuan
+            pelamar, HR Admin dapat menghapus file PDF fisik dari kandidat yang
+            berstatus <strong>Ditolak</strong> atau berada di lowongan yang
+            sudah <strong>Ditutup</strong>. Seluruh data teks profil dan catatan
+            HR tetap aman tersimpan di database.
+          </p>
+
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-zinc-900">
+                File PDF Siap Dibersihkan:{" "}
+                <span className="font-mono-num text-zinc-900">
+                  {cleanableCount === null ? (
+                    <Skeleton className="inline-block h-3.5 w-14 align-middle" />
+                  ) : (
+                    `${cleanableCount} file`
+                  )}
+                </span>
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                Hanya menghapus file lampiran milik kandidat Ditolak atau
+                lowongan Ditutup.
+              </div>
+            </div>
+            <Button
+              variant="destructive-outline"
+              size="sm"
+              loading={cleaningStorage}
+              disabled={!cleanableCount}
+              onClick={runStorageCleanup}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Bersihkan Sekarang</span>
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <Modal
+        open={addMemberOpen}
+        onClose={() => setAddMemberOpen(false)}
+        title="Tambah Anggota Tim HR"
+        subtitle="Buat akun baru agar HR Staff atau HR Admin dapat masuk dan menyaring pelamar."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={creatingUser}
+              onClick={() => setAddMemberOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={creatingUser}
+              onClick={() => {
+                const form = document.getElementById(
+                  "create-member-form"
+                ) as HTMLFormElement | null;
+                form?.requestSubmit();
+              }}
+            >
+              Buat Akun
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="create-member-form"
+          autoComplete="off"
+          onSubmit={handleCreateTeamUser}
+          className="space-y-3.5"
+        >
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Nama Lengkap *
+            </label>
+            <Input
+              required
+              name="hr_member_name"
+              autoComplete="off"
+              value={newFullName}
+              onChange={(e) => setNewFullName(e.target.value)}
+              placeholder="Contoh: Budi Santoso"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Email Login *
+            </label>
+            <Input
+              type="email"
+              required
+              name="hr_member_email"
+              autoComplete="off"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="budi@perusahaan.com"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Kata Sandi Awal *
+            </label>
+            <PasswordInput
+              required
+              minLength={8}
+              name="hr_member_password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Tingkatan Role
+            </label>
+            <Select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as UserRole)}
+            >
+              <option value="recruiter">HR Staff</option>
+              <option value="admin">HR Admin</option>
+            </Select>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

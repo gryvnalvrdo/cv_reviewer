@@ -1,0 +1,231 @@
+async function getConfig() {
+  const res = await chrome.storage.local.get([
+    "cvr_base_url",
+    "cvr_api_token",
+    "cvr_user_name",
+    "cvr_selected_job_id",
+    "cvr_selected_job_title",
+    "cvr_cached_keys",
+  ]);
+  return {
+    baseUrl: (res.cvr_base_url || "http://localhost:3000").replace(/\/+$/, ""),
+    apiToken: res.cvr_api_token || "",
+    userName: res.cvr_user_name || "",
+    jobId: res.cvr_selected_job_id || "",
+    jobTitle: res.cvr_selected_job_title || "",
+    cachedKeys: res.cvr_cached_keys || [],
+  };
+}
+
+async function fetchAndStoreJobs(baseUrl, apiToken, fallbackUserName) {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const resp = await fetch(`${cleanBase}/api/ext/jobs`, {
+    headers: { Authorization: `Bearer ${apiToken}` },
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data.error || `HTTP ${resp.status}`,
+    };
+  }
+
+  const stored = await chrome.storage.local.get(["cvr_selected_job_id"]);
+  const prevJobId = stored.cvr_selected_job_id || "";
+  const selectedJobId =
+    prevJobId && data.jobs.some((j) => j.id === prevJobId)
+      ? prevJobId
+      : data.jobs[0]?.id || "";
+  const selectedTitle =
+    data.jobs.find((j) => j.id === selectedJobId)?.title || "";
+  const resolvedUser = data.user?.full_name || fallbackUserName || "";
+
+  await chrome.storage.local.set({
+    cvr_base_url: cleanBase,
+    cvr_api_token: apiToken,
+    cvr_user_name: resolvedUser,
+    cvr_jobs: data.jobs,
+    cvr_selected_job_id: selectedJobId,
+    cvr_selected_job_title: selectedTitle,
+  });
+
+  return {
+    ok: true,
+    jobs: data.jobs,
+    user: data.user,
+    selectedJobId,
+    selectedTitle,
+  };
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.type === "CVR_FETCH_JOBS") {
+    getConfig()
+      .then(async (cfg) => {
+        if (!cfg.apiToken) {
+          sendResponse({
+            ok: false,
+            error: "Buka ikon ekstensi CV Reviewer lalu masuk dengan akun HR Anda.",
+          });
+          return;
+        }
+        const res = await fetchAndStoreJobs(cfg.baseUrl, cfg.apiToken, cfg.userName);
+        sendResponse(res);
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+    return true;
+  }
+
+  if (msg.type === "CVR_CONNECT_WITH_TOKEN") {
+    const cleanBase = String(msg.baseUrl || "http://localhost:3000").replace(
+      /\/+$/,
+      ""
+    );
+    const apiToken = String(msg.apiToken || "").trim();
+    const userName = String(msg.userName || "").trim();
+    if (!apiToken) {
+      sendResponse({ ok: false, error: "Kredensial tidak ditemukan." });
+      return true;
+    }
+    fetchAndStoreJobs(cleanBase, apiToken, userName)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (msg.type === "CVR_LOGIN_EMAIL") {
+    const cleanBase = String(msg.baseUrl || "http://localhost:3000").replace(
+      /\/+$/,
+      ""
+    );
+    fetch(`${cleanBase}/api/ext/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: msg.email,
+        password: msg.password,
+        device_label: "Chrome HR",
+      }),
+    })
+      .then(async (resp) => {
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          sendResponse({
+            ok: false,
+            error: data.error || `HTTP ${resp.status}`,
+          });
+          return;
+        }
+        const jobs = data.jobs || [];
+        const selectedJobId = jobs[0]?.id || "";
+        const selectedTitle = jobs[0]?.title || "";
+        await chrome.storage.local.set({
+          cvr_base_url: cleanBase,
+          cvr_api_token: data.token,
+          cvr_user_name: data.user?.full_name || data.user?.email || "HR",
+          cvr_jobs: jobs,
+          cvr_selected_job_id: selectedJobId,
+          cvr_selected_job_title: selectedTitle,
+        });
+        sendResponse({
+          ok: true,
+          jobs,
+          user: data.user,
+          selectedJobId,
+          selectedTitle,
+        });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+    return true;
+  }
+
+  if (msg.type === "CVR_DISCONNECT") {
+    chrome.storage.local
+      .remove([
+        "cvr_api_token",
+        "cvr_user_name",
+        "cvr_jobs",
+        "cvr_selected_job_id",
+        "cvr_selected_job_title",
+      ])
+      .then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg.type === "CVR_GET_STATE") {
+    getConfig().then((cfg) =>
+      sendResponse({
+        ok: true,
+        connected: Boolean(cfg.apiToken),
+        userName: cfg.userName,
+        jobId: cfg.jobId,
+        jobTitle: cfg.jobTitle,
+        baseUrl: cfg.baseUrl,
+        cachedKeys: cfg.cachedKeys,
+      })
+    );
+    return true;
+  }
+
+  if (msg.type === "CVR_PUSH_CANDIDATES") {
+    getConfig()
+      .then(async (cfg) => {
+        if (!cfg.apiToken || !cfg.jobId) {
+          sendResponse({
+            ok: false,
+            error:
+              "Buka ikon CV Reviewer di kanan atas Chrome lalu masuk dengan akun HR dan pilih lowongan.",
+          });
+          return;
+        }
+        const candidates = msg.candidates || [];
+        if (candidates.length === 0) {
+          sendResponse({ ok: true, inserted: 0, merged: 0 });
+          return;
+        }
+
+        const resp = await fetch(`${cfg.baseUrl}/api/ext/import`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${cfg.apiToken}`,
+          },
+          body: JSON.stringify({
+            job_id: cfg.jobId,
+            source_platform: msg.sourcePlatform || "glints",
+            candidates,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          sendResponse({
+            ok: false,
+            error: data.error || `HTTP ${resp.status}`,
+          });
+          return;
+        }
+
+        const keySet = new Set(cfg.cachedKeys);
+        for (const c of candidates) {
+          if (c.key) keySet.add(`${cfg.jobId}:${c.key}`);
+        }
+        await chrome.storage.local.set({
+          cvr_cached_keys: Array.from(keySet).slice(-3000),
+        });
+
+        sendResponse({
+          ok: true,
+          inserted: data.inserted || 0,
+          merged: data.merged || 0,
+        });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+    return true;
+  }
+});

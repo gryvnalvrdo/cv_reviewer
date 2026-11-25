@@ -1,0 +1,607 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  Copy,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Star,
+  Upload,
+} from "lucide-react";
+import { JobFormModal } from "@/components/jobs/JobFormModal";
+import {
+  JobStatusBadge,
+  PlatformBadge,
+  ScorePill,
+  StagePill,
+} from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/Toast";
+import type {
+  CandidateStage,
+  JobRecord,
+  PlatformSource,
+} from "@/lib/types";
+
+export interface JobCardStats {
+  total: number;
+  newCount: number;
+  shortlisted: number;
+  interviewCount: number;
+  highMatch: number;
+  byPlatform: Partial<Record<PlatformSource, number>>;
+}
+
+export interface TopCandidatePreview {
+  id: string;
+  nama: string;
+  jobTitle: string;
+  jobSlug: string;
+  score: number;
+  stage: CandidateStage;
+  source_platform: PlatformSource;
+  pendidikan: string;
+  pengalaman_raw: string;
+  lokasi: string;
+  shortlisted: boolean;
+}
+
+export function JobsBoardClient({
+  initialJobs,
+  statsByJob,
+  topCandidates,
+  isAdmin = false,
+}: {
+  initialJobs: JobRecord[];
+  statsByJob: Record<string, JobCardStats>;
+  topCandidates: TopCandidatePreview[];
+  isAdmin?: boolean;
+}) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const [jobs, setJobs] = React.useState<JobRecord[]>(initialJobs);
+  const [search, setSearch] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState<string>(() =>
+    initialJobs.some((j) => j.status === "active") ? "active" : "all"
+  );
+  const [modalOpen, setModalOpen] = React.useState(false);
+  const [editingJob, setEditingJob] = React.useState<JobRecord | null>(null);
+  const [copiedSlug, setCopiedSlug] = React.useState<string | null>(null);
+  const [closingJob, setClosingJob] = React.useState<JobRecord | null>(null);
+  const [archivePool, setArchivePool] = React.useState(true);
+  const [statusBusy, setStatusBusy] = React.useState(false);
+
+  const filteredJobs = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return jobs.filter((job) => {
+      if (statusFilter !== "all" && job.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        job.title.toLowerCase().includes(q) ||
+        job.department.toLowerCase().includes(q) ||
+        job.location.toLowerCase().includes(q)
+      );
+    });
+  }, [jobs, search, statusFilter]);
+
+  const activeJobsCount = jobs.filter((j) => j.status === "active").length;
+  const totalNewReview = Object.values(statsByJob).reduce(
+    (acc, s) => acc + s.newCount,
+    0
+  );
+  const totalHighMatch = Object.values(statsByJob).reduce(
+    (acc, s) => acc + s.highMatch,
+    0
+  );
+  const totalShortlisted = Object.values(statsByJob).reduce(
+    (acc, s) => acc + s.shortlisted,
+    0
+  );
+
+  async function copyApplyLink(slug: string) {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const url = `${origin}/apply/${slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSlug(slug);
+      showToast("Link lamaran lowongan disalin ke clipboard.", "success");
+      setTimeout(() => setCopiedSlug(null), 2000);
+    } catch {
+      showToast(url, "info");
+    }
+  }
+
+  async function handleUpdateJobStatus(
+    targetJob: JobRecord,
+    nextStatus: "active" | "closed",
+    archiveShortlisted: boolean
+  ) {
+    setStatusBusy(true);
+    try {
+      const res = await fetch(`/api/jobs/${targetJob.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: nextStatus,
+          archive_shortlisted_to_pool: archiveShortlisted,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal memperbarui status lowongan.", "error");
+        return;
+      }
+      setJobs((prev) =>
+        prev.map((j) => (j.id === targetJob.id ? data.job : j))
+      );
+      setClosingJob(null);
+      router.refresh();
+      showToast(
+        nextStatus === "closed"
+          ? `Lowongan "${targetJob.title}" ditandai terisi dan ditutup.`
+          : `Lowongan "${targetJob.title}" dibuka kembali.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  return (
+    <div className="w-full space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
+            Lowongan Kerja
+          </h1>
+          <p className="text-xs text-zinc-500 mt-1">
+            Kelola lowongan aktif, tutup posisi yang sudah terisi, atau klik
+            Lihat Pelamar untuk menyaring CV.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Link href="/import">
+            <Button variant="secondary" size="md">
+              <Upload className="h-4 w-4" strokeWidth={1.75} />
+              <span>Tambah CV</span>
+            </Button>
+          </Link>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => {
+              setEditingJob(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
+            <span>Buat Lowongan</span>
+          </Button>
+        </div>
+      </div>
+
+      <section className="rounded-xl border border-zinc-200 bg-white grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200">
+        <div className="px-5 py-4">
+          <div className="text-xs font-medium text-zinc-500">
+            Lowongan Aktif
+          </div>
+          <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
+            {activeJobsCount}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-xs font-medium text-zinc-500">
+            Perlu Ditinjau
+          </div>
+          <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
+            {totalNewReview}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-xs font-medium text-zinc-500">
+            Skor Cocok ≥ 75%
+          </div>
+          <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
+            {totalHighMatch}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-xs font-medium text-zinc-500">
+            Ditandai Shortlist
+          </div>
+          <div className="font-mono-num text-2xl font-bold text-amber-700 mt-1">
+            {totalShortlisted}
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <h2 className="text-sm font-semibold text-zinc-900">
+            Daftar Posisi Lowongan ({filteredJobs.length})
+          </h2>
+
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+            <div className="inline-flex rounded-lg bg-zinc-200/70 p-0.5 text-xs font-medium">
+              {(
+                [
+                  ["active", "Aktif"],
+                  ["closed", "Ditutup"],
+                  ["draft", "Draft"],
+                  ["all", "Semua"],
+                ] as const
+              ).map(([st, label]) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1.5 rounded-md transition cursor-pointer ${
+                    statusFilter === st
+                      ? "bg-white text-zinc-900 shadow-2xs"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-56">
+              <Search className="h-4 w-4 text-zinc-400 absolute left-3 top-2.5 pointer-events-none" />
+              <Input
+                compact
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari posisi atau kota..."
+                className="pl-9 h-9"
+              />
+            </div>
+          </div>
+        </div>
+
+        {filteredJobs.length === 0 ? (
+          <EmptyState
+            icon={<Briefcase className="h-5 w-5" />}
+            title="Belum ada lowongan yang cocok"
+            description="Buat lowongan baru seperti Finance, Admin, atau Marketing untuk mulai menampung pelamar."
+            actions={
+              <Button
+                onClick={() => {
+                  setEditingJob(null);
+                  setModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                <span>Buat Lowongan</span>
+              </Button>
+            }
+          />
+        ) : (
+          <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200 overflow-hidden">
+            {filteredJobs.map((job) => {
+              const stats = statsByJob[job.id] || {
+                total: 0,
+                newCount: 0,
+                shortlisted: 0,
+                interviewCount: 0,
+                highMatch: 0,
+                byPlatform: {},
+              };
+              const platformEntries = Object.entries(stats.byPlatform) as Array<
+                [PlatformSource, number]
+              >;
+
+              return (
+                <div
+                  key={job.id}
+                  className="p-4 sm:px-5 hover:bg-zinc-50/70 transition flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/jobs/${job.slug}`}
+                        className="text-base font-semibold text-zinc-900 hover:underline truncate"
+                      >
+                        {job.title}
+                      </Link>
+                      <JobStatusBadge status={job.status} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+                      {job.department ? <span>{job.department}</span> : null}
+                      {job.location ? (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5" />
+                          {job.location}
+                        </span>
+                      ) : null}
+                      {platformEntries.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {platformEntries.map(([plat, count]) => (
+                            <PlatformBadge
+                              key={plat}
+                              platform={plat}
+                              secondaryCount={count}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-5 shrink-0">
+                    <div className="grid grid-cols-4 gap-4 text-center border-r border-zinc-200 pr-5">
+                      <div>
+                        <div className="font-mono-num text-sm font-bold text-zinc-900">
+                          {stats.total}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">Pelamar</div>
+                      </div>
+                      <div>
+                        <div className="font-mono-num text-sm font-bold text-zinc-900">
+                          {stats.newCount}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">Baru</div>
+                      </div>
+                      <div>
+                        <div className="font-mono-num text-sm font-bold text-emerald-700">
+                          {stats.highMatch}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">Cocok</div>
+                      </div>
+                      <div>
+                        <div className="font-mono-num text-sm font-bold text-amber-700">
+                          {stats.shortlisted}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          Shortlist
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {job.status === "active" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setClosingJob(job);
+                            setArchivePool(true);
+                          }}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Tandai Terisi</span>
+                        </Button>
+                      )}
+                      {job.status === "closed" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={statusBusy}
+                          onClick={() =>
+                            void handleUpdateJobStatus(job, "active", false)
+                          }
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Buka Kembali</span>
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => copyApplyLink(job.slug)}
+                        title="Salin link formulir lamaran di web ini untuk Facebook, LinkedIn, atau WhatsApp"
+                      >
+                        {copiedSlug === job.slug ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>Link Form</span>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label={`Edit ${job.title}`}
+                        title="Edit info atau hapus lowongan"
+                        onClick={() => {
+                          setEditingJob(job);
+                          setModalOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+                      </Button>
+                      <Link href={`/jobs/${job.slug}`}>
+                        <Button variant="primary" size="sm">
+                          <span>Lihat Pelamar</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {topCandidates.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Kandidat Terbaik Siap Ditinjau
+              </h2>
+              <p className="text-xs text-zinc-500">
+                5 pelamar dengan skor kecocokan tertinggi dari seluruh lowongan
+                aktif.
+              </p>
+            </div>
+            <Link href="/candidates">
+              <Button variant="ghost" size="sm">
+                <span>Lihat Semua Kandidat</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+
+          <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+            <div className="overflow-x-auto custom-scroll">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
+                    <th className="py-2.5 px-4">Kandidat</th>
+                    <th className="py-2.5 px-4">Lowongan</th>
+                    <th className="py-2.5 px-4">Skor</th>
+                    <th className="py-2.5 px-4">Pendidikan & Pengalaman</th>
+                    <th className="py-2.5 px-4">Tahap</th>
+                    <th className="py-2.5 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {topCandidates.map((cand) => (
+                    <tr
+                      key={cand.id}
+                      className="hover:bg-zinc-50/80 transition"
+                    >
+                      <td className="py-3 px-4 space-y-1">
+                        <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                          {cand.shortlisted ? (
+                            <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                          ) : null}
+                          <span>{cand.nama}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                          <PlatformBadge platform={cand.source_platform} />
+                          <span className="truncate max-w-[180px]">
+                            {cand.lokasi || "Lokasi tidak diisi"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-medium text-zinc-800 whitespace-nowrap">
+                        {cand.jobTitle}
+                      </td>
+                      <td className="py-3 px-4">
+                        <ScorePill score={cand.score} />
+                      </td>
+                      <td className="py-3 px-4 max-w-xs">
+                        <div className="truncate font-medium text-zinc-800">
+                          {cand.pendidikan || "Belum diisi"}
+                        </div>
+                        <div className="truncate text-[11px] text-zinc-500">
+                          {cand.pengalaman_raw || "Belum ada rincian"}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <StagePill stage={cand.stage} />
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <Link
+                          href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}
+                        >
+                          <Button variant="secondary" size="sm">
+                            <span>Buka Profil</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <JobFormModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        editingJob={editingJob}
+        isAdmin={isAdmin}
+        onSaved={(saved, isEdit) => {
+          if (isEdit) {
+            setJobs((prev) => prev.map((j) => (j.id === saved.id ? saved : j)));
+          } else {
+            setJobs((prev) => [saved, ...prev]);
+          }
+          router.refresh();
+        }}
+        onDeleted={(deletedId) => {
+          setJobs((prev) => prev.filter((j) => j.id !== deletedId));
+          router.refresh();
+        }}
+      />
+
+      <Modal
+        open={Boolean(closingJob)}
+        onClose={() => setClosingJob(null)}
+        title="Tandai Lowongan Sudah Terisi"
+        subtitle={
+          closingJob
+            ? `Lowongan "${closingJob.title}" akan ditutup agar tidak lagi muncul sebagai lowongan aktif.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={statusBusy}
+              onClick={() => setClosingJob(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={statusBusy}
+              onClick={() => {
+                if (closingJob) {
+                  void handleUpdateJobStatus(closingJob, "closed", archivePool);
+                }
+              }}
+            >
+              Tutup Lowongan
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs text-zinc-700 leading-relaxed">
+          <p>
+            Link formulir lamaran publik akan menampilkan keterangan bahwa
+            lowongan sudah ditutup, namun seluruh data pelamar dan catatan HR
+            tetap tersimpan aman.
+          </p>
+          <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={archivePool}
+              onChange={(e) => setArchivePool(e.target.checked)}
+              className="mt-0.5 rounded accent-zinc-900"
+            />
+            <span>
+              <strong>Simpan kandidat Shortlist &amp; Interview ke Talent Pool</strong>{" "}
+              sebagai cadangan bila suatu saat posisi serupa dibuka lagi.
+            </span>
+          </label>
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,269 @@
+import crypto from "node:crypto";
+import type { CandidateRecord, PlatformSource } from "./types";
+
+export function parseSalaryRp(text: string): number {
+  if (!text) return 0;
+  const mJt = text.match(/Rp\.?\s*([\d.,]+)\s*(jt|juta)/i);
+  if (mJt) {
+    const val = parseFloat(mJt[1].replace(",", "."));
+    if (!Number.isNaN(val)) return Math.round(val * 1_000_000);
+  }
+  const mRb = text.match(/Rp\.?\s*([\d.,]+)\s*(rb|ribu)/i);
+  if (mRb) {
+    const val = parseFloat(mRb[1].replace(",", "."));
+    if (!Number.isNaN(val)) return Math.round(val * 1_000);
+  }
+  const mRaw = text.match(/Rp\.?\s*([\d.]{6,})/i);
+  if (mRaw) {
+    const digits = mRaw[1].replace(/\D/g, "");
+    if (digits) return parseInt(digits, 10) || 0;
+  }
+  return 0;
+}
+
+export function parseExperienceYears(text: string): number {
+  if (!text) return 0;
+  const m = text.match(
+    /(\d+)\s*(?:tahun|thn)(?:\s*(\d+)\s*(?:bulan|bln))?(?:\s*(?:total\s*)?pengalaman)?/i
+  );
+  if (m) {
+    const years = parseFloat(m[1]);
+    const months = m[2] ? parseFloat(m[2]) : 0;
+    return Math.round((years + months / 12) * 100) / 100;
+  }
+  const mMo = text.match(
+    /(\d+)\s*(?:bulan|bln)(?:\s*(?:total\s*)?pengalaman)?/i
+  );
+  if (mMo) {
+    return Math.round((parseFloat(mMo[1]) / 12) * 100) / 100;
+  }
+  return 0;
+}
+
+export function parseAgeGender(text: string): { age: number; gender: string } {
+  let age = 0;
+  let gender = "";
+  if (!text) return { age, gender };
+  const mAge = text.match(
+    /(\d{2})\s*tahun\s*[·•-]\s*(Perempuan|Laki-laki|Pria|Wanita)/i
+  );
+  if (mAge) {
+    age = parseInt(mAge[1], 10);
+    gender = /perempuan|wanita/i.test(mAge[2]) ? "Perempuan" : "Laki-laki";
+    return { age, gender };
+  }
+  const mAge2 = text.match(/\b([1-6]\d)\s*tahun\b/i);
+  if (mAge2) age = parseInt(mAge2[1], 10);
+  if (/\b(Perempuan|Wanita)\b/i.test(text)) gender = "Perempuan";
+  else if (/\b(Laki-laki|Pria)\b/i.test(text)) gender = "Laki-laki";
+  return { age, gender };
+}
+
+export function normalizePhone(raw: string): string {
+  if (!raw) return "";
+  let digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) {
+    digits = `62${digits.slice(1)}`;
+  } else if (digits.startsWith("8")) {
+    digits = `62${digits}`;
+  }
+  return digits;
+}
+
+export function computeDedupHash(input: {
+  email?: string;
+  phone?: string;
+  nama?: string;
+  lokasi?: string;
+}): string {
+  const email = (input.email || "").trim().toLowerCase();
+  if (email && email.includes("@") && !email.includes("*")) {
+    return crypto.createHash("sha256").update(`email:${email}`).digest("hex");
+  }
+  const phone = normalizePhone(input.phone || "");
+  if (phone.length >= 9) {
+    return crypto.createHash("sha256").update(`phone:${phone}`).digest("hex");
+  }
+  const normName = (input.nama || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const normCity = (input.lokasi || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return crypto
+    .createHash("sha256")
+    .update(`name_loc:${normName}|${normCity}`)
+    .digest("hex");
+}
+
+export function slugify(text: string): string {
+  const base = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-");
+  return base || `lowongan-${Date.now()}`;
+}
+
+export function validateFileMagicBytes(
+  buffer: Buffer,
+  declaredMime: string,
+  filename: string
+):
+  | { ok: true; ext: "pdf" | "docx"; contentType: string }
+  | { ok: false; error: string } {
+  const lower = filename.toLowerCase();
+  const isPdfHeader =
+    buffer.length >= 5 &&
+    buffer[0] === 0x25 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x44 &&
+    buffer[3] === 0x46 &&
+    buffer[4] === 0x2d;
+
+  const isZipHeader =
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04;
+
+  if (
+    (declaredMime === "application/pdf" || lower.endsWith(".pdf")) &&
+    isPdfHeader
+  ) {
+    return { ok: true, ext: "pdf", contentType: "application/pdf" };
+  }
+
+  if (
+    (declaredMime ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      lower.endsWith(".docx")) &&
+    isZipHeader
+  ) {
+    return {
+      ok: true,
+      ext: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+  }
+
+  return {
+    ok: false,
+    error:
+      "Format file tidak valid. Hanya dokumen PDF atau DOCX asli yang diperbolehkan.",
+  };
+}
+
+function sanitizeText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/\u0000/g, "")
+    .replace(/[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
+    .trim();
+}
+
+function sanitizeJsonValue(value: unknown): unknown {
+  if (typeof value === "string") return sanitizeText(value);
+  if (Array.isArray(value)) return value.map(sanitizeJsonValue);
+  if (value && typeof value === "object") {
+    const next: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      next[key] = sanitizeJsonValue(item);
+    }
+    return next;
+  }
+  return value;
+}
+
+export function normalizeIncomingCandidate(
+  raw: Record<string, unknown>,
+  jobId: string,
+  sourcePlatform: PlatformSource
+): Omit<CandidateRecord, "id" | "created_at" | "updated_at"> {
+  const str = sanitizeText;
+  const num = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const nama = str(raw.nama) || "Pelamar Tanpa Nama";
+  const email = str(raw.email);
+  const phone = normalizePhone(str(raw.phone) || str(raw.whatsapp));
+  const lokasi = str(raw.lokasi);
+  const gajiRaw = str(raw.gaji_raw);
+  const gajiRp = num(raw.gaji_rp) || parseSalaryRp(gajiRaw);
+  const expRaw = str(raw.pengalaman_raw);
+  const expYears = num(raw.pengalaman_tahun) || parseExperienceYears(expRaw);
+
+  const skillsList = Array.isArray(raw.skills_list)
+    ? raw.skills_list.map((s) => String(s).trim()).filter(Boolean)
+    : str(raw.skill_kriteria)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  const skillKriteria = str(raw.skill_kriteria) || skillsList.join(", ");
+  const jarakRaw = raw.jarak_km;
+  const jarakKm =
+    jarakRaw !== null && jarakRaw !== undefined && jarakRaw !== ""
+      ? Number(jarakRaw)
+      : null;
+
+  const externalKey = str(raw.key) || str(raw.external_key) || null;
+  const dedupHash = computeDedupHash({ email, phone, nama, lokasi });
+
+  const stageRaw = str(raw.stage);
+  const stage = (
+    ["new", "shortlisted", "interview", "offer", "rejected"].includes(stageRaw)
+      ? stageRaw
+      : raw.shortlisted
+        ? "shortlisted"
+        : "new"
+  ) as CandidateRecord["stage"];
+
+  return {
+    job_id: jobId,
+    external_key: externalKey,
+    dedup_hash: dedupHash,
+    source_platform: sourcePlatform,
+    secondary_sources: [],
+    stage,
+    shortlisted: Boolean(raw.shortlisted),
+    nama,
+    email,
+    phone,
+    usia: Math.max(0, Math.round(num(raw.usia))),
+    gender: str(raw.gender),
+    lokasi,
+    jarak_km: Number.isFinite(jarakKm) ? jarakKm : null,
+    gaji_raw: gajiRaw,
+    gaji_rp: Math.max(0, Math.round(gajiRp)),
+    pengalaman_raw: expRaw,
+    pengalaman_tahun: Math.max(0, expYears),
+    tentang_saya: str(raw.tentang_saya),
+    pengalaman_kerja: str(raw.pengalaman_kerja),
+    tabel_pengalaman: str(raw.tabel_pengalaman),
+    pendidikan: str(raw.pendidikan),
+    tabel_pendidikan: str(raw.tabel_pendidikan),
+    skill_kriteria: skillKriteria,
+    skills_list: skillsList,
+    preferensi_kerja: str(raw.preferensi_kerja),
+    sertifikat: str(raw.sertifikat),
+    organisasi: str(raw.organisasi),
+    informasi_tambahan: str(raw.informasi_tambahan),
+    profil_lengkap_raw: str(raw.profil_lengkap_raw),
+    ai_summary: str(raw.ai_summary),
+    cv_file_path: str(raw.cv_file_path) || null,
+    tanggal_melamar:
+      str(raw.tanggal_melamar) || new Date().toISOString().slice(0, 10),
+    terakhir_aktif: str(raw.terakhir_aktif),
+    applied_at: new Date().toISOString(),
+    raw_payload: sanitizeJsonValue(raw) as Record<string, unknown>,
+  };
+}

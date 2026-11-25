@@ -1,0 +1,307 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CandidateRecord } from "../types";
+
+export interface UpsertSummary {
+  inserted: number;
+  merged: number;
+  ids: string[];
+}
+
+const EXISTING_DEDUP_SELECT =
+  "id, external_key, dedup_hash, source_platform, secondary_sources, email, phone, usia, gender, lokasi, jarak_km, gaji_raw, gaji_rp, pengalaman_raw, pengalaman_tahun, tentang_saya, pengalaman_kerja, tabel_pengalaman, pendidikan, tabel_pendidikan, skill_kriteria, skills_list, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, profil_lengkap_raw, ai_summary, cv_file_path";
+
+type IncomingCandidate = Omit<
+  CandidateRecord,
+  "id" | "created_at" | "updated_at"
+>;
+
+const FILLABLE_FIELDS: Array<keyof IncomingCandidate> = [
+  "email",
+  "phone",
+  "usia",
+  "gender",
+  "lokasi",
+  "jarak_km",
+  "gaji_raw",
+  "gaji_rp",
+  "pengalaman_raw",
+  "pengalaman_tahun",
+  "tentang_saya",
+  "pengalaman_kerja",
+  "tabel_pengalaman",
+  "pendidikan",
+  "tabel_pendidikan",
+  "skill_kriteria",
+  "skills_list",
+  "preferensi_kerja",
+  "sertifikat",
+  "organisasi",
+  "informasi_tambahan",
+  "profil_lengkap_raw",
+  "ai_summary",
+  "cv_file_path",
+];
+
+const jobLocks = new Map<string, Promise<unknown>>();
+
+function withJobLock<T>(jobId: string, task: () => Promise<T>): Promise<T> {
+  const prev = jobLocks.get(jobId) || Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  const tail = next.finally(() => {
+    if (jobLocks.get(jobId) === tail) {
+      jobLocks.delete(jobId);
+    }
+  });
+  jobLocks.set(jobId, tail);
+  return next;
+}
+
+function isFieldEmpty(val: unknown): boolean {
+  return (
+    val === null ||
+    val === undefined ||
+    val === "" ||
+    val === 0 ||
+    (Array.isArray(val) && val.length === 0)
+  );
+}
+
+function buildMergePatch(
+  existing: CandidateRecord,
+  item: IncomingCandidate
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  let changed = false;
+
+  const secondaryList = existing.secondary_sources || [];
+  if (
+    item.source_platform &&
+    item.source_platform !== existing.source_platform &&
+    !secondaryList.includes(item.source_platform)
+  ) {
+    patch.secondary_sources = [...secondaryList, item.source_platform];
+    changed = true;
+  }
+
+  for (const field of FILLABLE_FIELDS) {
+    const cur = existing[field];
+    const nextVal = item[field];
+    if (isFieldEmpty(cur) && !isFieldEmpty(nextVal)) {
+      patch[field] = nextVal;
+      changed = true;
+    }
+  }
+
+  return changed ? patch : null;
+}
+
+function mergeIncomingPair(
+  base: IncomingCandidate,
+  extra: IncomingCandidate
+): IncomingCandidate {
+  const nextSecondary = [...(base.secondary_sources || [])];
+  if (
+    extra.source_platform &&
+    extra.source_platform !== base.source_platform &&
+    !nextSecondary.includes(extra.source_platform)
+  ) {
+    nextSecondary.push(extra.source_platform);
+  }
+
+  const merged: Record<string, unknown> = {
+    ...base,
+    secondary_sources: nextSecondary,
+  };
+  for (const field of FILLABLE_FIELDS) {
+    if (isFieldEmpty(merged[field]) && !isFieldEmpty(extra[field])) {
+      merged[field] = extra[field];
+    }
+  }
+  return merged as IncomingCandidate;
+}
+
+function deduplicateBatch(incoming: IncomingCandidate[]): IncomingCandidate[] {
+  const deduped: IncomingCandidate[] = [];
+  const byExt = new Map<string, number>();
+  const byHash = new Map<string, number>();
+
+  for (const item of incoming) {
+    const idx =
+      (item.external_key ? byExt.get(item.external_key) : undefined) ??
+      (item.dedup_hash ? byHash.get(item.dedup_hash) : undefined);
+
+    if (idx !== undefined) {
+      deduped[idx] = mergeIncomingPair(deduped[idx], item);
+    } else {
+      const nextIdx = deduped.length;
+      deduped.push(item);
+      if (item.external_key) byExt.set(item.external_key, nextIdx);
+      if (item.dedup_hash) byHash.set(item.dedup_hash, nextIdx);
+    }
+  }
+
+  return deduped;
+}
+
+function isUniqueConflict(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return err.code === "23505" || /duplicate key/i.test(err.message || "");
+}
+
+async function resolveConflictWithExisting(
+  supabase: SupabaseClient,
+  jobId: string,
+  row: Record<string, unknown>
+): Promise<string> {
+  const extKey = typeof row.external_key === "string" ? row.external_key : "";
+  const hash = typeof row.dedup_hash === "string" ? row.dedup_hash : "";
+
+  let existing: CandidateRecord | null = null;
+  if (extKey) {
+    const { data } = await supabase
+      .from("candidates")
+      .select(EXISTING_DEDUP_SELECT)
+      .eq("job_id", jobId)
+      .eq("external_key", extKey)
+      .maybeSingle();
+    existing = (data as CandidateRecord | null) || null;
+  }
+  if (!existing && hash) {
+    const { data } = await supabase
+      .from("candidates")
+      .select(EXISTING_DEDUP_SELECT)
+      .eq("job_id", jobId)
+      .eq("dedup_hash", hash)
+      .maybeSingle();
+    existing = (data as CandidateRecord | null) || null;
+  }
+
+  if (!existing) {
+    throw new Error("Terjadi bentrok data kandidat yang tidak dapat digabungkan.");
+  }
+
+  const patch = buildMergePatch(existing, row as unknown as IncomingCandidate);
+  if (patch) {
+    const { error: upErr } = await supabase
+      .from("candidates")
+      .update(patch)
+      .eq("id", existing.id);
+    if (upErr) {
+      throw new Error(upErr.message);
+    }
+  }
+
+  return existing.id;
+}
+
+export function upsertCandidatesWithDedup(
+  supabase: SupabaseClient,
+  jobId: string,
+  incoming: IncomingCandidate[],
+  createdBy: string | null
+): Promise<UpsertSummary> {
+  return withJobLock(jobId, async () => {
+    let inserted = 0;
+    let merged = 0;
+    const ids: string[] = [];
+
+    const batch = deduplicateBatch(incoming);
+    if (batch.length === 0) {
+      return { inserted, merged, ids };
+    }
+
+    const { data: existingRows } = await supabase
+      .from("candidates")
+      .select(EXISTING_DEDUP_SELECT)
+      .eq("job_id", jobId);
+
+    const byExternalKey = new Map<string, CandidateRecord>();
+    const byDedupHash = new Map<string, CandidateRecord>();
+
+    for (const row of (existingRows || []) as CandidateRecord[]) {
+      if (row.external_key) byExternalKey.set(row.external_key, row);
+      if (row.dedup_hash && !byDedupHash.has(row.dedup_hash)) {
+        byDedupHash.set(row.dedup_hash, row);
+      }
+    }
+
+    const toInsert: Array<Record<string, unknown>> = [];
+
+    for (const item of batch) {
+      const existing =
+        (item.external_key ? byExternalKey.get(item.external_key) : undefined) ||
+        (item.dedup_hash ? byDedupHash.get(item.dedup_hash) : undefined) ||
+        null;
+
+      if (existing) {
+        const patch = buildMergePatch(existing, item);
+        if (patch) {
+          const { error: upErr } = await supabase
+            .from("candidates")
+            .update(patch)
+            .eq("id", existing.id);
+          if (upErr) {
+            throw new Error(upErr.message);
+          }
+          Object.assign(existing, patch);
+        }
+        merged++;
+        ids.push(existing.id);
+      } else {
+        toInsert.push({
+          ...item,
+          job_id: jobId,
+          created_by: createdBy,
+        });
+      }
+    }
+
+    for (let i = 0; i < toInsert.length; i += 50) {
+      const chunk = toInsert.slice(i, i + 50);
+      const { data: createdRows, error } = await supabase
+        .from("candidates")
+        .insert(chunk)
+        .select("id");
+
+      if (!error && createdRows) {
+        inserted += createdRows.length;
+        for (const row of createdRows) {
+          ids.push(row.id);
+        }
+        continue;
+      }
+
+      if (error && isUniqueConflict(error)) {
+        for (const row of chunk) {
+          const { data: singleCreated, error: singleErr } = await supabase
+            .from("candidates")
+            .insert(row)
+            .select("id")
+            .single();
+
+          if (!singleErr && singleCreated) {
+            inserted++;
+            ids.push(singleCreated.id);
+          } else if (isUniqueConflict(singleErr)) {
+            const mergedId = await resolveConflictWithExisting(
+              supabase,
+              jobId,
+              row
+            );
+            merged++;
+            ids.push(mergedId);
+          } else if (singleErr) {
+            throw new Error(singleErr.message);
+          }
+        }
+        continue;
+      }
+
+      if (error) {
+        throw new Error(error.message);
+      }
+    }
+
+    return { inserted, merged, ids };
+  });
+}

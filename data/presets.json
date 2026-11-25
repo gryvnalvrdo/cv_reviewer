@@ -1,0 +1,76 @@
+[
+  {
+    "id": "default-kosong",
+    "name": "-- Pilih / Muat Preset Kualifikasi --",
+    "criteria": {
+      "max_salary_rp": 0,
+      "min_exp_years": 0,
+      "min_age": 0,
+      "max_age": 0,
+      "gender": "Semua",
+      "max_distance_km": 0,
+      "location_keywords": [],
+      "min_education_level": "Semua",
+      "edu_keywords": [],
+      "skill_keywords": [],
+      "work_keywords": [],
+      "cert_keywords": [],
+      "custom_rules": []
+    }
+  },
+  {
+    "id": "akuntan-makassar",
+    "name": "Contoh Preset: Lowongan Akuntan / Finance",
+    "criteria": {
+      "max_salary_rp": 4500000,
+      "min_exp_years": 0.5,
+      "min_age": 20,
+      "max_age": 30,
+      "gender": "Semua",
+      "max_distance_km": 20,
+      "location_keywords": [
+        "Makassar"
+      ],
+      "min_education_level": "S1",
+      "edu_keywords": [
+        "Akuntansi",
+        "Accountancy",
+        "Keuangan",
+        "Finance"
+      ],
+      "skill_keywords": [
+        "Accurate",
+        "Zahir",
+        "Microsoft Excel",
+        "Rekonsiliasi",
+        "Buku besar",
+        "Brevet"
+      ],
+      "work_keywords": [
+        "Akuntan",
+        "Accounting",
+        "Finance",
+        "Kasir",
+        "Pajak"
+      ],
+      "cert_keywords": [
+        "Accurate",
+        "Brevet"
+      ],
+      "custom_rules": [
+        {
+          "label": "Menguasai Software Akuntansi (di Jawaban HRD)",
+          "field": "informasi_tambahan",
+          "mode": "any",
+          "keywords": [
+            "Accurate",
+            "Zahir",
+            "SAP",
+            "MYOB"
+          ],
+          "weight": 15
+        }
+      ]
+    }
+  }
+]

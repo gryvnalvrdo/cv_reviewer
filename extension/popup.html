@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>CV Reviewer Clipper</title>
+  <style>
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      width: 320px;
+      margin: 0;
+      padding: 12px;
+      background: #fafafa;
+      color: #18181b;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .logo {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: #18181b;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    h1 {
+      font-size: 14px;
+      margin: 0;
+      color: #18181b;
+    }
+    p.sub {
+      font-size: 11px;
+      color: #71717a;
+      margin: 2px 0 0 0;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #3f3f46;
+      margin-bottom: 4px;
+    }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid #d4d4d8;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-bottom: 10px;
+      background: #ffffff;
+      color: #18181b;
+    }
+    button {
+      width: 100%;
+      height: 34px;
+      border-radius: 8px;
+      border: none;
+      background: #18181b;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #27272a;
+    }
+    button.secondary {
+      background: #ffffff;
+      color: #18181b;
+      border: 1px solid #d4d4d8;
+      margin-top: 6px;
+    }
+    button.secondary:hover {
+      background: #f4f4f5;
+    }
+    button.danger {
+      background: #ffffff;
+      color: #e11d48;
+      border: 1px solid #fecdd3;
+      margin-top: 8px;
+    }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .hint {
+      font-size: 11px;
+      line-height: 1.45;
+      color: #52525b;
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    details {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #71717a;
+    }
+    summary {
+      cursor: pointer;
+      margin-bottom: 6px;
+    }
+    #status {
+      margin-top: 10px;
+      font-size: 11px;
+      line-height: 1.4;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #f4f4f5;
+      color: #3f3f46;
+      display: none;
+    }
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="logo">CV</div>
+      <div>
+        <h1>CV Reviewer</h1>
+        <p class="sub">Kirim pelamar Glints & JobStreet</p>
+      </div>
+    </div>
+
+    <div id="viewLogin">
+      <form id="loginForm">
+        <label for="email">Email Kantor</label>
+        <input id="email" type="email" required placeholder="nama@perusahaan.com" />
+
+        <label for="password">Kata Sandi</label>
+        <input id="password" type="password" required placeholder="Masukkan kata sandi" />
+
+        <button id="loginBtn" type="submit">Masuk</button>
+      </form>
+
+      <button id="openWebBtn" type="button" class="secondary">
+        Buka Web HR (Hubungkan 1 Klik)
+      </button>
+
+      <details>
+        <summary>Pengaturan server (untuk IT)</summary>
+        <label for="baseUrl">Alamat Web CV Reviewer</label>
+        <input id="baseUrl" type="url" placeholder="http://localhost:3000" />
+      </details>
+    </div>
+
+    <div id="viewConnected" class="hidden">
+      <div class="status-badge">
+        <span id="connectedUser">Terhubung</span>
+      </div>
+
+      <label for="jobSelect">Masukkan pelamar ke lowongan:</label>
+      <select id="jobSelect">
+        <option value="">Memuat daftar lowongan...</option>
+      </select>
+
+      <button id="refreshJobsBtn" type="button" class="secondary">
+        Segarkan Daftar Lowongan
+      </button>
+
+      <div class="hint">
+        Buka halaman pelamar di <strong>Glints</strong> atau
+        <strong>JobStreet Employer</strong> lalu klik tombol
+        <strong>Kirim Pelamar</strong> di pojok kanan bawah.
+      </div>
+
+      <button id="logoutBtn" type="button" class="danger">
+        Keluar Akun
+      </button>
+    </div>
+
+    <div id="status"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

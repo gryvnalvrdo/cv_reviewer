@@ -1,0 +1,1549 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Bookmark,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  History,
+  Mail,
+  MessageCircle,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Star,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
+import { HighlightText } from "@/components/ui/HighlightText";
+import { Input, Select, Textarea } from "@/components/ui/Input";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
+import { PLATFORM_META } from "@/lib/constants";
+import { cleanDisplayText } from "@/lib/format";
+import { normalizePhone } from "@/lib/normalize";
+import type {
+  CandidateNote,
+  CandidateStage,
+  CrossJobHistoryItem,
+  InterviewQuestionItem,
+  InterviewScorecard,
+  PlatformSource,
+  ScoredCandidate,
+} from "@/lib/types";
+
+type WaTemplateKey = "interview" | "test" | "reminder" | "reject";
+
+function buildWaTemplateText(
+  template: WaTemplateKey,
+  nama: string,
+  jobTitle: string,
+  dateStr: string,
+  timeStr: string,
+  locationStr: string
+): string {
+  const scheduleParts = [
+    dateStr
+      ? new Date(`${dateStr}T00:00:00`).toLocaleDateString("id-ID", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
+      : "",
+    timeStr ? `pukul ${timeStr} WITA` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const whenText = scheduleParts || "besok pukul 10.00 WITA";
+  const placeText = locationStr.trim() || "Google Meet / Kantor";
+
+  if (template === "test") {
+    return `Halo ${nama}, kami dari tim HR mengundang Anda mengikuti tahap Tes Praktik posisi ${jobTitle} pada ${whenText} (${placeText}). Mohon konfirmasi kehadiran Anda. Terima kasih.`;
+  }
+  if (template === "reminder") {
+    return `Halo ${nama}, sekadar mengingatkan jadwal interview posisi ${jobTitle} pada ${whenText} bertempat di ${placeText}. Sampai bertemu sesuai jadwal. Terima kasih.`;
+  }
+  if (template === "reject") {
+    return `Halo ${nama}, terima kasih telah melamar posisi ${jobTitle}. Saat ini profil Anda belum sesuai dengan kebutuhan posisi tersebut, namun data Anda kami simpan untuk peluang berikutnya. Sukses selalu.`;
+  }
+  return `Halo ${nama}, kami dari tim HR mengundang Anda untuk mengikuti tahap interview posisi ${jobTitle} pada ${whenText} bertempat di ${placeText}. Mohon konfirmasi kesediaan Anda. Terima kasih.`;
+}
+
+type DrawerTab = "profile" | "cv" | "interview" | "notes";
+
+export function CandidateDrawer({
+  candidate,
+  jobTitle,
+  allJobs = [],
+  onClose,
+  highlightKeywords,
+  onToggleShortlist,
+  onChangeStage,
+  onUpdateCandidate,
+  onMovedJob,
+  onDeleted,
+}: {
+  candidate: ScoredCandidate | null;
+  jobTitle: string;
+  allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
+  onClose: () => void;
+  highlightKeywords: string[];
+  onToggleShortlist: (id: string, next: boolean) => Promise<void>;
+  onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
+  onUpdateCandidate: (
+    id: string,
+    patch: {
+      phone?: string;
+      talent_pool?: boolean;
+      talent_tags?: string[];
+      whatsapp_invited_at?: string;
+      interview_questions?: InterviewQuestionItem[];
+      cv_file_path?: string | null;
+      pendidikan?: string;
+      pengalaman_kerja?: string;
+      pengalaman_raw?: string;
+      pengalaman_tahun?: number;
+      skills_list?: string[];
+      skill_kriteria?: string;
+      tentang_saya?: string;
+      lokasi?: string;
+      email?: string;
+      ai_summary?: string;
+      sertifikat?: string;
+      organisasi?: string;
+    }
+  ) => void;
+  onMovedJob?: (candidateId: string, targetJobTitle: string) => void;
+  onDeleted?: (candidateId: string) => void;
+}) {
+  const { showToast } = useToast();
+  const [tab, setTab] = React.useState<DrawerTab>("profile");
+  const [notes, setNotes] = React.useState<CandidateNote[]>([]);
+  const [loadingNotes, setLoadingNotes] = React.useState(false);
+  const [newNote, setNewNote] = React.useState("");
+  const [savingNote, setSavingNote] = React.useState(false);
+
+  const [cvUrl, setCvUrl] = React.useState<string | null>(null);
+  const [cvIsPdf, setCvIsPdf] = React.useState(true);
+  const [loadingCv, setLoadingCv] = React.useState(false);
+
+  const [history, setHistory] = React.useState<CrossJobHistoryItem[]>([]);
+
+  const [phoneDraft, setPhoneDraft] = React.useState("");
+  const [savingPhone, setSavingPhone] = React.useState(false);
+
+  const [waTemplate, setWaTemplate] = React.useState<WaTemplateKey>("interview");
+  const [interviewDate, setInterviewDate] = React.useState("");
+  const [interviewTime, setInterviewTime] = React.useState("10:00");
+  const [interviewLocation, setInterviewLocation] = React.useState(
+    "Google Meet / Kantor"
+  );
+  const [waMessage, setWaMessage] = React.useState("");
+  const [sendingWa, setSendingWa] = React.useState(false);
+  const [savingSchedule, setSavingSchedule] = React.useState(false);
+
+  const [scorecards, setScorecards] = React.useState<InterviewScorecard[]>([]);
+  const [scoreNeedsMigration, setScoreNeedsMigration] = React.useState(false);
+  const [commScore, setCommScore] = React.useState(4);
+  const [techScore, setTechScore] = React.useState(4);
+  const [attScore, setAttScore] = React.useState(4);
+  const [cultScore, setCultScore] = React.useState(4);
+  const [recValue, setRecValue] = React.useState<"hire" | "hold" | "no">("hold");
+  const [scoreNotes, setScoreNotes] = React.useState("");
+  const [savingScorecard, setSavingScorecard] = React.useState(false);
+
+  const [questions, setQuestions] = React.useState<InterviewQuestionItem[]>([]);
+  const [generatingQuestions, setGeneratingQuestions] = React.useState(false);
+
+  const [tagDraft, setTagDraft] = React.useState("");
+  const [moveJobId, setMoveJobId] = React.useState("");
+  const [movingJob, setMovingJob] = React.useState(false);
+  const [uploadingCv, setUploadingCv] = React.useState(false);
+  const [reparsingCv, setReparsingCv] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [deletingCandidate, setDeletingCandidate] = React.useState(false);
+  const cvInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (!candidate) return;
+    setTab("profile");
+    setConfirmDelete(false);
+    setNotes([]);
+    setHistory([]);
+    setScorecards([]);
+    setCvUrl(null);
+    setNewNote("");
+    setPhoneDraft(candidate.phone || "");
+    setQuestions(
+      Array.isArray(candidate.interview_questions)
+        ? candidate.interview_questions
+        : []
+    );
+    setWaTemplate("interview");
+    setInterviewDate("");
+    setInterviewTime("10:00");
+    setInterviewLocation("Google Meet / Kantor");
+    setWaMessage(
+      buildWaTemplateText(
+        "interview",
+        candidate.nama,
+        jobTitle,
+        "",
+        "10:00",
+        "Google Meet / Kantor"
+      )
+    );
+
+    setLoadingNotes(true);
+    fetch(`/api/candidates/${candidate.id}/notes`)
+      .then((r) => r.json())
+      .then((d) => setNotes(d.notes || []))
+      .catch(() => {})
+      .finally(() => setLoadingNotes(false));
+
+    fetch(`/api/candidates/${candidate.id}/history`)
+      .then((r) => r.json())
+      .then((d) => setHistory(d.history || []))
+      .catch(() => {});
+
+    fetch(`/api/candidates/${candidate.id}/scorecard`)
+      .then((r) => r.json())
+      .then((d) => {
+        setScorecards(d.scorecards || []);
+        setScoreNeedsMigration(Boolean(d.needsMigration));
+      })
+      .catch(() => {});
+
+    if (candidate.cv_file_path) {
+      setLoadingCv(true);
+      fetch(`/api/candidates/${candidate.id}/cv-url`)
+        .then((r) => r.json())
+        .then((d) => {
+          setCvUrl(d.url || null);
+          setCvIsPdf(Boolean(d.isPdf));
+        })
+        .catch(() => {})
+        .finally(() => setLoadingCv(false));
+    }
+  }, [candidate?.id]);
+
+  if (!candidate) return null;
+
+  async function savePhone() {
+    if (!candidate) return;
+    const cleaned = normalizePhone(phoneDraft);
+    if (cleaned.length < 9) {
+      showToast("Masukkan nomor WhatsApp yang valid.", "error");
+      return;
+    }
+    setSavingPhone(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: cleaned }),
+      });
+      if (!res.ok) throw new Error();
+      setPhoneDraft(cleaned);
+      onUpdateCandidate(candidate.id, { phone: cleaned });
+      showToast("Nomor WhatsApp tersimpan.", "success");
+    } catch {
+      showToast("Gagal menyimpan nomor WhatsApp.", "error");
+    } finally {
+      setSavingPhone(false);
+    }
+  }
+
+  async function toggleTalentPool() {
+    if (!candidate) return;
+    const next = !candidate.talent_pool;
+    onUpdateCandidate(candidate.id, { talent_pool: next });
+    const res = await fetch(`/api/candidates/${candidate.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ talent_pool: next }),
+    });
+    if (!res.ok) {
+      onUpdateCandidate(candidate.id, { talent_pool: !next });
+      showToast(
+        "Gagal memperbarui Talent Pool. Pastikan migrasi SQL Fase 2 sudah dijalankan.",
+        "error"
+      );
+      return;
+    }
+    showToast(
+      next ? "Disimpan ke Talent Pool cadangan." : "Dikeluarkan dari Talent Pool.",
+      "success"
+    );
+  }
+
+  async function addTalentTag() {
+    if (!candidate || !tagDraft.trim()) return;
+    const current = candidate.talent_tags || [];
+    const tag = tagDraft.trim();
+    if (current.includes(tag)) {
+      setTagDraft("");
+      return;
+    }
+    const next = [...current, tag];
+    setTagDraft("");
+    onUpdateCandidate(candidate.id, { talent_tags: next, talent_pool: true });
+    await fetch(`/api/candidates/${candidate.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ talent_tags: next, talent_pool: true }),
+    });
+  }
+
+  async function saveScheduleToNotes() {
+    if (!candidate) return;
+    if (!interviewDate && !interviewTime.trim() && !interviewLocation.trim()) {
+      showToast("Isi tanggal atau lokasi jadwal terlebih dahulu.", "error");
+      return;
+    }
+    setSavingSchedule(true);
+    try {
+      const noteText = `[Jadwal Interview] Tanggal: ${
+        interviewDate || "Belum ditentukan"
+      } · Jam: ${interviewTime || "Fleksibel"} · Lokasi: ${
+        interviewLocation || "Kantor"
+      }`;
+      const res = await fetch(`/api/candidates/${candidate.id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: noteText }),
+      });
+      const data = await res.json();
+      if (res.ok && data.note) {
+        setNotes((prev) => [data.note, ...prev]);
+        showToast("Jadwal interview disimpan ke Catatan HR.", "success");
+      } else {
+        showToast(data.error || "Gagal menyimpan jadwal.", "error");
+      }
+    } finally {
+      setSavingSchedule(false);
+    }
+  }
+
+  async function handleSendWaInvite() {
+    if (!candidate) return;
+    const cleaned = normalizePhone(phoneDraft || candidate.phone);
+    if (cleaned.length < 9) {
+      showToast("Isi nomor WhatsApp kandidat terlebih dahulu.", "error");
+      return;
+    }
+    setSendingWa(true);
+    try {
+      const invitedAt = new Date().toISOString();
+      const targetStage: CandidateStage | undefined =
+        waTemplate === "interview" || waTemplate === "test"
+          ? "interview"
+          : waTemplate === "reject"
+            ? "rejected"
+            : undefined;
+      const patchBody: Record<string, unknown> = {
+        phone: cleaned,
+        whatsapp_invited_at: invitedAt,
+      };
+      if (targetStage) patchBody.stage = targetStage;
+      if (waTemplate === "reject") patchBody.talent_pool = true;
+
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchBody),
+      });
+      if (res.ok) {
+        onUpdateCandidate(candidate.id, {
+          phone: cleaned,
+          whatsapp_invited_at: invitedAt,
+          ...(waTemplate === "reject" ? { talent_pool: true } : {}),
+        });
+        if (targetStage) {
+          await onChangeStage(candidate.id, targetStage);
+        }
+      }
+      if (interviewDate && (waTemplate === "interview" || waTemplate === "test")) {
+        const noteText = `[Jadwal Interview] Tanggal: ${interviewDate} · Jam: ${
+          interviewTime || "Fleksibel"
+        } · Lokasi: ${interviewLocation || "Kantor"}`;
+        const noteRes = await fetch(`/api/candidates/${candidate.id}/notes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: noteText }),
+        });
+        const noteData = await noteRes.json().catch(() => null);
+        if (noteRes.ok && noteData?.note) {
+          setNotes((prev) => [noteData.note, ...prev]);
+        }
+      }
+      const waUrl = `https://wa.me/${cleaned}?text=${encodeURIComponent(waMessage)}`;
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+      showToast(
+        targetStage === "rejected"
+          ? "WhatsApp dibuka & kandidat dicatat ditolak ke Talent Pool."
+          : targetStage === "interview"
+            ? "WhatsApp dibuka & tahap dipindahkan ke Interview."
+            : "WhatsApp dibuka & status pengiriman tercatat.",
+        "success"
+      );
+    } finally {
+      setSendingWa(false);
+    }
+  }
+
+  async function handleSaveScorecard(e: React.FormEvent) {
+    e.preventDefault();
+    if (!candidate) return;
+    setSavingScorecard(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/scorecard`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          communication: commScore,
+          technical: techScore,
+          attitude: attScore,
+          culture_fit: cultScore,
+          recommendation: recValue,
+          notes: scoreNotes.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menyimpan scorecard.", "error");
+        return;
+      }
+      setScorecards((prev) => [
+        data.scorecard,
+        ...prev.filter((s) => s.reviewer_id !== data.scorecard.reviewer_id),
+      ]);
+      showToast("Scorecard interview tersimpan.", "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingScorecard(false);
+    }
+  }
+
+  async function handleGenerateQuestions() {
+    if (!candidate) return;
+    setGeneratingQuestions(true);
+    try {
+      const res = await fetch(
+        `/api/candidates/${candidate.id}/interview-questions`,
+        { method: "POST" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membuat pertanyaan.", "error");
+        return;
+      }
+      setQuestions(data.questions || []);
+      onUpdateCandidate(candidate.id, {
+        interview_questions: data.questions || [],
+      });
+      showToast(
+        data.usedAi
+          ? "5 pertanyaan interview AI berhasil dibuat."
+          : "5 pertanyaan interview template berhasil disiapkan.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setGeneratingQuestions(false);
+    }
+  }
+
+  async function handleAddNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!candidate || !newNote.trim()) return;
+    setSavingNote(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: newNote.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menyimpan catatan.", "error");
+        return;
+      }
+      setNotes((prev) => [data.note, ...prev]);
+      setNewNote("");
+      showToast("Catatan HR tersimpan.", "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingNote(false);
+    }
+  }
+
+  async function copyText(val: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast(`${label} disalin.`, "success");
+    } catch {
+      showToast(val, "info");
+    }
+  }
+
+  const profileSections = [
+    {
+      title: "Jawaban Pertanyaan HRD (Informasi Tambahan)",
+      content: cleanDisplayText(candidate.informasi_tambahan),
+      accent: true,
+    },
+    { title: "Tentang Saya", content: cleanDisplayText(candidate.tentang_saya) },
+    {
+      title: "Pengalaman Kerja Lengkap",
+      content: cleanDisplayText(
+        candidate.pengalaman_kerja || candidate.tabel_pengalaman
+      ),
+    },
+    {
+      title: "Pendidikan",
+      content: cleanDisplayText(
+        candidate.pendidikan || candidate.tabel_pendidikan
+      ),
+    },
+    {
+      title: "Skill & Kriteria",
+      content: cleanDisplayText(candidate.skill_kriteria),
+    },
+    {
+      title: "Sertifikat & Pelatihan",
+      content: cleanDisplayText(candidate.sertifikat),
+    },
+    {
+      title: "Pengalaman Organisasi & Relawan",
+      content: cleanDisplayText(candidate.organisasi),
+    },
+    {
+      title: "Preferensi Kerja",
+      content: cleanDisplayText(candidate.preferensi_kerja),
+    },
+  ].filter((s) => s.content.length > 0);
+
+  const avgScorecard =
+    scorecards.length > 0
+      ? (
+          scorecards.reduce(
+            (sum, s) =>
+              sum +
+              (s.communication + s.technical + s.attitude + s.culture_fit) / 4,
+            0
+          ) / scorecards.length
+        ).toFixed(1)
+      : null;
+
+  const transferableJobs = allJobs.filter(
+    (j) => j.id !== candidate.job_id && j.status !== "closed"
+  );
+
+  async function handleMoveCandidateJob() {
+    if (!candidate || !moveJobId) return;
+    const target = transferableJobs.find((j) => j.id === moveJobId);
+    setMovingJob(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: moveJobId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal memindahkan pelamar.", "error");
+        return;
+      }
+      setMoveJobId("");
+      onMovedJob?.(candidate.id, target?.title || "lowongan lain");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setMovingJob(false);
+    }
+  }
+
+  async function handleAttachCvFile(file: File | undefined) {
+    if (!candidate || !file) return;
+    setUploadingCv(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/candidates/${candidate.id}/cv-upload`, {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal mengunggah berkas CV.", "error");
+        return;
+      }
+      setCvUrl(data.url || null);
+      setCvIsPdf(Boolean(data.isPdf));
+      onUpdateCandidate(candidate.id, { cv_file_path: data.cv_file_path });
+      showToast("File CV berhasil dilampirkan ke profil pelamar.", "success");
+    } catch {
+      showToast("Gagal mengunggah file CV.", "error");
+    } finally {
+      setUploadingCv(false);
+    }
+  }
+
+  async function handleReparseCv() {
+    if (!candidate) return;
+    setReparsingCv(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/reparse-cv`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membaca ulang CV.", "error");
+        return;
+      }
+      if (data.patch) {
+        onUpdateCandidate(candidate.id, data.patch);
+      }
+      showToast(
+        "Profil, pendidikan, dan skill berhasil dibaca ulang dari CV.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setReparsingCv(false);
+    }
+  }
+
+  async function handleDeleteCandidate() {
+    if (!candidate) return;
+    setDeletingCandidate(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus pelamar.", "error");
+        return;
+      }
+      showToast(`Pelamar "${candidate.nama}" dihapus permanen.`, "success");
+      onDeleted?.(candidate.id);
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingCandidate(false);
+    }
+  }
+
+  return (
+    <Drawer
+      open={Boolean(candidate)}
+      onClose={onClose}
+      widthClass={tab === "cv" ? "max-w-4xl" : "max-w-2xl"}
+      title={
+        <div className="flex items-center gap-2 flex-wrap">
+          <span>{candidate.nama}</span>
+          <PlatformBadge
+            platform={candidate.source_platform}
+            secondaryCount={(candidate.secondary_sources || []).length}
+          />
+        </div>
+      }
+      subtitle={
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          {candidate.usia ? <span>{candidate.usia} tahun</span> : null}
+          {candidate.gender ? <span>· {candidate.gender}</span> : null}
+          {candidate.lokasi ? <span>· {candidate.lokasi}</span> : null}
+          {candidate.gaji_raw ? <span>· Gaji: {candidate.gaji_raw}</span> : null}
+        </div>
+      }
+      headerExtra={
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <ScorePill score={candidate.score} />
+            <div className="w-36">
+              <Select
+                compact
+                aria-label="Ubah stage kandidat"
+                value={candidate.stage}
+                onChange={(e) =>
+                  onChangeStage(candidate.id, e.target.value as CandidateStage)
+                }
+              >
+                <option value="new">Baru Masuk</option>
+                <option value="shortlisted">Shortlisted</option>
+                <option value="interview">Interview</option>
+                <option value="offer">Offer</option>
+                <option value="rejected">Ditolak</option>
+              </Select>
+            </div>
+            <Button
+              variant={candidate.shortlisted ? "accent-star" : "secondary"}
+              size="sm"
+              onClick={() =>
+                onToggleShortlist(candidate.id, !candidate.shortlisted)
+              }
+            >
+              <Star
+                className={`h-4 w-4 ${
+                  candidate.shortlisted
+                    ? "text-amber-500 fill-amber-400"
+                    : "text-slate-400"
+                }`}
+              />
+              <span>{candidate.shortlisted ? "Shortlisted" : "Bintangi"}</span>
+            </Button>
+            <Button
+              variant={candidate.talent_pool ? "primary" : "secondary"}
+              size="sm"
+              onClick={toggleTalentPool}
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              <span>
+                {candidate.talent_pool ? "Di Talent Pool" : "Talent Pool"}
+              </span>
+            </Button>
+          </div>
+
+          <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 gap-0.5">
+            {(
+              [
+                ["profile", "Profil"],
+                ["cv", "Dokumen CV"],
+                ["interview", "Interview & WA"],
+                ["notes", `Catatan (${notes.length})`],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                  tab === k
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {history.length > 0 && (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 space-y-1.5 text-xs text-zinc-900">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <History className="h-4 w-4 text-zinc-700 shrink-0" />
+              <span>
+                Riwayat Lintas Lowongan: Pernah melamar di {history.length}{" "}
+                posisi lain
+              </span>
+            </div>
+            <div className="space-y-1">
+              {history.map((h) => (
+                <div
+                  key={h.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-zinc-200 px-2.5 py-1.5 text-[11px]"
+                >
+                  <div>
+                    <Link
+                      href={`/jobs/${h.job_slug}`}
+                      className="font-semibold text-zinc-900 hover:underline"
+                    >
+                      {h.job_title}
+                    </Link>{" "}
+                    <span className="text-slate-500">
+                      ({h.tanggal_melamar})
+                    </span>
+                    {h.latest_note ? (
+                      <div className="text-slate-600 mt-0.5">
+                        Catatan: {h.latest_note}
+                      </div>
+                    ) : null}
+                  </div>
+                  <StagePill stage={h.stage} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(candidate.secondary_sources || []).length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Kandidat ini juga melamar melalui{" "}
+              <strong>
+                {candidate.secondary_sources
+                  .map((s) => PLATFORM_META[s as PlatformSource]?.label || s)
+                  .join(", ")}
+              </strong>
+              . Data telah digabungkan otomatis.
+            </span>
+          </div>
+        )}
+
+        {candidate.redFlags.length > 0 && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-800 flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>Indikator Red Flag Terdeteksi</span>
+            </div>
+            <div className="space-y-1">
+              {candidate.redFlags.map((flag) => (
+                <div key={flag.code} className="text-xs text-rose-900">
+                  <strong>{flag.label}:</strong> {flag.detail}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === "profile" && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                {candidate.email ? (
+                  <button
+                    type="button"
+                    onClick={() => copyText(candidate.email, "Email")}
+                    className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                  >
+                    <Mail className="h-3.5 w-3.5 text-zinc-400" />
+                    <span>{candidate.email}</span>
+                    <Copy className="h-3 w-3 text-zinc-400" />
+                  </button>
+                ) : null}
+                {candidate.phone ? (
+                  <button
+                    type="button"
+                    onClick={() => copyText(candidate.phone, "No. WhatsApp")}
+                    className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                  >
+                    <Phone className="h-3.5 w-3.5 text-zinc-400" />
+                    <span className="font-mono-num">{candidate.phone}</span>
+                    <Copy className="h-3 w-3 text-zinc-400" />
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                <Input
+                  compact
+                  value={phoneDraft}
+                  onChange={(e) => setPhoneDraft(e.target.value)}
+                  placeholder="Isi / tempel No. WhatsApp setelah buka CV Glints (0812...)"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={savingPhone}
+                  onClick={savePhone}
+                >
+                  Simpan WA
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                <span className="text-[11px] text-slate-500">
+                  Tag Talent Pool:
+                </span>
+                {(candidate.talent_tags || []).map((t) => (
+                  <span
+                    key={t}
+                    className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-800"
+                  >
+                    {t}
+                  </span>
+                ))}
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addTalentTag();
+                      }
+                    }}
+                    placeholder="Tambah tag + Enter"
+                    className="h-6 rounded-md border border-slate-300 px-2 text-[11px] w-32"
+                  />
+                </div>
+              </div>
+
+              {transferableJobs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[11px] text-slate-500 shrink-0">
+                    Pindahkan ke lowongan lain:
+                  </span>
+                  <div className="flex-1 min-w-[170px]">
+                    <Select
+                      compact
+                      aria-label="Pilih lowongan tujuan"
+                      value={moveJobId}
+                      onChange={(e) => setMoveJobId(e.target.value)}
+                    >
+                      <option value="">Pilih posisi tujuan...</option>
+                      {transferableJobs.map((j) => (
+                        <option key={j.id} value={j.id}>
+                          {j.title}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!moveJobId}
+                    loading={movingJob}
+                    onClick={handleMoveCandidateJob}
+                  >
+                    Pindahkan
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {candidate.ai_summary ? (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
+                  Ringkasan AI CV Parser
+                </div>
+                <p className="text-xs text-zinc-800 leading-relaxed">
+                  {candidate.ai_summary}
+                </p>
+              </div>
+            ) : null}
+
+            {candidate.reasons.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Rincian Skor Kriteria
+                </div>
+                <div className="space-y-1.5">
+                  {candidate.reasons.map((r, i) => (
+                    <div
+                      key={i}
+                      className={`flex items-start gap-2 text-xs ${
+                        r.passed ? "text-emerald-700" : "text-rose-600"
+                      }`}
+                    >
+                      {r.passed ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <span>{r.text}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {profileSections.map((sec) => (
+              <div
+                key={sec.title}
+                className={`rounded-xl border p-4 space-y-1.5 ${
+                  sec.accent
+                    ? "border-emerald-200 bg-emerald-50/60"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  {sec.title}
+                </div>
+                <div className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">
+                  <HighlightText
+                    text={sec.content}
+                    keywords={highlightKeywords}
+                  />
+                </div>
+              </div>
+            ))}
+
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">
+              {!confirmDelete ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-rose-900 font-medium">
+                    Hapus pelamar ini dari lowongan?
+                  </span>
+                  <Button
+                    variant="destructive-outline"
+                    size="sm"
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Hapus Pelamar</span>
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2 text-rose-900">
+                  <div>
+                    Hapus permanen data dan file CV{" "}
+                    <strong>{candidate.nama}</strong>?
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={deletingCandidate}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Batal
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      loading={deletingCandidate}
+                      onClick={handleDeleteCandidate}
+                    >
+                      Ya, Hapus
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "cv" && (
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <input
+              ref={cvInputRef}
+              type="file"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                void handleAttachCvFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {loadingCv ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Skeleton className="h-4 w-44" />
+                  <div className="flex items-center gap-2">
+                    <Skeleton className="h-8 w-24 rounded-lg" />
+                    <Skeleton className="h-8 w-24 rounded-lg" />
+                  </div>
+                </div>
+                <Skeleton className="h-[520px] w-full rounded-lg" />
+              </div>
+            ) : cvUrl ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600">
+                    Tautan privat aktif selama 5 menit.
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={reparsingCv}
+                      onClick={handleReparseCv}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Baca Ulang CV</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={uploadingCv}
+                      onClick={() => cvInputRef.current?.click()}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Ganti File CV</span>
+                    </Button>
+                    <a href={cvUrl} target="_blank" rel="noreferrer">
+                      <Button variant="secondary" size="sm">
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Buka Tab Baru</span>
+                      </Button>
+                    </a>
+                    <a href={cvUrl} download>
+                      <Button variant="primary" size="sm">
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download</span>
+                      </Button>
+                    </a>
+                  </div>
+                </div>
+                {cvIsPdf ? (
+                  <iframe
+                    src={`${cvUrl}#navpanes=0&view=FitH`}
+                    title={`CV ${candidate.nama}`}
+                    className="w-full h-[76vh] rounded-lg border border-slate-200 bg-slate-100"
+                  />
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-500 space-y-2">
+                    <FileText className="h-8 w-8 mx-auto text-slate-400" />
+                    <p>
+                      File berformat DOCX. Klik tombol Download di atas untuk
+                      membuka dokumen asli.
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="py-12 text-center text-xs text-slate-500 space-y-3">
+                <FileText className="h-8 w-8 mx-auto text-slate-300" />
+                <p>
+                  Kandidat ini berasal dari scrape profil{" "}
+                  {PLATFORM_META[candidate.source_platform]?.label} tanpa
+                  lampiran file PDF.
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={uploadingCv}
+                  onClick={() => cvInputRef.current?.click()}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Lampirkan CV (PDF / DOCX)</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "interview" && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+                  <MessageCircle className="h-4 w-4 text-emerald-600" />
+                  <span>1 Klik Undang Interview via WhatsApp</span>
+                </div>
+                {candidate.whatsapp_invited_at ? (
+                  <span className="text-[11px] text-emerald-700 font-medium">
+                    Pernah diundang{" "}
+                    {new Date(candidate.whatsapp_invited_at).toLocaleDateString(
+                      "id-ID"
+                    )}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["interview", "Undangan Interview"],
+                    ["test", "Tes Praktik"],
+                    ["reminder", "Pengingat Jadwal"],
+                    ["reject", "Belum Lolos"],
+                  ] as const
+                ).map(([tplKey, tplLabel]) => (
+                  <button
+                    key={tplKey}
+                    type="button"
+                    onClick={() => {
+                      setWaTemplate(tplKey);
+                      setWaMessage(
+                        buildWaTemplateText(
+                          tplKey,
+                          candidate.nama,
+                          jobTitle,
+                          interviewDate,
+                          interviewTime,
+                          interviewLocation
+                        )
+                      );
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                      waTemplate === tplKey
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    {tplLabel}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    No. WhatsApp Kandidat
+                  </label>
+                  <Input
+                    compact
+                    value={phoneDraft}
+                    onChange={(e) => setPhoneDraft(e.target.value)}
+                    placeholder="0812xxxxxxxx"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Tanggal Interview
+                  </label>
+                  <Input
+                    compact
+                    type="date"
+                    value={interviewDate}
+                    onChange={(e) => {
+                      setInterviewDate(e.target.value);
+                      setWaMessage(
+                        buildWaTemplateText(
+                          waTemplate,
+                          candidate.nama,
+                          jobTitle,
+                          e.target.value,
+                          interviewTime,
+                          interviewLocation
+                        )
+                      );
+                    }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Jam (WITA)
+                  </label>
+                  <Input
+                    compact
+                    type="time"
+                    value={interviewTime}
+                    onChange={(e) => {
+                      setInterviewTime(e.target.value);
+                      setWaMessage(
+                        buildWaTemplateText(
+                          waTemplate,
+                          candidate.nama,
+                          jobTitle,
+                          interviewDate,
+                          e.target.value,
+                          interviewLocation
+                        )
+                      );
+                    }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Lokasi / Link Meet
+                  </label>
+                  <Input
+                    compact
+                    value={interviewLocation}
+                    onChange={(e) => {
+                      setInterviewLocation(e.target.value);
+                      setWaMessage(
+                        buildWaTemplateText(
+                          waTemplate,
+                          candidate.nama,
+                          jobTitle,
+                          interviewDate,
+                          interviewTime,
+                          e.target.value
+                        )
+                      );
+                    }}
+                    placeholder="Google Meet / Kantor"
+                  />
+                </div>
+              </div>
+
+              <Textarea
+                rows={3}
+                value={waMessage}
+                onChange={(e) => setWaMessage(e.target.value)}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={savingSchedule}
+                  onClick={saveScheduleToNotes}
+                >
+                  <span>Simpan Jadwal ke Catatan</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={sendingWa}
+                  onClick={handleSendWaInvite}
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>
+                    {waTemplate === "reject"
+                      ? "Kirim WA & Tolak"
+                      : waTemplate === "reminder"
+                        ? "Kirim Pengingat WA"
+                        : "Kirim WA & Pindah ke Interview"}
+                  </span>
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                  <Sparkles className="h-4 w-4 text-zinc-700" />
+                  <span>Pertanyaan Interview Personal dari CV</span>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={generatingQuestions}
+                  onClick={handleGenerateQuestions}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    {questions.length > 0
+                      ? "Buat Ulang Pertanyaan"
+                      : "Generate 5 Pertanyaan"}
+                  </span>
+                </Button>
+              </div>
+
+              {generatingQuestions ? (
+                <div className="space-y-2.5 pt-1">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <Skeleton className="h-5 w-16 rounded shrink-0" />
+                      <Skeleton className="h-4 flex-1" />
+                    </div>
+                  ))}
+                </div>
+              ) : questions.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Klik tombol di atas untuk menyiapkan 5 pertanyaan tajam
+                  berdasarkan pengalaman dan red flag kandidat ini.
+                </p>
+              ) : (
+                <ol className="space-y-2 list-decimal pl-4 text-xs text-slate-800">
+                  {questions.map((item, idx) => (
+                    <li key={idx} className="leading-relaxed">
+                      <span className="inline-block rounded bg-zinc-100 text-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold mr-1.5">
+                        {item.focus}
+                      </span>
+                      <span>{item.question}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleSaveScorecard}
+              className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-900">
+                  Scorecard Penilaian Interview (Skala 1 sampai 5)
+                </div>
+                {avgScorecard ? (
+                  <span className="font-mono-num text-xs font-bold text-zinc-900 bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-full">
+                    Rata-rata: {avgScorecard} / 5
+                  </span>
+                ) : null}
+              </div>
+
+              {scoreNeedsMigration ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  Jalankan migrasi SQL Fase 2 untuk mengaktifkan Scorecard
+                  Interview.
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    {(
+                      [
+                        ["Komunikasi", commScore, setCommScore],
+                        ["Teknis", techScore, setTechScore],
+                        ["Sikap", attScore, setAttScore],
+                        ["Budaya Kerja", cultScore, setCultScore],
+                      ] as const
+                    ).map(([lbl, val, setter]) => (
+                      <div key={lbl} className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-600 block">
+                          {lbl}
+                        </label>
+                        <Select
+                          compact
+                          value={val}
+                          onChange={(e) => setter(Number(e.target.value))}
+                        >
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <option key={n} value={n}>
+                              {n} / 5
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-start">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600 block">
+                        Rekomendasi Akhir
+                      </label>
+                      <Select
+                        compact
+                        value={recValue}
+                        onChange={(e) =>
+                          setRecValue(e.target.value as "hire" | "hold" | "no")
+                        }
+                      >
+                        <option value="hire">Lanjut Rekrut (Hire)</option>
+                        <option value="hold">Pertimbangkan (Hold)</option>
+                        <option value="no">Tidak Lanjut (No)</option>
+                      </Select>
+                    </div>
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600 block">
+                        Ringkasan Hasil Interview
+                      </label>
+                      <Input
+                        compact
+                        value={scoreNotes}
+                        onChange={(e) => setScoreNotes(e.target.value)}
+                        placeholder="Kelebihan, kekurangan, dan kesepakatan gaji..."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      loading={savingScorecard}
+                    >
+                      Simpan Scorecard
+                    </Button>
+                  </div>
+
+                  {scorecards.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      {scorecards.map((sc) => (
+                        <div
+                          key={sc.id}
+                          className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-slate-900">
+                              {sc.reviewer?.full_name || "Penilai"}
+                            </span>
+                            <span className="font-mono-num text-[11px] text-zinc-800 font-semibold">
+                              Kom {sc.communication} · Tek {sc.technical} · Skp{" "}
+                              {sc.attitude} · Bdy {sc.culture_fit} (
+                              {sc.recommendation.toUpperCase()})
+                            </span>
+                          </div>
+                          {sc.notes ? (
+                            <p className="text-[11px] text-slate-600">
+                              {sc.notes}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </form>
+          </div>
+        )}
+
+        {tab === "notes" && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddNote}
+              className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+            >
+              <label className="text-xs font-semibold text-slate-800 block">
+                Tambah Catatan Kolaboratif HR / User
+              </label>
+              <Textarea
+                rows={3}
+                value={newNote}
+                onChange={(e) => setNewNote(e.target.value)}
+                placeholder="Contoh: Pengalaman Accurate bagus, lanjut jadwalkan interview minggu ini..."
+              />
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={savingNote}
+                  disabled={!newNote.trim()}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Kirim Catatan</span>
+                </Button>
+              </div>
+            </form>
+
+            {loadingNotes ? (
+              <div className="space-y-2.5">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Skeleton className="h-3.5 w-28" />
+                      <Skeleton className="h-3 w-20" />
+                    </div>
+                    <Skeleton className="h-3.5 w-full" />
+                    <Skeleton className="h-3.5 w-3/4" />
+                  </div>
+                ))}
+              </div>
+            ) : notes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white py-8 text-center text-xs text-slate-500">
+                <MessageSquare className="h-6 w-6 mx-auto text-slate-300 mb-2" />
+                Belum ada catatan tim untuk kandidat ini.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-slate-900">
+                        {n.author?.full_name || "Anggota HR"}
+                      </span>
+                      <span className="font-mono-num text-slate-400">
+                        {new Date(n.created_at).toLocaleString("id-ID", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                      {n.note}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </Drawer>
+  );
+}

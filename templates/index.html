@@ -1,0 +1,1951 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Glints Screening Pelamar — Dashboard HR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 9999px; font-size: 12px; font-weight: 500; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+  <!-- HEADER (SLIM & COMPACT) -->
+  <header class="bg-indigo-950 text-white shadow sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-xs shadow">
+          HR
+        </div>
+        <h1 class="font-bold text-sm sm:text-base tracking-tight">Glints Screening Pelamar</h1>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button onclick="openCompareModal()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-400 text-white text-xs font-bold flex items-center gap-1 transition">
+          <span>⚖️ Bandingkan (<span id="btnCompareCount">0</span>)</span>
+        </button>
+        <button onclick="exportStarredExcel()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1 transition">
+          <span>⭐ Excel Dibintangi (<span id="btnStarCount">0</span>)</span>
+        </button>
+        <button onclick="exportExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold flex items-center gap-1 transition">
+          <span>📥 Excel Filter</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-3 space-y-3">
+
+    <!-- LANGKAH 1: AMBIL DATA DARI GLINTS (RINGKAS / COLLAPSIBLE AGAR TIDAK MEMAKAN TEMPAT) -->
+    <section class="bg-white rounded-xl shadow-xs border border-slate-200 px-4 py-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none" onclick="toggleScraperPanel()">
+        <div class="flex items-center gap-2">
+          <span class="w-5 h-5 rounded-md bg-indigo-600 text-white font-bold text-[11px] flex items-center justify-center">1</span>
+          <h2 class="text-xs font-bold text-slate-800">Panel Ambil Data dari Glints</h2>
+          <span id="scraperCollapseHint" class="text-[11px] text-indigo-600 font-medium hover:underline">(Klik untuk buka/tutup)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <div id="statusBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+            Status: Siap
+          </div>
+          <span id="scraperChevron" class="text-slate-400 text-xs font-bold">▼</span>
+        </div>
+      </div>
+
+      <div id="scraperPanelBody" class="hidden pt-3 mt-2.5 border-t border-slate-100 space-y-2.5">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+          <div class="md:col-span-6">
+            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Link / URL Halaman Daftar Pelamar Glints</label>
+            <input id="jobUrlInput" type="text" placeholder="https://employers.glints.id/manage-candidates?jid=..."
+              class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Tab di Glints</label>
+            <input id="tabInput" type="text" value="Chat Dimulai"
+              class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-700 mb-1">Jumlah (0 = Semua)</label>
+            <input id="limitInput" type="number" min="0" value="0"
+              class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          </div>
+          <div class="md:col-span-2 flex gap-2">
+            <button id="btnStartScrape" onclick="startScraping()"
+              class="w-full py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition">
+              🚀 Mulai Ambil
+            </button>
+            <button id="btnStopScrape" onclick="stopScraping()"
+              class="hidden w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition">
+              ⏹ Hentikan
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-[11px]">
+              <input id="skipExistingInput" type="checkbox" checked class="rounded text-indigo-600" />
+              <span>Lewati pelamar yang sudah tersimpan</span>
+            </label>
+            <button onclick="openPasteModal()"
+              class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold transition">
+              📋 Copy-Paste Halaman Glints (Ctrl+A → Ctrl+C)
+            </button>
+          </div>
+          <div id="scrapeProgressText" class="text-indigo-700 text-[11px] font-semibold"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LANGKAH 2: ATUR KUALIFIKASI & JUMLAH KANDIDAT TERBAIK -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-emerald-600 text-white font-bold text-xs flex items-center justify-center">2</span>
+          <div>
+            <h2 class="text-sm font-bold text-slate-800">Atur Syarat Kualifikasi & Jumlah Kandidat Terbaik</h2>
+            <p class="text-xs text-slate-500">
+              Isi syarat yang dibutuhkan HR di bawah ini (kosongkan yang tidak perlu). Skor kandidat akan langsung dihitung otomatis.
+            </p>
+          </div>
+        </div>
+
+        <!-- Preset Lowongan -->
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="presetSelect" onchange="applySelectedPreset()"
+            class="px-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-slate-50 font-medium">
+          </select>
+          <button onclick="saveCurrentPreset()"
+            class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium transition">
+            💾 Simpan Kriteria Ini
+          </button>
+          <button onclick="resetCriteria()"
+            class="px-3 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-medium transition">
+            Reset Kosong
+          </button>
+        </div>
+      </div>
+
+      <!-- HIGHLIGHT BOX: PILIH JUMLAH KANDIDAT TERBAIK (TOP N) -->
+      <div class="mb-4 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-bold text-indigo-950">🎯 Ambil Berapa Kandidat Terbaik? (Top Kandidat)</div>
+          <div class="text-[11px] text-indigo-700">
+            Atur berapa pelamar dengan skor tertinggi yang ingin ditampilkan di tabel dan di-export ke Excel (contoh: <b>20</b> terbaik). Isi <b>0</b> untuk menampilkan semua.
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="setTopN(10)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-800">Top 10</button>
+          <button onclick="setTopN(20)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-800">Top 20</button>
+          <button onclick="setTopN(50)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-800">Top 50</button>
+          <button onclick="setTopN(0)" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-800">Semua yang Cocok</button>
+          <div class="flex items-center gap-1 ml-2">
+            <span class="text-xs font-semibold text-indigo-900">Jumlah:</span>
+            <input id="topNInput" type="number" min="0" value="20" oninput="recalculateAll()"
+              class="w-20 px-2.5 py-1 text-sm font-bold text-center rounded-lg border border-indigo-400 bg-white text-indigo-950" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Baris 1: Syarat Dasar (Gaji, Pengalaman, Usia, Gender, Pendidikan, Jarak) + Bobot -->
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-indigo-900">💡 Angka "Bobot" menentukan prioritas syarat (Bebas isi angka berapa saja, tidak harus berjumlah 100 karena otomatis dijadikan skala 0% - 100%):</span>
+        <span id="activeWeightBadge" class="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 text-xs font-bold">Total Bobot Aktif: 0 poin &rarr; Skala 100%</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Minimal Pendidikan</label>
+            <span class="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded">Ikut Bobot Jurusan</span>
+          </div>
+          <select id="critMinEduLevel" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white">
+            <option value="Semua">Semua Pendidikan</option>
+            <option value="SMA">Min. SMA / SMK</option>
+            <option value="D3">Min. D3</option>
+            <option value="S1">Min. S1 / D4</option>
+            <option value="S2">Min. S2</option>
+          </select>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Min. Pengalaman (Thn)</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Lama Pengalaman">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wExpYears" type="number" min="1" max="100" value="15" oninput="recalculateAll()"
+                class="w-11 px-1 py-0.5 text-[11px] font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <input id="critMinExp" type="number" step="0.5" value="0" oninput="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white" />
+          <span class="text-[10px] text-slate-400">0.5 = 6 bln, 0 = bebas</span>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Gaji Maksimal (Rp)</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Gaji">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wSalary" type="number" min="1" max="100" value="10" oninput="recalculateAll()"
+                class="w-11 px-1 py-0.5 text-[11px] font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <input id="critMaxSalary" type="number" step="100000" value="0" oninput="recalculateAll()"
+            placeholder="Misal: 4500000"
+            class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white" />
+          <span class="text-[10px] text-slate-400">0 = tidak dibatasi</span>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Usia (Min - Maks)</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Usia">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wAge" type="number" min="1" max="100" value="10" oninput="recalculateAll()"
+                class="w-11 px-1 py-0.5 text-[11px] font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <div class="flex items-center gap-1">
+            <input id="critMinAge" type="number" value="0" oninput="recalculateAll()" placeholder="Min"
+              class="w-1/2 px-2 py-1.5 text-sm rounded-lg border border-slate-300 bg-white" />
+            <span class="text-slate-400">-</span>
+            <input id="critMaxAge" type="number" value="0" oninput="recalculateAll()" placeholder="Max"
+              class="w-1/2 px-2 py-1.5 text-sm rounded-lg border border-slate-300 bg-white" />
+          </div>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Gender</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Gender">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wGender" type="number" min="1" max="100" value="10" oninput="recalculateAll()"
+                class="w-11 px-1 py-0.5 text-[11px] font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <select id="critGender" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white">
+            <option value="Semua">Semua Gender</option>
+            <option value="Perempuan">Perempuan</option>
+            <option value="Laki-laki">Laki-laki</option>
+          </select>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-700">Jarak Maks (km)</label>
+            <span class="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded">Ikut Bobot Kota</span>
+          </div>
+          <input id="critMaxDistance" type="number" step="1" value="0" oninput="recalculateAll()"
+            placeholder="Misal: 15"
+            class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white" />
+          <span class="text-[10px] text-slate-400">0 = abaikan jarak</span>
+        </div>
+      </div>
+
+      <!-- Baris 2: Kata Kunci Kualifikasi Utama + Bobot Prioritas & Filter Status Kerja / Fulltime-Intern -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <div class="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-indigo-950">🎓 1. Jurusan Pendidikan</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Pendidikan & Jurusan (Rekomendasi: 35 - Tertinggi)">
+              <span class="text-[10px] font-semibold text-indigo-700">Bobot:</span>
+              <input id="wEdu" type="number" min="1" max="100" value="35" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-extrabold text-center rounded border border-indigo-400 bg-white text-indigo-950" />
+            </div>
+          </div>
+          <input id="critEduKw" type="text" value="" oninput="recalculateAll()"
+            placeholder="Contoh: Akuntansi, Accountancy, Finance"
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+          <span class="text-[10px] text-indigo-700">Prioritas #1 (Bobot default tertinggi: 35)</span>
+        </div>
+
+        <div class="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-indigo-950">📍 2. Kota / Lokasi</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Lokasi (Rekomendasi: 25)">
+              <span class="text-[10px] font-semibold text-indigo-700">Bobot:</span>
+              <input id="wLocation" type="number" min="1" max="100" value="25" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-extrabold text-center rounded border border-indigo-400 bg-white text-indigo-950" />
+            </div>
+          </div>
+          <input id="critLocationKw" type="text" value="" oninput="recalculateAll()"
+            placeholder="Contoh: Makassar, Gowa"
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white mb-1.5" />
+          <div class="flex items-center justify-between gap-1 text-[11px]">
+            <span class="text-indigo-950 font-bold">Cek:</span>
+            <select id="critLocationMode" onchange="recalculateAll()"
+              class="flex-1 px-2 py-1 rounded-lg border border-indigo-400 bg-white text-indigo-950 font-bold cursor-pointer">
+              <option value="both" selected>Domisili ATAU Preferensi Lokasi Kerja</option>
+              <option value="domicile">Hanya Domisili Saat Ini Saja</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-indigo-950">🛠️ 3. Skill / Software / Sikap</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Skill (Rekomendasi: 20)">
+              <span class="text-[10px] font-semibold text-indigo-700">Bobot:</span>
+              <input id="wSkill" type="number" min="1" max="100" value="20" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-extrabold text-center rounded border border-indigo-400 bg-white text-indigo-950" />
+            </div>
+          </div>
+          <input id="critSkillKw" type="text" value="" oninput="recalculateAll()"
+            placeholder="Contoh: Excel, Google Sheets, Accurate"
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white mb-1.5" />
+          <div class="flex items-center justify-between gap-1 text-[11px]">
+            <span class="text-indigo-950 font-bold">Logika Skill:</span>
+            <select id="critSkillMode" onchange="recalculateAll()"
+              class="flex-1 px-2 py-1 rounded-lg border border-indigo-400 bg-white text-indigo-950 font-bold cursor-pointer">
+              <option value="all" selected>AND (Wajib Ada Semua Skill)</option>
+              <option value="any">OR (Cukup Ada Salah Satu Skill)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">💼 4. Pengalaman / Jabatan</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Kata Kunci Pengalaman Kerja">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wWork" type="number" min="1" max="100" value="15" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <input id="critWorkKw" type="text" value="" oninput="recalculateAll()"
+            placeholder="Contoh: Akuntan, Finance, Pajak, Admin"
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white mb-1" />
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="text-slate-600 font-medium">Cara Cek Pengalaman:</span>
+            <select id="critWorkMode" onchange="recalculateAll()"
+              class="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-slate-800 font-bold">
+              <option value="any" selected>Minimal Ada Salah Satu Kata</option>
+              <option value="all">Wajib Ada Semua Kata (Makin Ketat)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- FITUR BARU: TIPE PENGALAMAN (FULLTIME VS MAGANG/INTERN) -->
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">🏢 Tipe Pengalaman Kerja</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Tipe Pengalaman">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wExpType" type="number" min="1" max="100" value="15" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <select id="critExpType" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+            <option value="Semua">Semua (Full-Time & Magang/Intern)</option>
+            <option value="Fulltime">Wajib Punya Pengalaman Full-Time (Non-Magang)</option>
+            <option value="Intern">Hanya Magang / Intern / Fresh Grad</option>
+          </select>
+        </div>
+
+        <!-- FITUR BARU: STATUS KERJA SAAT INI (SIAP KERJA SEGERA VS MASIH BEKERJA) -->
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">🟢 Status Bekerja Saat Ini</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Status Kerja">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wWorkStatus" type="number" min="1" max="100" value="15" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-bold text-center rounded border border-indigo-300 bg-white text-indigo-950" />
+            </div>
+          </div>
+          <select id="critWorkStatus" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium">
+            <option value="Semua">Semua (Bebas)</option>
+            <option value="SiapKerja">Siap Kerja Segera (Tidak Sedang Bekerja)</option>
+            <option value="MasihBekerja">Masih Aktif Bekerja ('Sekarang')</option>
+          </select>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-slate-700">📜 Sertifikat / Pelatihan</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Sertifikat">
+              <span class="text-[10px] text-slate-500">Bobot:</span>
+              <input id="wCert" type="number" min="1" max="100" value="10" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-bold text-center rounded border border-indigo-300 bg-white text-indigo-900" />
+            </div>
+          </div>
+          <input id="critCertKw" type="text" value="" oninput="recalculateAll()"
+            placeholder="Contoh: Brevet, Accurate"
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+        </div>
+
+        <!-- FITUR BARU: FILTER KEAKTIFAN PELAMAR DI GLINTS (AGAR KUOTA CV TIDAK TERBUANG KE AKUN PASIF) -->
+        <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-emerald-950">⚡ Keaktifan Pelamar di Glints</label>
+            <div class="flex items-center gap-1" title="Bobot Prioritas Keaktifan">
+              <span class="text-[10px] text-emerald-700 font-semibold">Bobot:</span>
+              <input id="wActive" type="number" min="1" max="100" value="10" oninput="recalculateAll()"
+                class="w-12 px-1 py-0.5 text-xs font-bold text-center rounded border border-emerald-400 bg-white text-emerald-950" />
+            </div>
+          </div>
+          <select id="critActiveStatus" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white font-semibold text-emerald-950">
+            <option value="Semua">Semua Status Aktif</option>
+            <option value="1">Aktif Hari Ini / Baru Saja (Paling Cepat Balas)</option>
+            <option value="3">Aktif ≤ 3 Hari Terakhir</option>
+          </select>
+        </div>
+
+        <!-- FITUR BARU: FILTER KUALITAS & PENGALAMAN SPESIFIK BIDANG -->
+        <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-bold text-amber-950">🛡️ Filter Kualitas & Kejujuran</label>
+          </div>
+          <select id="critQualityFilter" onchange="recalculateAll()"
+            class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white font-semibold text-amber-950">
+            <option value="Semua">Semua (Tampilkan Indikator Saja)</option>
+            <option value="ExpBidang1Thn">Wajib ≥ 1 Thn di Bidang Ini (Cek Jawaban HRD)</option>
+            <option value="DetailedOnly">Wajib Punya Deskripsi Kerja Lengkap / Sertifikat</option>
+          </select>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 md:col-span-2">
+          <label class="block text-xs font-bold text-slate-700 mb-1">🔎 Cari Nama / Kata Tertentu di Tabel</label>
+          <input id="quickSearchInput" type="text" oninput="recalculateAll()"
+            placeholder="Ketik nama pelamar, kampus, perusahaan, atau kata apa saja..."
+            class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+        </div>
+      </div>
+
+      <!-- Baris 3: Tambah Kriteria Kustom (Opsional) -->
+      <div class="border-t border-slate-200 pt-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h3 class="text-xs font-bold text-slate-700">
+              ➕ Kriteria Tambahan dari Jawaban Pertanyaan HRD / Bagian Lain (Opsional)
+            </h3>
+          </div>
+          <button onclick="addCustomRule()"
+            class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition">
+            + Tambah Syarat Baru
+          </button>
+        </div>
+        <div id="customRulesContainer" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- LANGKAH 3: TABEL HASIL SCREENING -->
+    <section class="space-y-3">
+      <!-- Ringkasan Angka (Urut & Jelas) -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">1. Total Semua Pelamar di Database</div>
+          <div id="statTotal" class="text-2xl font-bold text-slate-800 mt-0.5">0</div>
+          <div class="text-[10px] text-slate-400">Seluruh data dari Glints yang tersimpan</div>
+        </div>
+        <div class="bg-emerald-50 p-3.5 rounded-xl border border-emerald-300 shadow-sm">
+          <div class="text-xs text-emerald-800 font-bold">2. ✅ Total Lolos Filter (Skor ≥ 70%)</div>
+          <div id="statHigh" class="text-2xl font-extrabold text-emerald-800 mt-0.5">0</div>
+          <div id="statHighSub" class="text-[10px] text-emerald-700">100% cocok + yang kurang 1 syarat kecil</div>
+        </div>
+        <div class="bg-indigo-50 p-3.5 rounded-xl border border-indigo-200 shadow-sm">
+          <div id="statShownLabel" class="text-xs text-indigo-800 font-bold">3. 📋 Ditampilkan di Tabel Bawah</div>
+          <div id="statShown" class="text-2xl font-extrabold text-indigo-900 mt-0.5">0</div>
+          <div id="statShownSub" class="text-[10px] text-indigo-600">Sesuai batas Top Kandidat yang dipilih</div>
+        </div>
+        <div class="bg-amber-50 p-3.5 rounded-xl border border-amber-200 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="text-xs text-amber-800 font-bold">4. ⭐ Ditandai Bintang oleh HR</div>
+            <div id="statShortlisted" class="text-2xl font-bold text-amber-800 mt-0.5">0</div>
+            <div class="text-[10px] text-amber-700">Kandidat yang Anda klik bintang ★</div>
+          </div>
+          <button onclick="openCompareModal()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold shadow-sm transition">
+            ⚖️ Bandingkan
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabel Kandidat -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-bold text-slate-700 uppercase">3. Hasil Screening Pelamar</span>
+            <select id="viewModeSelect" onchange="recalculateAll()"
+              class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white font-semibold text-indigo-950">
+              <option value="weighted70" selected>Lolos Sesuai Bobot (Skor ≥ 70% — Kurang 1 Syarat Kecil Tetap Masuk)</option>
+              <option value="strict">Hanya yang 100% Lolos Semua Kotak (Tanpa Kurang 1 Pun)</option>
+              <option value="med">Longgar (Skor ≥ 50% — Termasuk Pertimbangan)</option>
+              <option value="all">Tampilkan Seluruh 236 Data Mentah</option>
+              <option value="shortlisted">Hanya yang Ditandai ⭐ Pilihan HR</option>
+            </select>
+          </div>
+          <button onclick="clearAllCandidates()" class="text-xs text-rose-600 hover:underline font-medium">
+            🗑️ Hapus Semua Data Tersimpan
+          </button>
+        </div>
+
+        <div class="overflow-x-auto custom-scroll">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
+                <th class="py-3 px-3 text-center w-12">Rank</th>
+                <th class="py-3 px-2 text-center w-14">Pilih ⭐</th>
+                <th class="py-3 px-3 text-center w-20">Skor</th>
+                <th class="py-3 px-3 w-56">Data Pelamar & Domisili</th>
+                <th class="py-3 px-3 w-72">Pendidikan & Pengalaman Kerja</th>
+                <th class="py-3 px-3 w-80">Skill & Semua Jawaban Pertanyaan HRD</th>
+                <th class="py-3 px-3 w-64">Hasil Cek Kriteria (Bobot)</th>
+                <th class="py-3 px-3 w-52">Catatan HR & Detail</th>
+              </tr>
+            </thead>
+            <tbody id="candidatesTableBody" class="divide-y divide-slate-200 text-xs">
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL DETAIL PROFIL PELAMAR LENGKAP -->
+  <div id="detailModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 bg-indigo-950 text-white flex items-center justify-between">
+        <div>
+          <h3 id="modalCandidateName" class="font-bold text-lg">Nama Kandidat</h3>
+          <p id="modalCandidateMeta" class="text-xs text-indigo-200 mt-0.5"></p>
+        </div>
+        <button onclick="closeDetailModal()" class="text-indigo-200 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+
+      <div id="modalBodyContent" class="p-6 overflow-y-auto custom-scroll space-y-4 text-sm">
+      </div>
+
+      <div class="px-6 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-end">
+        <button onclick="closeDetailModal()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">
+          Tutup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL BANDINGKAN KANDIDAT YANG DIBINTANGI (SIDE-BY-SIDE COMPARISON) -->
+  <div id="compareModal" class="fixed inset-0 bg-slate-900/75 hidden items-center justify-center z-50 p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-7xl w-full h-[94vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-2.5 bg-indigo-950 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <h3 class="font-bold text-sm">⚖️ Perbandingan Kandidat Pilihan HR</h3>
+          <span class="text-[11px] text-indigo-300 hidden sm:inline">(Scroll atas-bawah di tiap kartu kandidat)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="exportStarredExcel()" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold">
+            ⭐ Download Excel
+          </button>
+          <button onclick="closeCompareModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold">
+            ✕ Tutup
+          </button>
+        </div>
+      </div>
+
+      <div id="compareBodyContent" class="p-3 overflow-x-auto overflow-y-hidden custom-scroll flex-1 bg-slate-100">
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL COPY-PASTE TEKS HALAMAN GLINTS (CARA INSTAN TANPA ROBOT) -->
+  <div id="pasteModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full flex flex-col overflow-hidden">
+      <div class="px-6 py-4 bg-indigo-950 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">📋 Input Cepat via Copy-Paste Halaman Glints (Tanpa Robot / Login)</h3>
+          <p class="text-xs text-indigo-200 mt-0.5">
+            1. Buka tab Glints Anda &rarr; 2. Tekan <b>Ctrl + A</b> lalu <b>Ctrl + C</b> &rarr; 3. Klik kotak di bawah ini dan tekan <b>Ctrl + V</b>.
+          </p>
+        </div>
+        <button onclick="closePasteModal()" class="text-indigo-200 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+
+      <div class="p-5 space-y-3">
+        <textarea id="pasteRawInput" rows="10"
+          placeholder="Tekan Ctrl + V di sini setelah Anda menekan Ctrl + A dan Ctrl + C di halaman tabel pelamar Glints..."
+          class="w-full p-3 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        <div class="text-[11px] text-slate-500">
+          Tips: Anda bisa menempelkan halaman 1, klik Simpan, lalu pindah ke halaman 2 di Glints, tekan Ctrl+A &rarr; Ctrl+C &rarr; Ctrl+V lagi. Semua kandidat akan otomatis digabungkan tanpa duplikat!
+        </div>
+      </div>
+
+      <div class="px-6 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button onclick="closePasteModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">
+          Batal
+        </button>
+        <button onclick="submitPastedText()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow">
+          ✅ Proses & Tambahkan Kandidat
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let allCandidates = [];
+    let visibleCandidates = [];
+    let presets = [];
+    let customRules = [];
+    let statusInterval = null;
+
+    const EDU_RANK = { "Semua": 0, "SMA": 1, "SMK": 1, "D1": 2, "D2": 2, "D3": 3, "D4": 4, "S1": 4, "S2": 5, "S3": 6 };
+
+    function detectEduLevel(eduText) {
+      if (!eduText) return 0;
+      const t = eduText.toUpperCase();
+      if (/\bS3\b|DOKTOR/.test(t)) return 6;
+      if (/\bS2\b|MAGISTER|MASTER/.test(t)) return 5;
+      if (/\bS1\b|\bD4\b|SARJANA/.test(t)) return 4;
+      if (/\bD3\b|DIPLOMA/.test(t)) return 3;
+      if (/\bD1\b|\bD2\b/.test(t)) return 2;
+      if (/\bSMA\b|\bSMK\b|SLTA/.test(t)) return 1;
+      return 0;
+    }
+
+    function parseKeywords(str) {
+      if (!str) return [];
+      if (Array.isArray(str)) return str.map(s => String(s).trim()).filter(Boolean);
+      return String(str).split(",").map(s => s.trim()).filter(Boolean);
+    }
+
+    function buildKeywordRegex(kw, forHighlight = false) {
+      const clean = String(kw || "").trim();
+      if (!clean) return null;
+      const esc = (forHighlight ? escapeHtml(clean) : clean).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      // Untuk singkatan/kata pendek (<= 4 huruf seperti ERP, SAP, Kas, Tax, Word, MYOB),
+      // WAJIB cocok sebagai kata utuh (whole word), tidak boleh berada di tengah kata seperti "P[erp]ajakan" atau "b[erp]engalaman"!
+      if (clean.length <= 4) {
+        return new RegExp(`(?<![a-zA-Z0-9])(${esc})(?![a-zA-Z0-9])`, forHighlight ? "gi" : "i");
+      }
+      // Untuk kata >= 5 huruf (seperti Pajak -> Perpajakan, Jurnal -> Penjurnalan, Akuntan -> Akuntansi),
+      // izinkan awalan/akhiran bahasa Indonesia yang sah tetapi tidak boleh memotong sembarang huruf di tengah kata.
+      return new RegExp(`(?<![a-zA-Z0-9])((?:pe|per|pen|pem|peng|ber|ter|me|men|mem|meng|ke|se)?${esc}(?:an|kan|i|nya|s)?)\\b`, forHighlight ? "gi" : "i");
+    }
+
+    function matchKeywordInText(text, kw) {
+      if (!text || !kw) return false;
+      const re = buildKeywordRegex(kw, false);
+      return re ? re.test(String(text)) : false;
+    }
+
+    function setTopN(n) {
+      document.getElementById("topNInput").value = n;
+      recalculateAll();
+    }
+
+    function renderCustomRules() {
+      const container = document.getElementById("customRulesContainer");
+      if (customRules.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-400 italic">Belum ada syarat tambahan. Klik "+ Tambah Syarat Baru" jika ingin memfilter berdasarkan jawaban pertanyaan HRD atau bagian lainnya.</div>`;
+        return;
+      }
+      container.innerHTML = customRules.map((rule, idx) => `
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-100">
+          <div class="md:col-span-3">
+            <input type="text" value="${escapeHtml(rule.label)}" placeholder="Nama Syarat (mis: Software Akuntansi)"
+              oninput="updateCustomRule(${idx}, 'label', this.value)"
+              class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white font-medium" />
+          </div>
+          <div class="md:col-span-3">
+            <select onchange="updateCustomRule(${idx}, 'field', this.value)"
+              class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+              <option value="informasi_tambahan" ${rule.field === 'informasi_tambahan' ? 'selected' : ''}>Jawaban Pertanyaan HRD (Informasi Tambahan)</option>
+              <option value="all" ${rule.field === 'all' ? 'selected' : ''}>Semua Bagian Profil</option>
+              <option value="tentang_saya" ${rule.field === 'tentang_saya' ? 'selected' : ''}>Tentang Saya</option>
+              <option value="pengalaman_kerja" ${rule.field === 'pengalaman_kerja' ? 'selected' : ''}>Pengalaman Kerja</option>
+              <option value="pendidikan" ${rule.field === 'pendidikan' ? 'selected' : ''}>Pendidikan</option>
+              <option value="skill_kriteria" ${rule.field === 'skill_kriteria' ? 'selected' : ''}>Skill & Kriteria</option>
+              <option value="sertifikat" ${rule.field === 'sertifikat' ? 'selected' : ''}>Sertifikat</option>
+              <option value="organisasi" ${rule.field === 'organisasi' ? 'selected' : ''}>Organisasi & Relawan</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <select onchange="updateCustomRule(${idx}, 'mode', this.value)"
+              class="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+              <option value="any" ${rule.mode === 'any' ? 'selected' : ''}>Ada Salah Satu Kata</option>
+              <option value="all" ${rule.mode === 'all' ? 'selected' : ''}>Wajib Ada Semua Kata</option>
+              <option value="not" ${rule.mode === 'not' ? 'selected' : ''}>Tidak Boleh Ada Kata</option>
+            </select>
+          </div>
+          <div class="md:col-span-3">
+            <input type="text" value="${escapeHtml(Array.isArray(rule.keywords) ? rule.keywords.join(', ') : rule.keywords)}"
+              placeholder="Kata kunci dipisah koma..."
+              oninput="updateCustomRule(${idx}, 'keywords', this.value)"
+              class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div class="md:col-span-1 text-right">
+            <button onclick="removeCustomRule(${idx})" class="px-2 py-1 text-xs text-rose-600 hover:bg-rose-100 rounded-lg font-semibold">
+              Hapus
+            </button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function addCustomRule() {
+      customRules.push({
+        label: "Syarat Jawaban HRD",
+        field: "informasi_tambahan",
+        mode: "any",
+        keywords: "",
+        weight: 15
+      });
+      renderCustomRules();
+      recalculateAll();
+    }
+
+    function removeCustomRule(idx) {
+      customRules.splice(idx, 1);
+      renderCustomRules();
+      recalculateAll();
+    }
+
+    function updateCustomRule(idx, key, val) {
+      customRules[idx][key] = val;
+      recalculateAll();
+    }
+
+    function stripCompanyNamesFromWork(pengalamanKerja, tabelPengalaman) {
+      /**
+       * Menghapus baris Nama Perusahaan (misal "PT BCA MULTIFINANCE - PT BCA FINANCE" atau "di CV Om Chick")
+       * agar pencarian kata kunci jabatan seperti "Finance" tidak tertipu oleh nama PT!
+       */
+      const lines = (pengalamanKerja || "").split(/\n+/).map(s => s.trim()).filter(Boolean);
+      const companyLineRe = /^(PT\.?\s|CV\.?\s|UD\.?\s|KKP\s|KJPP\s|KAP\s|Bank\s|Koperasi\s|Yayasan\s|Toko\s|Kantor\s|Perumda\s|BUMN\s|RS\s|RSU\s|Klinik\s)/i;
+      const filteredLines = lines.filter(ln => !companyLineRe.test(ln));
+
+      // Pada tabel_pengalaman, format baris pertamanya adalah "<Jabatan> di <Nama PT>" -> ambil bagian sebelum " di "
+      const tblLines = (tabelPengalaman || "").split(/\n+/).map(s => {
+        return s.replace(/\s+di\s+(PT|CV|UD|Bank|Koperasi|Toko|Yayasan|KKP|KAP)\b.*$/i, "").trim();
+      });
+
+      return [...filteredLines, ...tblLines].join("\n");
+    }
+
+    function parseActiveDays(terakhirAktif) {
+      if (!terakhirAktif) return 99;
+      const t = terakhirAktif.toLowerCase();
+      if (t.includes("baru saja") || t.includes("hari ini")) return 0;
+      if (t.includes("sehari lalu") || /\b1\s*hari\b/.test(t)) return 1;
+      const m = t.match(/(\d+)\s*hari/);
+      if (m) return parseInt(m[1], 10);
+      return 30;
+    }
+
+    function detectWorkStatusAndType(cand) {
+      const workText = `${cand.pengalaman_kerja || ''}\n${cand.tabel_pengalaman || ''}`;
+      const isCurrentlyWorking = /-\s*(Sekarang|Present)/i.test(workText);
+
+      const lines = workText.split(/\n+/).map(s => s.trim()).filter(Boolean);
+      const hasAnyExp = (Number(cand.pengalaman_tahun || 0) > 0) || lines.length > 0;
+      const internRegex = /\b(Magang|Intern|Internship|PKL|KKN|Praktek Kerja)\b/i;
+
+      const periodLines = lines.filter(l => /(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Okt|Oct|Nov|Des|Dec)'\d{2}/i.test(l));
+      let hasFulltime = false;
+      let hasIntern = internRegex.test(workText);
+
+      if (periodLines.length > 0) {
+        for (let i = 0; i < lines.length; i++) {
+          if (/(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Okt|Oct|Nov|Des|Dec)'\d{2}/i.test(lines[i])) {
+            const chunk = [lines[i - 1] || '', lines[i], lines[i + 1] || ''].join(' ');
+            if (!internRegex.test(chunk)) {
+              hasFulltime = true;
+            }
+          }
+        }
+      } else if (hasAnyExp && !hasIntern) {
+        hasFulltime = true;
+      }
+
+      // Cek kualitas profil & jawaban jujur di Informasi Tambahan (Pertanyaan HRD)
+      const infoTambahan = (cand.informasi_tambahan || "").toLowerCase();
+      const claimsUnder1YearInField = /kurang dari 1 tahun|tidak memiliki pengalaman/i.test(infoTambahan);
+      const hasDetailedWork = (cand.pengalaman_kerja || "").length >= 200;
+      const hasCertificate = Boolean((cand.sertifikat || "").trim());
+      const activeDays = parseActiveDays(cand.terakhir_aktif);
+
+      // Hitung skor kualitas profil (0 - 3 bintang kualitas)
+      let qualityPoints = 0;
+      if (hasDetailedWork) qualityPoints += 1;
+      if (hasCertificate) qualityPoints += 1;
+      if (!claimsUnder1YearInField && Number(cand.pengalaman_tahun || 0) >= 1) qualityPoints += 1;
+      if (activeDays <= 1) qualityPoints += 1;
+
+      return {
+        isCurrentlyWorking,
+        hasFulltime,
+        hasIntern,
+        onlyIntern: hasIntern && !hasFulltime,
+        claimsUnder1YearInField,
+        hasDetailedWork,
+        hasCertificate,
+        activeDays,
+        qualityPoints
+      };
+    }
+
+    function getCurrentCriteria() {
+      return {
+        max_salary_rp: Number(document.getElementById("critMaxSalary").value || 0),
+        min_exp_years: Number(document.getElementById("critMinExp").value || 0),
+        min_age: Number(document.getElementById("critMinAge").value || 0),
+        max_age: Number(document.getElementById("critMaxAge").value || 0),
+        gender: document.getElementById("critGender").value,
+        min_education_level: document.getElementById("critMinEduLevel").value,
+        max_distance_km: Number(document.getElementById("critMaxDistance").value || 0),
+        location_keywords: parseKeywords(document.getElementById("critLocationKw").value),
+        location_mode: document.getElementById("critLocationMode") ? document.getElementById("critLocationMode").value : "both",
+        edu_keywords: parseKeywords(document.getElementById("critEduKw").value),
+        skill_keywords: parseKeywords(document.getElementById("critSkillKw").value),
+        skill_mode: document.getElementById("critSkillMode").value,
+        work_keywords: parseKeywords(document.getElementById("critWorkKw").value),
+        work_mode: document.getElementById("critWorkMode").value,
+        cert_keywords: parseKeywords(document.getElementById("critCertKw").value),
+        work_status: document.getElementById("critWorkStatus").value,
+        exp_type: document.getElementById("critExpType").value,
+        active_status: document.getElementById("critActiveStatus").value,
+        quality_filter: document.getElementById("critQualityFilter").value,
+        weights: {
+          edu: Number(document.getElementById("wEdu").value || 35),
+          location: Number(document.getElementById("wLocation").value || 25),
+          skill: Number(document.getElementById("wSkill").value || 20),
+          work: Number(document.getElementById("wWork").value || 15),
+          exp_years: Number(document.getElementById("wExpYears").value || 15),
+          exp_type: Number(document.getElementById("wExpType").value || 15),
+          work_status: Number(document.getElementById("wWorkStatus").value || 15),
+          salary: Number(document.getElementById("wSalary").value || 10),
+          age: Number(document.getElementById("wAge").value || 10),
+          gender: Number(document.getElementById("wGender").value || 10),
+          cert: Number(document.getElementById("wCert").value || 10),
+          active: Number(document.getElementById("wActive").value || 10),
+        },
+        custom_rules: customRules.map(r => ({
+          ...r,
+          keywords: parseKeywords(r.keywords)
+        }))
+      };
+    }
+
+    function setCriteriaToInputs(c) {
+      document.getElementById("critMaxSalary").value = c.max_salary_rp ?? 0;
+      document.getElementById("critMinExp").value = c.min_exp_years ?? 0;
+      document.getElementById("critMinAge").value = c.min_age ?? 0;
+      document.getElementById("critMaxAge").value = c.max_age ?? 0;
+      document.getElementById("critGender").value = c.gender || "Semua";
+      document.getElementById("critMinEduLevel").value = c.min_education_level || "Semua";
+      document.getElementById("critMaxDistance").value = c.max_distance_km ?? 0;
+      document.getElementById("critLocationKw").value = (c.location_keywords || []).join(", ");
+      if (c.location_mode && document.getElementById("critLocationMode")) {
+        document.getElementById("critLocationMode").value = c.location_mode;
+      }
+      document.getElementById("critEduKw").value = (c.edu_keywords || []).join(", ");
+      document.getElementById("critSkillKw").value = (c.skill_keywords || []).join(", ");
+      if (c.skill_mode) document.getElementById("critSkillMode").value = c.skill_mode;
+      document.getElementById("critWorkKw").value = (c.work_keywords || []).join(", ");
+      if (c.work_mode) document.getElementById("critWorkMode").value = c.work_mode;
+      document.getElementById("critCertKw").value = (c.cert_keywords || []).join(", ");
+      document.getElementById("critWorkStatus").value = c.work_status || "Semua";
+      document.getElementById("critExpType").value = c.exp_type || "Semua";
+      if (document.getElementById("critActiveStatus")) {
+        document.getElementById("critActiveStatus").value = c.active_status || "Semua";
+      }
+      if (document.getElementById("critQualityFilter")) {
+        document.getElementById("critQualityFilter").value = c.quality_filter || "Semua";
+      }
+
+      const w = c.weights || {};
+      document.getElementById("wEdu").value = w.edu ?? 35;
+      document.getElementById("wLocation").value = w.location ?? 25;
+      document.getElementById("wSkill").value = w.skill ?? 20;
+      document.getElementById("wWork").value = w.work ?? 15;
+      document.getElementById("wExpYears").value = w.exp_years ?? 15;
+      document.getElementById("wExpType").value = w.exp_type ?? 15;
+      document.getElementById("wWorkStatus").value = w.work_status ?? 15;
+      document.getElementById("wSalary").value = w.salary ?? 10;
+      document.getElementById("wAge").value = w.age ?? 10;
+      document.getElementById("wGender").value = w.gender ?? 10;
+      document.getElementById("wCert").value = w.cert ?? 10;
+      if (document.getElementById("wActive")) {
+        document.getElementById("wActive").value = w.active ?? 10;
+      }
+
+      customRules = (c.custom_rules || []).map(r => ({
+        ...r,
+        keywords: Array.isArray(r.keywords) ? r.keywords.join(", ") : (r.keywords || "")
+      }));
+      renderCustomRules();
+      recalculateAll();
+    }
+
+    function evaluateCandidate(cand, crit) {
+      let earnedPoints = 0;
+      let maxPoints = 0;
+      const reasons = [];
+      const w = crit.weights || {};
+      const wtInfo = detectWorkStatusAndType(cand);
+
+      const fullBlob = [
+        cand.nama, cand.lokasi, cand.tabel_pengalaman, cand.tabel_pendidikan,
+        cand.tentang_saya, cand.pengalaman_kerja, cand.pendidikan,
+        cand.skill_kriteria, cand.preferensi_kerja, cand.sertifikat,
+        cand.organisasi, cand.informasi_tambahan
+      ].join(" \n ").toLowerCase();
+
+      // 1. Pendidikan & Jurusan (Default Bobot Tertinggi: 35)
+      // PENTING: Hanya cek teks Pendidikan asli (baris jenjang/jurusan & kampus), JANGAN cek 'tentang_saya'
+      // agar lulusan Teknik Informatika yang menulis "tertarik di bidang Finance" pada Tentang Saya tidak ikut lolos!
+      const rawEduLines = (cand.pendidikan || "").split(/\n+/).map(s => s.trim()).filter(Boolean).slice(0, 3).join(" ");
+      const eduText = `${cand.tabel_pendidikan || ''} ${rawEduLines}`.trim();
+      const majorFirstLine = (cand.tabel_pendidikan || cand.pendidikan || "-").split(/\n+/)[0].trim();
+
+      if ((crit.min_education_level && crit.min_education_level !== "Semua") || crit.edu_keywords.length > 0) {
+        const weight = Number(w.edu || 35);
+        maxPoints += weight;
+        const reqRank = EDU_RANK[crit.min_education_level] || 0;
+        const candRank = detectEduLevel(eduText);
+        const levelOk = reqRank === 0 || candRank >= reqRank;
+        const matchedEduKw = crit.edu_keywords.filter(k => matchKeywordInText(eduText, k));
+        const kwOk = crit.edu_keywords.length === 0 || matchedEduKw.length > 0;
+
+        if (levelOk && kwOk) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Pendidikan: ${matchedEduKw.join(', ') || crit.min_education_level}` });
+        } else if (levelOk && crit.edu_keywords.length > 0) {
+          const half = Math.round(weight * 0.35);
+          earnedPoints += half;
+          reasons.push({ passed: false, text: `[+${half}/${weight}] Jurusan berbeda (${majorFirstLine})` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Pendidikan belum sesuai (${majorFirstLine})` });
+        }
+      }
+
+      // 2. Lokasi & Jarak (Default Bobot: 25)
+      if (crit.location_keywords.length > 0 || crit.max_distance_km > 0) {
+        const weight = Number(w.location || 25);
+        maxPoints += weight;
+        const domMatch = crit.location_keywords.length === 0 || crit.location_keywords.some(k => matchKeywordInText(cand.lokasi || '', k));
+        const prefMatch = crit.location_keywords.length === 0 || crit.location_keywords.some(k => matchKeywordInText(cand.preferensi_kerja || '', k));
+        const locMatch = (crit.location_mode === "domicile") ? domMatch : (domMatch || prefMatch);
+        const distMatch = crit.max_distance_km <= 0 || cand.jarak_km === null || cand.jarak_km === undefined || Number(cand.jarak_km) <= crit.max_distance_km;
+
+        if (locMatch && distMatch) {
+          earnedPoints += weight;
+          if (domMatch) {
+            reasons.push({ passed: true, text: `[+${weight}] Lokasi Domisili: ${cand.lokasi || '-'}` });
+          } else {
+            reasons.push({ passed: true, text: `[+${weight}] Preferensi Lokasi Kerja cocok (Domisili: ${cand.lokasi || '-'})` });
+          }
+        } else if (locMatch || distMatch) {
+          const half = Math.round(weight * 0.5);
+          earnedPoints += half;
+          reasons.push({ passed: false, text: `[+${half}/${weight}] Lokasi sebagian cocok: ${cand.lokasi || '-'}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Di luar lokasi: ${cand.lokasi || '-'}` });
+        }
+      }
+
+      // 3. Skill / Software / Sikap (Default Bobot: 20)
+      if (crit.skill_keywords.length > 0) {
+        const weight = Number(w.skill || 20);
+        maxPoints += weight;
+        const skillSource = `${cand.skill_kriteria || ''} ${cand.informasi_tambahan || ''} ${cand.tentang_saya || ''} ${cand.pengalaman_kerja || ''} ${cand.sertifikat || ''}`;
+
+        // Mendukung tanda "/" sebagai OR di dalam satu item (contoh: "Excel / Google Sheets, Teliti")
+        const matchedSkills = [];
+        const missingSkills = [];
+        for (const item of crit.skill_keywords) {
+          const alternatives = item.split("/").map(s => s.trim()).filter(Boolean);
+          const foundAlt = alternatives.find(alt => matchKeywordInText(skillSource, alt));
+          if (foundAlt) {
+            matchedSkills.push(foundAlt);
+          } else {
+            missingSkills.push(item);
+          }
+        }
+
+        const skillPassed = crit.skill_mode === "all"
+          ? (matchedSkills.length === crit.skill_keywords.length)
+          : (matchedSkills.length > 0);
+
+        const pts = crit.skill_mode === "any"
+          ? (skillPassed ? weight : 0)
+          : Math.round(weight * (matchedSkills.length / crit.skill_keywords.length));
+        earnedPoints += pts;
+
+        if (skillPassed) {
+          const modeLabel = crit.skill_mode === "all" ? "AND" : "OR";
+          reasons.push({ passed: true, text: `[+${pts}/${weight}] Skill (${modeLabel}) cocok: ${matchedSkills.join(', ')}` });
+        } else {
+          reasons.push({
+            passed: false,
+            text: `[+${pts}/${weight}] Skill kurang: belum ada '${missingSkills.join(', ')}'`
+          });
+        }
+      }
+
+      // 4. Pengalaman Kerja / Jabatan (Default Bobot: 15)
+      // PENTING: Mengabaikan baris Nama Perusahaan (seperti "PT BCA FINANCE") agar tidak salah lolos!
+      if (crit.work_keywords.length > 0) {
+        const weight = Number(w.work || 15);
+        maxPoints += weight;
+        const cleanWorkRoleAndTasks = stripCompanyNamesFromWork(cand.pengalaman_kerja, cand.tabel_pengalaman);
+        const matchedWork = crit.work_keywords.filter(k => matchKeywordInText(cleanWorkRoleAndTasks, k));
+        const missingWork = crit.work_keywords.filter(k => !matchKeywordInText(cleanWorkRoleAndTasks, k));
+        const workPassed = crit.work_mode === "all"
+          ? (matchedWork.length === crit.work_keywords.length)
+          : (matchedWork.length > 0);
+
+        if (workPassed) {
+          const pts = Math.round(weight * (matchedWork.length / crit.work_keywords.length));
+          const fullPts = crit.work_mode === "any" ? weight : pts;
+          earnedPoints += fullPts;
+          reasons.push({ passed: true, text: `[+${fullPts}/${weight}] Jabatan/Tugas Kerja: ${matchedWork.join(', ')}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Jabatan/Tugas belum memuat: ${missingWork.join(', ')}` });
+        }
+      }
+
+      // 5. Minimal Tahun Pengalaman (Default Bobot: 15)
+      if (crit.min_exp_years > 0) {
+        const weight = Number(w.exp_years || 15);
+        maxPoints += weight;
+        const exp = Number(cand.pengalaman_tahun || 0);
+        if (exp >= crit.min_exp_years) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Lama Pengalaman: ${cand.pengalaman_raw || exp + ' thn'}` });
+        } else {
+          const pts = exp > 0 ? Math.round(weight * (exp / crit.min_exp_years)) : 0;
+          earnedPoints += pts;
+          reasons.push({ passed: false, text: `[+${pts}/${weight}] Pengalaman ${cand.pengalaman_raw || exp + ' thn'} (< ${crit.min_exp_years} thn)` });
+        }
+      }
+
+      // 6. Tipe Pengalaman: Full-Time vs Magang/Intern (Default Bobot: 15)
+      if (crit.exp_type && crit.exp_type !== "Semua") {
+        const weight = Number(w.exp_type || 15);
+        maxPoints += weight;
+        if (crit.exp_type === "Fulltime") {
+          if (wtInfo.hasFulltime) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Punya pengalaman kerja Full-Time (Non-Magang)` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Pengalaman baru sebatas Magang/Intern` });
+          }
+        } else if (crit.exp_type === "Intern") {
+          if (wtInfo.onlyIntern || wtInfo.hasIntern) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Pengalaman Magang / Fresh Grad` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Bukan kategori Magang` });
+          }
+        }
+      }
+
+      // 7. Status Kerja Saat Ini: Siap Kerja Segera vs Masih Bekerja (Default Bobot: 15)
+      if (crit.work_status && crit.work_status !== "Semua") {
+        const weight = Number(w.work_status || 15);
+        maxPoints += weight;
+        if (crit.work_status === "SiapKerja") {
+          if (!wtInfo.isCurrentlyWorking) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Siap Kerja Segera (Tidak sedang bekerja)` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Masih aktif bekerja di tempat lain ('Sekarang')` });
+          }
+        } else if (crit.work_status === "MasihBekerja") {
+          if (wtInfo.isCurrentlyWorking) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Masih aktif bekerja ('Sekarang')` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Saat ini sedang tidak bekerja` });
+          }
+        }
+      }
+
+      // 8. Gaji Maksimal (Default Bobot: 10)
+      if (crit.max_salary_rp > 0) {
+        const weight = Number(w.salary || 10);
+        maxPoints += weight;
+        if (!cand.gaji_rp || cand.gaji_rp <= crit.max_salary_rp) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Gaji ${cand.gaji_raw || '-'} (≤ Rp ${(crit.max_salary_rp/1e6).toFixed(1)} Jt)` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Gaji ${cand.gaji_raw} (> Rp ${(crit.max_salary_rp/1e6).toFixed(1)} Jt)` });
+        }
+      }
+
+      // 9. Usia (Default Bobot: 10)
+      if (crit.min_age > 0 || crit.max_age > 0) {
+        const weight = Number(w.age || 10);
+        maxPoints += weight;
+        const age = Number(cand.usia || 0);
+        const okMin = !crit.min_age || !age || age >= crit.min_age;
+        const okMax = !crit.max_age || !age || age <= crit.max_age;
+        if (okMin && okMax) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Usia ${age || '?'} thn` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Usia ${age} thn` });
+        }
+      }
+
+      // 10. Gender (Default Bobot: 10)
+      if (crit.gender && crit.gender !== "Semua") {
+        const weight = Number(w.gender || 10);
+        maxPoints += weight;
+        if (!cand.gender || cand.gender.toLowerCase() === crit.gender.toLowerCase()) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Gender: ${cand.gender}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Gender: ${cand.gender}` });
+        }
+      }
+
+      // 11. Sertifikat (Default Bobot: 10)
+      if (crit.cert_keywords.length > 0) {
+        const weight = Number(w.cert || 10);
+        maxPoints += weight;
+        const certSource = `${cand.sertifikat || ''} ${cand.skill_kriteria || ''}`;
+        const matchedCert = crit.cert_keywords.filter(k => matchKeywordInText(certSource, k));
+        if (matchedCert.length > 0) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Sertifikat: ${matchedCert.join(', ')}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Belum ada sertifikat yang diminta` });
+        }
+      }
+
+      // 12. Filter Keaktifan Pelamar di Glints (Default Bobot: 10)
+      if (crit.active_status && crit.active_status !== "Semua") {
+        const weight = Number(w.active || 10);
+        maxPoints += weight;
+        const maxDays = Number(crit.active_status);
+        if (wtInfo.activeDays <= maxDays) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] Keaktifan: ${cand.terakhir_aktif || 'Aktif'}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] Kurang aktif (${cand.terakhir_aktif || 'Tidak diketahui'})` });
+        }
+      }
+
+      // 13. Filter Kualitas & Kejujuran Jawaban HRD
+      if (crit.quality_filter && crit.quality_filter !== "Semua") {
+        const weight = 15;
+        maxPoints += weight;
+        if (crit.quality_filter === "ExpBidang1Thn") {
+          if (!wtInfo.claimsUnder1YearInField) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Pengalaman di bidang ini ≥ 1 thn (Jawaban HRD)` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Di Jawaban HRD mengaku pengalaman bidang ini < 1 thn` });
+          }
+        } else if (crit.quality_filter === "DetailedOnly") {
+          if (wtInfo.hasDetailedWork || wtInfo.hasCertificate) {
+            earnedPoints += weight;
+            reasons.push({ passed: true, text: `[+${weight}] Profil punya deskripsi tugas lengkap / sertifikat` });
+          } else {
+            reasons.push({ passed: false, text: `[0/${weight}] Deskripsi tugas kerja kosong & tanpa sertifikat` });
+          }
+        }
+      }
+
+      // 14. Syarat Tambahan Kustom
+      for (const rule of crit.custom_rules) {
+        if (!rule.keywords || rule.keywords.length === 0) continue;
+        const weight = Number(rule.weight || 15);
+        maxPoints += weight;
+        const targetText = (rule.field === "all" ? fullBlob : (cand[rule.field] || ""));
+        const matched = rule.keywords.filter(k => matchKeywordInText(targetText, k));
+
+        let rulePassed = false;
+        if (rule.mode === "any") rulePassed = matched.length > 0;
+        else if (rule.mode === "all") rulePassed = matched.length === rule.keywords.length;
+        else if (rule.mode === "not") rulePassed = matched.length === 0;
+
+        if (rulePassed) {
+          earnedPoints += weight;
+          reasons.push({ passed: true, text: `[+${weight}] ${rule.label}: Cocok ${matched.length ? '(' + matched.join(', ') + ')' : ''}` });
+        } else {
+          reasons.push({ passed: false, text: `[0/${weight}] ${rule.label}: Belum terpenuhi` });
+        }
+      }
+
+      const finalScore = maxPoints > 0 ? Math.min(100, Math.round((earnedPoints / maxPoints) * 100)) : 100;
+      const allPassed = reasons.every(r => r.passed);
+      return { score: finalScore, reasons, wtInfo, allPassed, maxPoints };
+    }
+
+    function recalculateAll() {
+      const crit = getCurrentCriteria();
+      try {
+        localStorage.setItem("glints_hr_last_criteria", JSON.stringify(crit));
+      } catch (e) {}
+      const quickQuery = (document.getElementById("quickSearchInput").value || "").trim().toLowerCase();
+      const viewMode = document.getElementById("viewModeSelect").value;
+      const topN = Number(document.getElementById("topNInput").value || 0);
+
+      let activeMaxPoints = 0;
+      const scored = allCandidates.map((c, rawIdx) => {
+        const evalRes = evaluateCandidate(c, crit);
+        activeMaxPoints = evalRes.maxPoints;
+        const glintsOrder = rawIdx + 1;
+        const glintsPage = Math.floor(rawIdx / 25) + 1;
+        return {
+          ...c,
+          glintsOrder,
+          glintsPage,
+          score: evalRes.score,
+          reasons: evalRes.reasons,
+          wtInfo: evalRes.wtInfo,
+          allPassed: evalRes.allPassed
+        };
+      }).sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.allPassed !== a.allPassed) return (b.allPassed ? 1 : 0) - (a.allPassed ? 1 : 0);
+        // Jika skor sama, utamakan yang kualitas profilnya tinggi (punya deskripsi kerja lengkap, sertifikat, aktif hari ini, & pengalaman bidang >= 1 thn)
+        const qA = (a.wtInfo && a.wtInfo.qualityPoints) || 0;
+        const qB = (b.wtInfo && b.wtInfo.qualityPoints) || 0;
+        if (qB !== qA) return qB - qA;
+        const expDiff = (Number(b.pengalaman_tahun) || 0) - (Number(a.pengalaman_tahun) || 0);
+        if (expDiff !== 0) return expDiff;
+        const distA = (a.jarak_km !== null && a.jarak_km !== undefined) ? Number(a.jarak_km) : 999;
+        const distB = (b.jarak_km !== null && b.jarak_km !== undefined) ? Number(b.jarak_km) : 999;
+        if (distA !== distB) return distA - distB;
+        const salA = Number(a.gaji_rp) || 999999999;
+        const salB = Number(b.gaji_rp) || 999999999;
+        return salA - salB;
+      });
+
+      const passedWeightedCount = scored.filter(c => c.score >= 70).length;
+      const perfect100Count = scored.filter(c => c.allPassed).length;
+
+      let filtered = scored.filter(c => {
+        if (viewMode === "weighted70" && c.score < 70) return false;
+        if (viewMode === "strict" && !c.allPassed) return false;
+        if (viewMode === "med" && c.score < 50) return false;
+        if (viewMode === "shortlisted" && !c.shortlisted) return false;
+        if (quickQuery) {
+          const hay = JSON.stringify(c).toLowerCase();
+          if (!hay.includes(quickQuery)) return false;
+        }
+        return true;
+      });
+
+      if (topN > 0) {
+        filtered = filtered.slice(0, topN);
+      }
+
+      visibleCandidates = filtered;
+
+      const totalQualifying = viewMode === "strict" ? perfect100Count : passedWeightedCount;
+      document.getElementById("statTotal").innerText = allCandidates.length;
+      document.getElementById("statHigh").innerText = totalQualifying;
+      const highSub = document.getElementById("statHighSub");
+      if (highSub) {
+        highSub.innerText = `${perfect100Count} orang sempurna (100%) + ${Math.max(0, passedWeightedCount - perfect100Count)} orang kurang 1 syarat kecil (70-99%)`;
+      }
+      document.getElementById("statShown").innerText = visibleCandidates.length;
+      const wBadge = document.getElementById("activeWeightBadge");
+      if (wBadge) {
+        wBadge.innerText = `Total Bobot Syarat yang Diisi: ${activeMaxPoints} poin → Otomatis Dikonversi ke 0% - 100%`;
+      }
+      document.getElementById("statShownSub").innerText = topN > 0
+        ? `Dibatasi maksimal Top ${topN} dari ${totalQualifying} yang lolos`
+        : `Menampilkan semua ${visibleCandidates.length} yang lolos`;
+      const starredCount = allCandidates.filter(c => c.shortlisted).length;
+      document.getElementById("statShortlisted").innerText = starredCount;
+      const btnStarEl = document.getElementById("btnStarCount");
+      if (btnStarEl) btnStarEl.innerText = starredCount;
+      const btnCompEl = document.getElementById("btnCompareCount");
+      if (btnCompEl) btnCompEl.innerText = starredCount;
+
+      renderTable(visibleCandidates);
+    }
+
+    function getActiveHighlightKeywords() {
+      const crit = getCurrentCriteria();
+      const quickQuery = (document.getElementById("quickSearchInput").value || "").trim();
+      const rawList = [
+        ...(crit.location_keywords || []),
+        ...(crit.edu_keywords || []),
+        ...(crit.skill_keywords || []),
+        ...(crit.work_keywords || []),
+        ...(crit.cert_keywords || []),
+        ...(quickQuery ? [quickQuery] : [])
+      ];
+      for (const r of (crit.custom_rules || [])) {
+        if (r.mode !== "not" && Array.isArray(r.keywords)) {
+          rawList.push(...r.keywords);
+        }
+      }
+      // Pecah juga yang memakai "/" (misal "Excel / Google Sheets")
+      const tokens = [];
+      for (const item of rawList) {
+        const parts = String(item).split("/").map(s => s.trim()).filter(s => s.length >= 2);
+        for (const p of parts) {
+          if (!tokens.some(t => t.toLowerCase() === p.toLowerCase())) {
+            tokens.push(p);
+          }
+        }
+      }
+      // Urutkan dari kata terpanjang agar highlight tidak memotong kata yang lebih panjang
+      return tokens.sort((a, b) => b.length - a.length);
+    }
+
+    function highlightText(str, keywords) {
+      let safe = escapeHtml(str);
+      if (!safe || !keywords || keywords.length === 0) return safe;
+      // Bangun pola kata utuh (whole-word boundary) untuk semua kata kunci agar "ERP" tidak menstabilo "P[erp]ajakan" atau "b[erp]engalaman"
+      const parts = [];
+      for (const k of keywords) {
+        const clean = String(k || "").trim();
+        if (!clean) continue;
+        const esc = escapeHtml(clean).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (clean.length <= 4) {
+          parts.push(`(?<![a-zA-Z0-9])${esc}(?![a-zA-Z0-9])`);
+        } else {
+          parts.push(`(?<![a-zA-Z0-9])(?:pe|per|pen|pem|peng|ber|ter|me|men|mem|meng|ke|se)?${esc}(?:an|kan|i|nya|s)?\\b`);
+        }
+      }
+      if (parts.length === 0) return safe;
+      const re = new RegExp(`(${parts.join("|")})`, "gi");
+      return safe.replace(re, `<mark class="bg-yellow-200 text-slate-950 font-bold px-1 rounded shadow-2xs">$1</mark>`);
+    }
+
+    function isSkillHighlighted(skillName, keywords) {
+      if (!skillName || !keywords || keywords.length === 0) return false;
+      return keywords.some(k => matchKeywordInText(skillName, k));
+    }
+
+    function renderTable(list) {
+      const tbody = document.getElementById("candidatesTableBody");
+      const hlKeywords = getActiveHighlightKeywords();
+      if (allCandidates.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-12 text-center text-slate-500">
+              <div class="font-bold text-sm text-slate-700 mb-1">Belum Ada Data Pelamar yang Diambil</div>
+              <div class="text-xs text-slate-500">Tempelkan URL halaman daftar pelamar Glints pada <b>Langkah 1</b> di atas, lalu klik <b>🚀 Mulai Ambil Data</b>.</div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      if (list.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-10 text-center text-slate-400">
+              Tidak ada pelamar yang cocok dengan pencarian/filter tampilan saat ini.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((c, idx) => {
+        const badgeColor = c.score >= 75
+          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+          : (c.score >= 50 ? "bg-amber-100 text-amber-800 border-amber-300" : "bg-rose-100 text-rose-800 border-rose-300");
+
+        const skills = (c.skills_list && c.skills_list.length)
+          ? c.skills_list
+          : (c.skill_kriteria ? c.skill_kriteria.split(",").map(s => s.trim()).filter(Boolean) : []);
+
+        const encodedKey = encodeURIComponent(c.key);
+
+        return `
+          <tr class="hover:bg-indigo-50/30 transition align-top">
+            <td class="py-3.5 px-3 text-center font-bold text-slate-500">#${idx + 1}</td>
+
+            <td class="py-3.5 px-2 text-center">
+              <button onclick="toggleShortlist('${encodedKey}', ${!c.shortlisted})"
+                title="Tandai kandidat pilihan HR"
+                class="text-2xl leading-none transition transform hover:scale-125 ${c.shortlisted ? 'text-amber-400' : 'text-slate-300 hover:text-amber-300'}">
+                ★
+              </button>
+            </td>
+
+            <td class="py-3.5 px-3 text-center">
+              <div class="inline-flex flex-col items-center px-2.5 py-1.5 rounded-xl border font-bold ${badgeColor}">
+                <span class="text-base">${c.score}%</span>
+                <span class="text-[10px] font-medium">${c.score >= 75 ? 'Cocok' : (c.score >= 50 ? 'Sedang' : 'Kurang')}</span>
+              </div>
+            </td>
+
+            <!-- Kolom Data Pelamar & Domisili -->
+            <td class="py-3.5 px-3">
+              <div class="font-bold text-sm text-indigo-950">${escapeHtml(c.nama)}</div>
+              <div class="text-slate-600 mt-0.5">${c.usia ? c.usia + ' tahun' : ''} ${c.gender ? '• ' + escapeHtml(c.gender) : ''}</div>
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                ${c.gaji_raw ? `<span class="chip bg-amber-100 text-amber-900 font-semibold">${escapeHtml(c.gaji_raw)}</span>` : ''}
+                ${c.pengalaman_raw ? `<span class="chip bg-slate-100 text-slate-700">${escapeHtml(c.pengalaman_raw)}</span>` : ''}
+              </div>
+              <div class="mt-1 flex flex-wrap gap-1">
+                ${c.wtInfo && c.wtInfo.isCurrentlyWorking
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">🟡 Masih Bekerja</span>`
+                  : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">🟢 Siap Kerja Segera</span>`}
+                ${c.wtInfo && c.wtInfo.hasFulltime
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">💼 Full-Time</span>`
+                  : (c.wtInfo && c.wtInfo.hasIntern ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-800 border border-purple-200">🎓 Magang/Intern</span>` : '')}
+                ${c.wtInfo && c.wtInfo.activeDays <= 1
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-300">⚡ ${escapeHtml(c.terakhir_aktif || 'Aktif Hari Ini')}</span>`
+                  : ''}
+                ${c.wtInfo && c.wtInfo.hasCertificate
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">📜 Punya Sertifikat</span>`
+                  : ''}
+                ${c.wtInfo && c.wtInfo.claimsUnder1YearInField && Number(c.pengalaman_tahun || 0) >= 1
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300" title="Total pengalaman kerja ≥ 1 tahun, tapi di pertanyaan HRD menjawab pengalaman di bidang ini < 1 tahun">⚠️ Pengalaman Bidang Ini &lt; 1 Thn</span>`
+                  : ''}
+              </div>
+              <div class="text-[11px] text-slate-600 mt-1.5 font-medium">
+                📍 ${highlightText(c.lokasi || '-', hlKeywords)} ${c.jarak_km !== null && c.jarak_km !== undefined ? `(${c.jarak_km} km)` : ''}
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">
+                Melamar: ${escapeHtml(c.tanggal_melamar || '-')} ${c.terakhir_aktif ? '• ' + escapeHtml(c.terakhir_aktif) : ''}
+              </div>
+              <div class="text-[10px] text-indigo-600 font-semibold mt-0.5">
+                📌 Posisi di Glints: Hal. ${c.glintsPage || '?'} (Urutan #${c.glintsOrder || '?'})
+              </div>
+            </td>
+
+            <!-- Kolom Pendidikan & Pengalaman Kerja Lengkap (Dengan Stabilo Otomatis) -->
+            <td class="py-3.5 px-3">
+              <div class="font-bold text-slate-800 mb-1">${highlightText(c.pendidikan || c.tabel_pendidikan || '-', hlKeywords)}</div>
+              <div class="text-[11px] text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200 whitespace-pre-line max-h-60 overflow-y-auto custom-scroll">${highlightText(c.pengalaman_kerja || c.tabel_pengalaman || '-', hlKeywords)}</div>
+            </td>
+
+            <!-- Kolom Skill & SEMUA Jawaban Pertanyaan HRD (Dengan Stabilo Otomatis) -->
+            <td class="py-3.5 px-3">
+              <div class="flex flex-wrap gap-1 mb-2">
+                ${skills.map(s => {
+                  const matched = isSkillHighlighted(s, hlKeywords);
+                  const cls = matched
+                    ? "px-2 py-0.5 bg-yellow-200 text-slate-950 border border-amber-400 rounded text-[11px] font-extrabold shadow-2xs"
+                    : "px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded text-[11px] font-medium";
+                  return `<span class="${cls}">${escapeHtml(s)}</span>`;
+                }).join("")}
+              </div>
+              ${c.informasi_tambahan ? `
+                <div class="text-[11px] bg-emerald-50/80 border border-emerald-200 text-emerald-950 p-2.5 rounded-xl whitespace-pre-line leading-relaxed">
+                  <b class="block text-[10px] uppercase text-emerald-800 mb-1">📋 Jawaban Pertanyaan HRD (Lengkap):</b>${highlightText(c.informasi_tambahan, hlKeywords)}
+                </div>
+              ` : `<div class="text-[11px] text-slate-400 italic">Tidak ada jawaban pertanyaan tambahan</div>`}
+            </td>
+
+            <!-- Kolom Evaluasi Kriteria HR -->
+            <td class="py-3.5 px-3">
+              ${(c.reasons && c.reasons.length > 0) ? `
+                <div class="space-y-1">
+                  ${c.reasons.map(r => `
+                    <div class="flex items-start gap-1 text-[11px] ${r.passed ? 'text-emerald-700' : 'text-rose-600'}">
+                      <span>${r.passed ? '✅' : '⚠️'}</span>
+                      <span>${escapeHtml(r.text)}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              ` : `<div class="text-[11px] text-slate-400 italic">Belum ada filter kriteria yang diisi pada Langkah 2</div>`}
+            </td>
+
+            <!-- Kolom Catatan HR & Tombol Detail -->
+            <td class="py-3.5 px-3 space-y-2">
+              <button onclick="openDetailModal('${encodedKey}')"
+                class="w-full px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition">
+                📄 Lihat Profil Lengkap
+              </button>
+              <div>
+                <textarea rows="3" placeholder="📝 Ketik catatan HR di sini..."
+                  onchange="saveCandidateNote('${encodedKey}', this.value)"
+                  class="w-full p-2 text-[11px] rounded-xl border border-slate-300 bg-amber-50/40 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">${escapeHtml(c.hr_note || '')}</textarea>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function openDetailModal(encodedKey) {
+      const key = decodeURIComponent(encodedKey);
+      const c = visibleCandidates.find(item => item.key === key) || allCandidates.find(item => item.key === key);
+      if (!c) return;
+
+      document.getElementById("modalCandidateName").innerText = `${c.nama} — Skor: ${c.score ?? 100}%`;
+      document.getElementById("modalCandidateMeta").innerText =
+        `${c.usia ? c.usia + ' tahun' : ''} • ${c.gender || ''} • Gaji: ${c.gaji_raw || '-'} • Pengalaman: ${c.pengalaman_raw || '-'} • ${c.lokasi || ''} (${c.jarak_km ?? '?'} km)`;
+
+      const sections = [
+        { title: "📋 Jawaban Pertanyaan Otomatis HRD (Informasi Tambahan)", content: c.informasi_tambahan },
+        { title: "👤 Tentang Saya", content: c.tentang_saya },
+        { title: "💼 Pengalaman Kerja Lengkap", content: c.pengalaman_kerja || c.tabel_pengalaman },
+        { title: "🎓 Pendidikan", content: c.pendidikan || c.tabel_pendidikan },
+        { title: "🛠️ Skill & Kriteria", content: c.skill_kriteria },
+        { title: "📜 Sertifikat & Pelatihan", content: c.sertifikat },
+        { title: "🤝 Pengalaman Organisasi & Relawan", content: c.organisasi },
+        { title: "🎯 Preferensi Kerja", content: c.preferensi_kerja },
+      ];
+
+      const hlKeywords = getActiveHighlightKeywords();
+      document.getElementById("modalBodyContent").innerHTML = sections
+        .filter(s => s.content && String(s.content).trim() !== "")
+        .map(s => `
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <h4 class="font-bold text-xs uppercase text-indigo-900 mb-1.5">${escapeHtml(s.title)}</h4>
+            <div class="text-xs text-slate-800 whitespace-pre-line leading-relaxed">${highlightText(s.content, hlKeywords)}</div>
+          </div>
+        `).join("");
+
+      const modal = document.getElementById("detailModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeDetailModal() {
+      const modal = document.getElementById("detailModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function openCompareModal() {
+      const crit = getCurrentCriteria();
+      const hlKeywords = getActiveHighlightKeywords();
+      const starred = allCandidates
+        .map((c, idx) => ({
+          ...c,
+          glintsOrder: idx + 1,
+          glintsPage: Math.floor(idx / 25) + 1
+        }))
+        .filter(c => c.shortlisted)
+        .map(c => {
+          const evalRes = evaluateCandidate(c, crit);
+          return { ...c, score: evalRes.score, reasons: evalRes.reasons, wtInfo: evalRes.wtInfo };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      if (starred.length === 0) {
+        alert("Belum ada kandidat yang diberi bintang (★).\n\nSilakan klik ikon bintang (★) pada 2 atau lebih kandidat di tabel untuk membandingkan mereka secara berdampingan.");
+        return;
+      }
+
+      const colsHtml = starred.map((c, idx) => {
+        const encodedKey = encodeURIComponent(c.key);
+        const skills = (c.skills_list && c.skills_list.length)
+          ? c.skills_list
+          : (c.skill_kriteria ? c.skill_kriteria.split(",").map(s => s.trim()).filter(Boolean) : []);
+
+        return `
+          <div class="w-[330px] shrink-0 h-full bg-white rounded-xl border border-indigo-200 flex flex-col overflow-hidden shadow-sm">
+            <!-- Header Kandidat (Tipis & Ringkas di Atas Kolom) -->
+            <div class="px-3 py-2 bg-indigo-950 text-white flex items-center justify-between gap-2 shrink-0">
+              <div class="min-w-0">
+                <h4 class="font-bold text-xs truncate" title="${escapeHtml(c.nama)}">#${idx + 1} ${escapeHtml(c.nama)}</h4>
+                <div class="text-[10px] text-indigo-200">${c.usia ? c.usia + ' thn' : ''} • ${escapeHtml(c.gender || '')} • Hal. ${c.glintsPage} (#${c.glintsOrder})</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="px-2 py-0.5 rounded-md bg-emerald-400 text-slate-950 font-extrabold text-xs">${c.score}%</span>
+                <button onclick="removeStarFromCompare('${encodedKey}')" title="Hapus dari perbandingan" class="px-1.5 py-0.5 rounded bg-rose-600/80 hover:bg-rose-600 text-[10px] text-white font-bold">
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <!-- Isi Kandidat (Bisa Di-scroll Mandiri Atas-Bawah per Kandidat) -->
+            <div class="p-2.5 space-y-2.5 text-xs flex-1 overflow-y-auto custom-scroll bg-slate-50">
+              <!-- Ringkasan Gaji, Pengalaman, Status & Lokasi -->
+              <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                <div class="flex flex-wrap gap-1">
+                  ${c.gaji_raw ? `<span class="chip bg-amber-100 text-amber-900 font-bold">💰 ${escapeHtml(c.gaji_raw)}</span>` : '<span class="text-slate-400">Gaji: -</span>'}
+                  ${c.pengalaman_raw ? `<span class="chip bg-slate-100 text-slate-800 font-semibold">⏱️ ${escapeHtml(c.pengalaman_raw)}</span>` : ''}
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  ${c.wtInfo && c.wtInfo.isCurrentlyWorking
+                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">🟡 Masih Bekerja</span>`
+                    : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">🟢 Siap Kerja Segera</span>`}
+                  ${c.wtInfo && c.wtInfo.hasFulltime
+                    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">💼 Full-Time</span>`
+                    : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-800 border border-purple-200">🎓 Magang/Fresh</span>`}
+                </div>
+                <div class="text-[11px] text-slate-700 font-medium pt-0.5">
+                  📍 ${highlightText(c.lokasi || '-', hlKeywords)} ${c.jarak_km !== null && c.jarak_km !== undefined ? `(${c.jarak_km} km)` : ''}
+                </div>
+              </div>
+
+              <!-- Catatan HR (Ditaruh di Atas Agar Mudah Diisi Saat Membandingkan) -->
+              <div class="p-3 rounded-xl bg-amber-50/80 border border-amber-200">
+                <div class="text-[10px] font-bold uppercase text-amber-900 mb-1">📝 Catatan HR</div>
+                <textarea rows="2" placeholder="Ketik catatan perbandingan untuk kandidat ini..."
+                  onchange="saveCandidateNote('${encodedKey}', this.value)"
+                  class="w-full p-2 text-[11px] rounded-lg border border-amber-300 bg-white focus:outline-none">${escapeHtml(c.hr_note || '')}</textarea>
+              </div>
+
+              <!-- Pendidikan -->
+              <div class="p-3 rounded-xl bg-white border border-slate-200">
+                <div class="text-[10px] font-bold uppercase text-indigo-900 mb-1">🎓 Pendidikan</div>
+                <div class="font-semibold text-slate-800 whitespace-pre-line">${highlightText(c.pendidikan || c.tabel_pendidikan || '-', hlKeywords)}</div>
+              </div>
+
+              <!-- Skill -->
+              <div class="p-3 rounded-xl bg-white border border-slate-200">
+                <div class="text-[10px] font-bold uppercase text-indigo-900 mb-1.5">🛠️ Skill & Kriteria</div>
+                <div class="flex flex-wrap gap-1">
+                  ${skills.map(s => {
+                    const matched = isSkillHighlighted(s, hlKeywords);
+                    const cls = matched
+                      ? "px-2 py-0.5 bg-yellow-200 text-slate-950 border border-amber-400 rounded text-[11px] font-extrabold"
+                      : "px-2 py-0.5 bg-slate-100 text-slate-700 rounded text-[11px]";
+                    return `<span class="${cls}">${escapeHtml(s)}</span>`;
+                  }).join("")}
+                </div>
+              </div>
+
+              <!-- Jawaban Pertanyaan HRD -->
+              <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                <div class="text-[10px] font-bold uppercase text-emerald-900 mb-1">📋 Jawaban Pertanyaan HRD</div>
+                <div class="text-[11px] text-emerald-950 whitespace-pre-line leading-relaxed">${highlightText(c.informasi_tambahan || '-', hlKeywords)}</div>
+              </div>
+
+              <!-- Pengalaman Kerja (Utuh, Ikut Scroll Kolom Kandidat) -->
+              <div class="p-3 rounded-xl bg-white border border-slate-200">
+                <div class="text-[10px] font-bold uppercase text-indigo-900 mb-1">💼 Pengalaman Kerja Lengkap</div>
+                <div class="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">${highlightText(c.pengalaman_kerja || c.tabel_pengalaman || '-', hlKeywords)}</div>
+              </div>
+
+              <!-- Tentang Saya & Sertifikat -->
+              ${c.tentang_saya ? `
+                <div class="p-3 rounded-xl bg-white border border-slate-200">
+                  <div class="text-[10px] font-bold uppercase text-indigo-900 mb-1">👤 Tentang Saya</div>
+                  <div class="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">${highlightText(c.tentang_saya, hlKeywords)}</div>
+                </div>
+              ` : ''}
+
+              ${c.sertifikat ? `
+                <div class="p-3 rounded-xl bg-white border border-slate-200">
+                  <div class="text-[10px] font-bold uppercase text-indigo-900 mb-1">📜 Sertifikat</div>
+                  <div class="text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">${highlightText(c.sertifikat, hlKeywords)}</div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("compareBodyContent").innerHTML = `
+        <div class="flex items-stretch gap-4 h-full">
+          ${colsHtml}
+        </div>
+      `;
+
+      const modal = document.getElementById("compareModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    async function removeStarFromCompare(encodedKey) {
+      await toggleShortlist(encodedKey, false);
+      const stillStarred = allCandidates.filter(c => c.shortlisted);
+      if (stillStarred.length === 0) {
+        closeCompareModal();
+      } else {
+        openCompareModal();
+      }
+    }
+
+    function closeCompareModal() {
+      const modal = document.getElementById("compareModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function toggleScraperPanel() {
+      const body = document.getElementById("scraperPanelBody");
+      const chev = document.getElementById("scraperChevron");
+      if (body.classList.contains("hidden")) {
+        body.classList.remove("hidden");
+        chev.innerText = "▲";
+      } else {
+        body.classList.add("hidden");
+        chev.innerText = "▼";
+      }
+    }
+
+    function openPasteModal() {
+      const modal = document.getElementById("pasteModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      document.getElementById("pasteRawInput").focus();
+    }
+
+    function closePasteModal() {
+      const modal = document.getElementById("pasteModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    async function submitPastedText() {
+      const text = document.getElementById("pasteRawInput").value.trim();
+      if (!text) {
+        alert("Silakan tekan Ctrl+V terlebih dahulu di dalam kotak teks.");
+        return;
+      }
+      const res = await fetch("/api/parse_pasted_text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Gagal memproses teks.");
+        return;
+      }
+      document.getElementById("pasteRawInput").value = "";
+      closePasteModal();
+      await fetchCandidates();
+      alert(`Berhasil menambahkan ${data.added} kandidat (Total tersimpan: ${data.total} kandidat)!`);
+    }
+
+    async function toggleShortlist(encodedKey, newVal) {
+      const key = decodeURIComponent(encodedKey);
+      const target = allCandidates.find(c => c.key === key);
+      if (target) target.shortlisted = newVal;
+      recalculateAll();
+      await fetch("/api/shortlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, shortlisted: newVal })
+      });
+    }
+
+    async function saveCandidateNote(encodedKey, noteVal) {
+      const key = decodeURIComponent(encodedKey);
+      const target = allCandidates.find(c => c.key === key);
+      if (target) target.hr_note = noteVal;
+      const vTarget = visibleCandidates.find(c => c.key === key);
+      if (vTarget) vTarget.hr_note = noteVal;
+      await fetch("/api/note", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, hr_note: noteVal })
+      });
+    }
+
+    async function fetchCandidates() {
+      const res = await fetch("/api/candidates");
+      const data = await res.json();
+      allCandidates = data.candidates || [];
+      recalculateAll();
+    }
+
+    async function clearAllCandidates() {
+      if (!confirm("Hapus semua data kandidat yang tersimpan di aplikasi ini?")) return;
+      await fetch("/api/clear", { method: "POST" });
+      allCandidates = [];
+      recalculateAll();
+    }
+
+    async function loadPresets() {
+      const res = await fetch("/api/presets");
+      const data = await res.json();
+      presets = data.presets || [];
+      const sel = document.getElementById("presetSelect");
+      sel.innerHTML = presets.map((p, i) => `<option value="${i}">${escapeHtml(p.name)}</option>`).join("");
+    }
+
+    function applySelectedPreset() {
+      const idx = Number(document.getElementById("presetSelect").value || 0);
+      if (presets[idx] && presets[idx].criteria) {
+        setCriteriaToInputs(presets[idx].criteria);
+      }
+    }
+
+    async function saveCurrentPreset() {
+      const name = prompt("Masukkan nama kriteria lowongan untuk disimpan (contoh: Lowongan Akuntan / Admin):", "");
+      if (!name) return;
+      const criteria = getCurrentCriteria();
+      const res = await fetch("/api/presets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", name, criteria })
+      });
+      const data = await res.json();
+      presets = data.presets || [];
+      await loadPresets();
+      alert(`Kriteria "${name}" berhasil disimpan!`);
+    }
+
+    function resetCriteria() {
+      setCriteriaToInputs({
+        max_salary_rp: 0,
+        min_exp_years: 0,
+        min_age: 0,
+        max_age: 0,
+        gender: "Semua",
+        min_education_level: "Semua",
+        max_distance_km: 0,
+        location_keywords: [],
+        edu_keywords: [],
+        skill_keywords: [],
+        work_keywords: [],
+        cert_keywords: [],
+        custom_rules: []
+      });
+    }
+
+    async function startScraping() {
+      const job_url = document.getElementById("jobUrlInput").value.trim();
+      if (!job_url) {
+        alert("Silakan tempel Link / URL halaman daftar pelamar Glints terlebih dahulu pada kolom Langkah 1.");
+        document.getElementById("jobUrlInput").focus();
+        return;
+      }
+      const tabs = document.getElementById("tabInput").value.trim();
+      const limit = Number(document.getElementById("limitInput").value || 0);
+      const skip_existing = document.getElementById("skipExistingInput").checked;
+
+      const res = await fetch("/api/scrape/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_url, tabs, limit, skip_existing, open_modal: true })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Gagal memulai pengambilan data");
+        return;
+      }
+      pollScrapeStatus();
+    }
+
+    async function stopScraping() {
+      await fetch("/api/scrape/stop", { method: "POST" });
+    }
+
+    function pollScrapeStatus() {
+      if (statusInterval) clearInterval(statusInterval);
+      statusInterval = setInterval(async () => {
+        const res = await fetch("/api/scrape/status");
+        const st = await res.json();
+        const badge = document.getElementById("statusBadge");
+        const prog = document.getElementById("scrapeProgressText");
+        const btnStart = document.getElementById("btnStartScrape");
+        const btnStop = document.getElementById("btnStopScrape");
+
+        prog.innerText = st.message || "";
+
+        if (st.state === "running" || st.state === "waiting_login" || st.state === "stopping") {
+          badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 animate-pulse";
+          badge.innerText = `Status: ${st.state === 'waiting_login' ? 'Menunggu Login di Browser' : 'Mengambil Data (' + st.current + ')'}`;
+          btnStart.classList.add("hidden");
+          btnStop.classList.remove("hidden");
+          await fetchCandidates();
+        } else {
+          btnStart.classList.remove("hidden");
+          btnStop.classList.add("hidden");
+          if (st.state === "completed") {
+            badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800";
+            badge.innerText = "Status: Selesai";
+          } else if (st.state === "error") {
+            badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800";
+            badge.innerText = "Status: Perlu Cek Browser";
+          } else {
+            badge.className = "px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700";
+            badge.innerText = "Status: Siap";
+          }
+          await fetchCandidates();
+          clearInterval(statusInterval);
+        }
+      }, 2000);
+    }
+
+    async function exportExcel() {
+      if (visibleCandidates.length === 0) {
+        alert("Belum ada data kandidat untuk di-download.");
+        return;
+      }
+      const res = await fetch("/api/export/excel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidates: visibleCandidates })
+      });
+      if (!res.ok) {
+        alert("Gagal membuat file Excel.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Hasil_Screening_Glints_Top${visibleCandidates.length}_${new Date().toISOString().slice(0,10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    async function exportStarredExcel() {
+      const crit = getCurrentCriteria();
+      const starred = allCandidates
+        .filter(c => c.shortlisted)
+        .map(c => {
+          const evalRes = evaluateCandidate(c, crit);
+          return { ...c, score: evalRes.score, reasons: evalRes.reasons };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      if (starred.length === 0) {
+        alert("Belum ada kandidat yang diberi bintang (★). Silakan klik ikon bintang (★) pada kandidat pilihan Anda di tabel terlebih dahulu.");
+        return;
+      }
+
+      const res = await fetch("/api/export/excel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidates: starred })
+      });
+      if (!res.ok) {
+        alert("Gagal membuat file Excel.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Kandidat_Pilihan_HR_Dibintangi_${starred.length}_Orang_${new Date().toISOString().slice(0,10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      renderCustomRules();
+      await loadPresets();
+      try {
+        const savedCrit = localStorage.getItem("glints_hr_last_criteria");
+        if (savedCrit) {
+          setCriteriaToInputs(JSON.parse(savedCrit));
+        }
+      } catch (e) {}
+      await fetchCandidates();
+      // Auto-refresh daftar kandidat setiap 3 detik agar data yang dikirim dari tab Glints langsung muncul real-time
+      setInterval(async () => {
+        const res = await fetch("/api/candidates");
+        const data = await res.json();
+        if ((data.candidates || []).length !== allCandidates.length) {
+          allCandidates = data.candidates || [];
+          recalculateAll();
+        }
+      }, 3000);
+    });
+  </script>
+</body>
+</html>

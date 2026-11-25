@@ -1,0 +1,23 @@
+# Environment & Secrets
+.env
+.env.*
+web/.env*
+!web/.env.example
+
+# Node & Next.js build artifacts
+web/node_modules/
+web/.next/
+web/out/
+.vercel/
+
+# Python & Legacy Scraper PII / Browser Sessions
+__pycache__/
+*.pyc
+glints_browser_profile/
+data/candidates.json
+data/scrape_status.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
