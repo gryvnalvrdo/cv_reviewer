@@ -98,21 +98,13 @@ const SpeedReviewView = dynamic(
   { ssr: false }
 );
 
-const KanbanPipelineView = dynamic(
-  () =>
-    import("@/components/screening/KanbanPipelineView").then(
-      (m) => m.KanbanPipelineView
-    ),
-  { ssr: false }
-);
-
 const BatchWaModal = dynamic(
   () =>
     import("@/components/screening/BatchWaModal").then((m) => m.BatchWaModal),
   { ssr: false }
 );
 
-type DisplayMode = "list" | "kanban" | "focus";
+type DisplayMode = "list" | "focus";
 type CriteriaFitMode = "min" | "strict" | "all";
 type StagePreset =
   | "all"
@@ -179,8 +171,7 @@ export function ScreeningWorkspace({
   >("idle");
 
   const [displayMode, setDisplayMode] = React.useState<DisplayMode>(() => {
-    const m = searchParams.get("view");
-    return m === "kanban" || m === "focus" ? m : "list";
+    return searchParams.get("view") === "focus" ? "focus" : "list";
   });
   const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
     const minParam = Number(searchParams.get("min"));
@@ -1435,7 +1426,6 @@ export function ScreeningWorkspace({
               {(
                 [
                   ["list", "Daftar", LayoutList],
-                  ["kanban", "Kanban", Columns3],
                   ["focus", "Fokus", Zap],
                 ] as const
               ).map(([mode, label, Icon]) => (
@@ -2054,13 +2044,6 @@ export function ScreeningWorkspace({
           onToggleTalentPool={handleToggleTalentPool}
           onOpenFullDrawer={(id) => setActiveCandidateId(id)}
           onUpdateCandidate={handlePatchLocalCandidate}
-        />
-      ) : displayMode === "kanban" ? (
-        <KanbanPipelineView
-          candidates={filtered}
-          onSelectCandidate={(id) => setActiveCandidateId(id)}
-          onChangeStage={handleChangeStage}
-          onToggleShortlist={handleToggleShortlist}
         />
       ) : (
         <div className="space-y-3">

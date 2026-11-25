@@ -45,6 +45,14 @@ const STAGE_DOT_CLASS: Record<CandidateStage, string> = {
 
 const RAIL_BATCH = 30;
 
+const STAGE_LABEL: Record<CandidateStage, string> = {
+  new: "Baru Masuk",
+  shortlisted: "Shortlist",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Ditolak",
+};
+
 export function SpeedReviewView({
   candidates,
   jobTitle,
@@ -94,6 +102,9 @@ export function SpeedReviewView({
   );
   const railScrollRef = React.useRef<HTMLDivElement | null>(null);
   const activeRailItemRef = React.useRef<HTMLButtonElement | null>(null);
+  const prevStateByIdRef = React.useRef<
+    Map<string, { stage: CandidateStage; shortlisted: boolean }>
+  >(new Map());
 
   const queue = React.useMemo(() => {
     const q = queueSearch.trim().toLowerCase();
@@ -200,10 +211,10 @@ export function SpeedReviewView({
         queue[idx + 1] || queue[idx - 1] || null;
 
       let label = "";
-      let revertedToNew = false;
+      let revertedToPrev = false;
       if (action === "shortlist") {
         const nextVal = !active.shortlisted;
-        if (!nextVal) revertedToNew = true;
+        if (!nextVal) revertedToPrev = true;
         label = nextVal ? "Shortlist" : "Batal Shortlist";
         setLastAction({
           candidateId: active.id,
@@ -216,54 +227,65 @@ export function SpeedReviewView({
         if (nextVal && active.stage === "new") {
           await onChangeStage(active.id, "shortlisted");
         }
-      } else if (action === "interview") {
-        const nextStage: CandidateStage =
-          active.stage === "interview" ? "new" : "interview";
-        if (nextStage === "new") revertedToNew = true;
-        label =
-          nextStage === "new" ? "Batal Interview (Baru Masuk)" : "Interview";
-        setLastAction({
-          candidateId: active.id,
-          nama: active.nama,
-          prevStage: active.stage,
-          prevShortlisted: active.shortlisted,
-          label,
-        });
-        await onChangeStage(active.id, nextStage);
-      } else if (action === "offer") {
-        const nextStage: CandidateStage =
-          active.stage === "offer" ? "new" : "offer";
-        if (nextStage === "new") revertedToNew = true;
-        label = nextStage === "new" ? "Batal Offer (Baru Masuk)" : "Offer";
-        setLastAction({
-          candidateId: active.id,
-          nama: active.nama,
-          prevStage: active.stage,
-          prevShortlisted: active.shortlisted,
-          label,
-        });
-        await onChangeStage(active.id, nextStage);
-      } else if (action === "reject") {
-        const nextStage: CandidateStage =
-          active.stage === "rejected" ? "new" : "rejected";
-        if (nextStage === "new") revertedToNew = true;
-        label = nextStage === "new" ? "Batal Tolak (Baru Masuk)" : "Ditolak";
-        setLastAction({
-          candidateId: active.id,
-          nama: active.nama,
-          prevStage: active.stage,
-          prevShortlisted: active.shortlisted,
-          label,
-        });
-        await onChangeStage(active.id, nextStage);
+      } else if (
+        action === "interview" ||
+        action === "offer" ||
+        action === "reject"
+      ) {
+        const targetStage: CandidateStage =
+          action === "reject" ? "rejected" : action;
+        if (active.stage === targetStage) {
+          const prev = prevStateByIdRef.current.get(active.id);
+          const restoreStage: CandidateStage =
+            prev && prev.stage !== targetStage ? prev.stage : "new";
+          const restoreShortlisted =
+            prev && prev.stage !== targetStage ? prev.shortlisted : null;
+          prevStateByIdRef.current.delete(active.id);
+          revertedToPrev = true;
+          label = `Kembali ke ${STAGE_LABEL[restoreStage]}`;
+          setLastAction({
+            candidateId: active.id,
+            nama: active.nama,
+            prevStage: active.stage,
+            prevShortlisted: active.shortlisted,
+            label,
+          });
+          await onChangeStage(active.id, restoreStage);
+          if (
+            restoreShortlisted === true &&
+            restoreStage !== "shortlisted" &&
+            !active.shortlisted
+          ) {
+            await onToggleShortlist(active.id, true);
+          }
+        } else {
+          prevStateByIdRef.current.set(active.id, {
+            stage: active.stage,
+            shortlisted: active.shortlisted,
+          });
+          label = STAGE_LABEL[targetStage];
+          setLastAction({
+            candidateId: active.id,
+            nama: active.nama,
+            prevStage: active.stage,
+            prevShortlisted: active.shortlisted,
+            label,
+          });
+          await onChangeStage(active.id, targetStage);
+        }
       } else if (action === "talent_pool") {
         const nextVal = !active.talent_pool;
-        if (!nextVal) revertedToNew = true;
+        if (!nextVal) revertedToPrev = true;
         label = nextVal ? "Simpan Talent Pool" : "Hapus Talent Pool";
         await onToggleTalentPool(active.id, nextVal);
       }
 
-      if (autoAdvance && !revertedToNew && nextCand && nextCand.id !== active.id) {
+      if (
+        autoAdvance &&
+        !revertedToPrev &&
+        nextCand &&
+        nextCand.id !== active.id
+      ) {
         setSelectedId(nextCand.id);
       }
     },
@@ -595,7 +617,7 @@ export function SpeedReviewView({
               size="sm"
               title={
                 active.stage === "interview"
-                  ? "Klik atau tekan I lagi untuk kembali ke Baru Masuk"
+                  ? "Klik atau tekan I lagi untuk kembali ke tahap sebelumnya"
                   : "Pindah ke Interview (I)"
               }
               onClick={() => void decide("interview")}
@@ -608,7 +630,7 @@ export function SpeedReviewView({
               size="sm"
               title={
                 active.stage === "offer"
-                  ? "Klik lagi untuk kembali ke Baru Masuk"
+                  ? "Klik lagi untuk kembali ke tahap sebelumnya"
                   : "Pindah ke Offer"
               }
               onClick={() => void decide("offer")}
@@ -621,7 +643,7 @@ export function SpeedReviewView({
               size="sm"
               title={
                 active.stage === "rejected"
-                  ? "Klik atau tekan R lagi untuk kembali ke Baru Masuk"
+                  ? "Klik atau tekan R lagi untuk kembali ke tahap sebelumnya"
                   : "Tolak kandidat (R)"
               }
               onClick={() => void decide("reject")}
