@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
+import { ScoreFilterPopover } from "@/components/screening/ScoreFilterPopover";
 import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -174,19 +175,26 @@ export function ScreeningWorkspace({
     return searchParams.get("view") === "focus" ? "focus" : "list";
   });
   const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
-    const minParam = Number(searchParams.get("min"));
-    if (Number.isFinite(minParam) && minParam >= 0 && minParam <= 100) {
-      return Math.round(minParam);
+    const minParam = searchParams.get("min");
+    if (minParam !== null) {
+      const parsed = Number(minParam);
+      if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
+        return Math.round(parsed);
+      }
     }
-    return 70;
+    if (searchParams.get("fit") === "matched70") {
+      return 70;
+    }
+    return 75;
   });
-  const [customScoreOpen, setCustomScoreOpen] = React.useState(false);
   const [criteriaFitMode, setCriteriaFitMode] = React.useState<CriteriaFitMode>(
     () => {
       const minRaw = searchParams.get("min");
       if (minRaw !== null) {
         const minNum = Number(minRaw);
-        if (Number.isFinite(minNum) && minNum >= 0 && minNum <= 100) {
+        if (Number.isFinite(minNum)) {
+          if (minNum <= 0) return "all";
+          if (minNum >= 100) return "strict";
           return "min";
         }
       }
@@ -198,7 +206,10 @@ export function ScreeningWorkspace({
         mergeCriteria(job.criteria),
         { applyTopN: false }
       );
-      if (initEval.activeMaxPoints > 0 && initEval.passedWeightedCount > 0) {
+      if (
+        initEval.activeMaxPoints > 0 &&
+        initEval.allScored.some((c) => c.score >= 75)
+      ) {
         return "min";
       }
       return "all";
@@ -220,10 +231,6 @@ export function ScreeningWorkspace({
       ? s
       : "all";
   });
-  const [quickCap, setQuickCap] = React.useState<0 | 10 | 25 | 50>(() => {
-    const cap = Number(searchParams.get("cap") || "0");
-    return cap === 10 || cap === 25 || cap === 50 ? cap : 0;
-  });
   const [pageSize, setPageSize] = React.useState<20 | 50 | 100>(20);
   const [platformFilter, setPlatformFilter] = React.useState(
     () => searchParams.get("platform") || "all"
@@ -232,26 +239,37 @@ export function ScreeningWorkspace({
     () => searchParams.get("campus") || "all"
   );
   const [salaryFilter, setSalaryFilter] = React.useState<
-    "all" | "le_4m" | "le_5m" | "le_7m" | "le_10m" | "gt_10m" | "unspecified"
+    | "all"
+    | "in_budget"
+    | "le_4m"
+    | "le_5m"
+    | "le_7m"
+    | "le_10m"
+    | "gt_10m"
+    | "unspecified"
   >(() => {
     const sal = searchParams.get("sal");
-    return sal === "le_4m" ||
+    if (
+      sal === "in_budget" ||
+      sal === "le_4m" ||
       sal === "le_5m" ||
       sal === "le_7m" ||
       sal === "le_10m" ||
       sal === "gt_10m" ||
       sal === "unspecified"
-      ? sal
-      : "all";
+    ) {
+      return sal;
+    }
+    if (searchParams.get("budget") === "1") {
+      return "in_budget";
+    }
+    return "all";
   });
   const [skillFilter, setSkillFilter] = React.useState(
     () => searchParams.get("skill") || "all"
   );
   const [onlyWithCv, setOnlyWithCv] = React.useState(
     () => searchParams.get("cv") === "1"
-  );
-  const [onlyInBudget, setOnlyInBudget] = React.useState(
-    () => searchParams.get("budget") === "1"
   );
   const [onlyUninvitedWa, setOnlyUninvitedWa] = React.useState(
     () => searchParams.get("unwa") === "1"
@@ -330,10 +348,7 @@ export function ScreeningWorkspace({
     (campusFilter !== "all" ? 1 : 0) +
     (salaryFilter !== "all" ? 1 : 0) +
     (skillFilter !== "all" ? 1 : 0) +
-    (sortBy !== "score" ? 1 : 0) +
-    (displayMode === "list" && quickCap !== 0 ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
-    (onlyInBudget && criteria.max_salary_rp > 0 ? 1 : 0) +
     (onlyUninvitedWa ? 1 : 0);
 
   const {
@@ -354,25 +369,21 @@ export function ScreeningWorkspace({
   );
 
   const scorePresetCounts = React.useMemo(() => {
-    let ge90 = 0;
-    let ge80 = 0;
-    let ge70 = 0;
-    let ge60 = 0;
-    let ge50 = 0;
+    let ge75 = 0;
     let current = 0;
     for (const c of baseFiltered) {
-      if (c.score >= 90) ge90 += 1;
-      if (c.score >= 80) ge80 += 1;
-      if (c.score >= 70) ge70 += 1;
-      if (c.score >= 60) ge60 += 1;
-      if (c.score >= 50) ge50 += 1;
+      if (c.score >= 75) ge75 += 1;
       if (c.score >= minScoreThreshold) current += 1;
     }
-    return { ge90, ge80, ge70, ge60, ge50, current };
+    return { ge75, current };
   }, [baseFiltered, minScoreThreshold]);
 
   const criteriaFiltered = React.useMemo(() => {
-    if (activeMaxPoints > 0 && criteriaFitMode === "min") {
+    if (
+      activeMaxPoints > 0 &&
+      criteriaFitMode === "min" &&
+      minScoreThreshold > 0
+    ) {
       return baseFiltered.filter((c) => c.score >= minScoreThreshold);
     }
     if (activeMaxPoints > 0 && criteriaFitMode === "strict") {
@@ -530,11 +541,6 @@ export function ScreeningWorkspace({
     if (onlyWithCv) {
       list = list.filter((c) => Boolean(c.cv_file_path));
     }
-    if (onlyInBudget && criteria.max_salary_rp > 0) {
-      list = list.filter(
-        (c) => Number(c.gaji_rp || 0) === 0 || Number(c.gaji_rp) <= criteria.max_salary_rp
-      );
-    }
     if (onlyUninvitedWa) {
       list = list.filter((c) => !c.whatsapp_invited_at);
     }
@@ -547,6 +553,13 @@ export function ScreeningWorkspace({
     if (salaryFilter !== "all") {
       list = list.filter((c) => {
         const sal = Number(c.gaji_rp || 0);
+        if (salaryFilter === "in_budget") {
+          return (
+            !(criteria.max_salary_rp > 0) ||
+            sal <= 0 ||
+            sal <= criteria.max_salary_rp
+          );
+        }
         if (salaryFilter === "unspecified") return sal <= 0;
         if (salaryFilter === "gt_10m") return sal > 10_000_000;
         if (sal <= 0) return false;
@@ -587,24 +600,18 @@ export function ScreeningWorkspace({
       });
     }
 
-    if (displayMode === "list" && quickCap > 0) {
-      return list.slice(0, quickCap);
-    }
     return list;
   }, [
     baseFiltered,
     criteriaFiltered,
     stagePreset,
     onlyWithCv,
-    onlyInBudget,
     onlyUninvitedWa,
     campusFilter,
     salaryFilter,
     skillFilter,
     criteria.max_salary_rp,
     sortBy,
-    quickCap,
-    displayMode,
   ]);
 
   React.useEffect(() => {
@@ -621,11 +628,9 @@ export function ScreeningWorkspace({
     salaryFilter,
     skillFilter,
     onlyWithCv,
-    onlyInBudget,
     onlyUninvitedWa,
     quickQuery,
     stagePreset,
-    quickCap,
     pageSize,
     sortBy,
   ]);
@@ -637,12 +642,10 @@ export function ScreeningWorkspace({
     if (displayMode !== "list") params.set("view", displayMode);
     if (criteriaFitMode === "strict") {
       params.set("fit", "strict");
-    } else if (criteriaFitMode === "min") {
-      if (minScoreThreshold === 70) {
-        params.set("fit", "matched70");
-      } else {
-        params.set("min", String(minScoreThreshold));
-      }
+    } else if (criteriaFitMode === "min" && minScoreThreshold > 0) {
+      params.set("min", String(minScoreThreshold));
+    } else if (criteriaFitMode === "all" && activeMaxPoints > 0) {
+      params.set("fit", "all");
     }
     if (stagePreset !== "all") params.set("stage", stagePreset);
     if (platformFilter !== "all") params.set("platform", platformFilter);
@@ -650,9 +653,7 @@ export function ScreeningWorkspace({
     if (salaryFilter !== "all") params.set("sal", salaryFilter);
     if (skillFilter !== "all") params.set("skill", skillFilter);
     if (sortBy !== "score") params.set("sort", sortBy);
-    if (quickCap > 0) params.set("cap", String(quickCap));
     if (onlyWithCv) params.set("cv", "1");
-    if (onlyInBudget) params.set("budget", "1");
     if (onlyUninvitedWa) params.set("unwa", "1");
     if (quickQuery.trim()) params.set("q", quickQuery.trim());
     if (page > 1) params.set("page", String(page));
@@ -667,15 +668,14 @@ export function ScreeningWorkspace({
     displayMode,
     criteriaFitMode,
     minScoreThreshold,
+    activeMaxPoints,
     stagePreset,
     platformFilter,
     campusFilter,
     salaryFilter,
     skillFilter,
     sortBy,
-    quickCap,
     onlyWithCv,
-    onlyInBudget,
     onlyUninvitedWa,
     quickQuery,
     page,
@@ -1161,15 +1161,12 @@ export function ScreeningWorkspace({
 
   function resetAllFilters() {
     setStagePreset("all");
-    setQuickCap(0);
     setPlatformFilter("all");
     setCampusFilter("all");
     setSalaryFilter("all");
     setSkillFilter("all");
     setOnlyWithCv(false);
-    setOnlyInBudget(false);
     setOnlyUninvitedWa(false);
-    setSortBy("score");
     setQuickQuery("");
   }
 
@@ -1377,9 +1374,9 @@ export function ScreeningWorkspace({
       )}
 
       {candidates.length > 0 && (
-        <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+        <section className="rounded-xl border border-zinc-200 bg-white">
           <div
-            className={`px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            className={`px-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
               displayMode !== "focus" ? "border-b border-zinc-200" : ""
             }`}
           >
@@ -1422,34 +1419,64 @@ export function ScreeningWorkspace({
               })}
             </div>
 
-            <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5 shrink-0 my-1.5 self-start sm:self-auto">
-              {(
-                [
-                  ["list", "Daftar", LayoutList],
-                  ["focus", "Fokus", Zap],
-                ] as const
-              ).map(([mode, label, Icon]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setDisplayMode(mode)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
-                    displayMode === mode
-                      ? "bg-white text-zinc-900 shadow-2xs font-semibold"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  }`}
+            <div className="flex flex-wrap items-center gap-2 shrink-0 my-1.5 self-start lg:self-auto">
+              {activeMaxPoints > 0 ? (
+                <ScoreFilterPopover
+                  mode={criteriaFitMode}
+                  minScore={minScoreThreshold}
+                  totalCount={baseFiltered.length}
+                  ge75Count={scorePresetCounts.ge75}
+                  strictCount={perfect100Count}
+                  currentCount={scorePresetCounts.current}
+                  onSelectAll={() => setCriteriaFitMode("all")}
+                  onSelectStrict={() => setCriteriaFitMode("strict")}
+                  onSelectMin={(score) => {
+                    setMinScoreThreshold(score);
+                    setCriteriaFitMode("min");
+                  }}
+                />
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setShowCriteria(true);
+                    setFiltersOpen(false);
+                  }}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
+                  Atur Syarat Skor
+                </Button>
+              )}
+
+              <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5 shrink-0">
+                {(
+                  [
+                    ["list", "Daftar", LayoutList],
+                    ["focus", "Fokus", Zap],
+                  ] as const
+                ).map(([mode, label, Icon]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setDisplayMode(mode)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      displayMode === mode
+                        ? "bg-white text-zinc-900 shadow-2xs font-semibold"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           {displayMode !== "focus" && (
             <>
-              <div className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center gap-2">
-                <div className="relative flex-1 min-w-[200px]">
+              <div className="px-3.5 py-2.5 flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
                   <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
                   <Input
                     compact
@@ -1460,154 +1487,32 @@ export function ScreeningWorkspace({
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {activeMaxPoints > 0 ? (
-                    customScoreOpen ? (
-                      <div className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs">
-                        <span className="text-zinc-500 whitespace-nowrap">
-                          Skor ≥
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          autoFocus
-                          aria-label="Batas skor minimal custom"
-                          value={minScoreThreshold}
-                          onChange={(e) => {
-                            const raw = Number.parseInt(
-                              e.target.value || "0",
-                              10
-                            );
-                            const clamped = Number.isFinite(raw)
-                              ? Math.max(0, Math.min(100, raw))
-                              : 0;
-                            setMinScoreThreshold(clamped);
-                            setCriteriaFitMode("min");
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === "Escape") {
-                              setCustomScoreOpen(false);
-                            }
-                          }}
-                          className="w-12 font-mono-num font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded px-1.5 py-0.5 text-center focus:outline-none focus:border-zinc-900"
-                        />
-                        <span className="text-zinc-500 font-mono-num whitespace-nowrap">
-                          % ({scorePresetCounts.current})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCustomScoreOpen(false)}
-                          className="ml-1 text-[11px] font-medium text-zinc-700 hover:text-zinc-950 cursor-pointer"
-                        >
-                          Selesai
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="w-full sm:w-56">
-                        <Select
-                          compact
-                          aria-label="Filter skor"
-                          value={
-                            criteriaFitMode === "min"
-                              ? `min:${minScoreThreshold}`
-                              : criteriaFitMode
-                          }
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === "custom") {
-                              setCriteriaFitMode("min");
-                              setCustomScoreOpen(true);
-                              return;
-                            }
-                            if (val === "strict" || val === "all") {
-                              setCriteriaFitMode(val);
-                              return;
-                            }
-                            if (val.startsWith("min:")) {
-                              const num = Number(val.slice(4));
-                              if (Number.isFinite(num)) {
-                                setMinScoreThreshold(num);
-                                setCriteriaFitMode("min");
-                              }
-                            }
-                          }}
-                        >
-                          <option value="strict">
-                            Skor: Cocok 100% ({perfect100Count})
-                          </option>
-                          <option value="min:90">
-                            Skor: ≥ 90% ({scorePresetCounts.ge90})
-                          </option>
-                          <option value="min:80">
-                            Skor: ≥ 80% ({scorePresetCounts.ge80})
-                          </option>
-                          <option value="min:70">
-                            Skor: ≥ 70% ({scorePresetCounts.ge70})
-                          </option>
-                          <option value="min:60">
-                            Skor: ≥ 60% ({scorePresetCounts.ge60})
-                          </option>
-                          <option value="min:50">
-                            Skor: ≥ 50% ({scorePresetCounts.ge50})
-                          </option>
-                          {criteriaFitMode === "min" &&
-                            ![90, 80, 70, 60, 50].includes(
-                              minScoreThreshold
-                            ) && (
-                              <option value={`min:${minScoreThreshold}`}>
-                                Skor: ≥ {minScoreThreshold}% (
-                                {scorePresetCounts.current})
-                              </option>
-                            )}
-                          <option value="all">
-                            Skor: Semua ({allScored.length})
-                          </option>
-                          <option value="custom">
-                            Atur batas skor sendiri...
-                          </option>
-                        </Select>
-                      </div>
-                    )
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setShowCriteria(true);
-                        setFiltersOpen(false);
-                      }}
-                    >
-                      Atur Syarat Skor
-                    </Button>
-                  )}
-
-                  <Button
-                    variant={
-                      filtersOpen || activeFilterCount > 0
-                        ? "primary"
-                        : "secondary"
-                    }
-                    size="sm"
-                    onClick={() => {
-                      setFiltersOpen((v) => {
-                        const next = !v;
-                        if (next) setShowCriteria(false);
-                        return next;
-                      });
-                    }}
-                  >
-                    <Filter className="h-3.5 w-3.5" />
-                    <span>
-                      Filter
-                      {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-                    </span>
-                  </Button>
-                </div>
+                <Button
+                  variant={
+                    filtersOpen || activeFilterCount > 0
+                      ? "primary"
+                      : "secondary"
+                  }
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => {
+                    setFiltersOpen((v) => {
+                      const next = !v;
+                      if (next) setShowCriteria(false);
+                      return next;
+                    });
+                  }}
+                >
+                  <Filter className="h-3.5 w-3.5" />
+                  <span>
+                    Filter
+                    {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                  </span>
+                </Button>
               </div>
 
           {stagePreset === "shortlisted" && starredCandidates.length > 0 && (
-            <div className="border-t border-amber-200/80 bg-amber-50/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="border-t border-amber-200/80 bg-amber-50/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs last:rounded-b-xl">
               <div className="flex items-center gap-2 text-amber-950">
                 <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400 shrink-0" />
                 <span>
@@ -1663,7 +1568,7 @@ export function ScreeningWorkspace({
           )}
 
           {confirmRejectLow && tierCounts.unrejectedLowIds.length > 0 && (
-            <div className="border-t border-rose-200 bg-rose-50 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+            <div className="border-t border-rose-200 bg-rose-50 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 last:rounded-b-xl">
               <span>
                 Tolak{" "}
                 <strong>{tierCounts.unrejectedLowIds.length} pelamar</strong>{" "}
@@ -1697,7 +1602,7 @@ export function ScreeningWorkspace({
           )}
 
           {filtersOpen && (
-            <div className="border-t border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5">
+            <div className="border-t border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5 last:rounded-b-xl">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <Select
                   compact
@@ -1740,6 +1645,7 @@ export function ScreeningWorkspace({
                     setSalaryFilter(
                       e.target.value as
                         | "all"
+                        | "in_budget"
                         | "le_4m"
                         | "le_5m"
                         | "le_7m"
@@ -1750,6 +1656,16 @@ export function ScreeningWorkspace({
                   }
                 >
                   <option value="all">Semua Rentang Gaji</option>
+                  {criteria.max_salary_rp > 0 && (
+                    <option value="in_budget">
+                      Sesuai Budget Loker (≤ Rp{" "}
+                      {(criteria.max_salary_rp / 1_000_000).toLocaleString(
+                        "id-ID",
+                        { maximumFractionDigits: 1 }
+                      )}{" "}
+                      Jt · {inBudgetCount})
+                    </option>
+                  )}
                   <option value="le_4m">Gaji ≤ Rp 4 Jt</option>
                   <option value="le_5m">Gaji ≤ Rp 5 Jt</option>
                   <option value="le_7m">Gaji ≤ Rp 7 Jt</option>
@@ -1773,38 +1689,6 @@ export function ScreeningWorkspace({
                     ))}
                   </Select>
                 )}
-
-                <Select
-                  compact
-                  aria-label="Urutkan pelamar"
-                  value={sortBy}
-                  onChange={(e) =>
-                    setSortBy(
-                      e.target.value as "score" | "exp" | "salary" | "active"
-                    )
-                  }
-                >
-                  <option value="score">Urutkan: Skor Tertinggi</option>
-                  <option value="exp">Urutkan: Pengalaman Terlama</option>
-                  <option value="salary">Urutkan: Gaji Terendah</option>
-                  <option value="active">Urutkan: Paling Aktif</option>
-                </Select>
-
-                {displayMode === "list" && (
-                  <Select
-                    compact
-                    aria-label="Batas jumlah tampil"
-                    value={String(quickCap)}
-                    onChange={(e) =>
-                      setQuickCap(Number(e.target.value) as 0 | 10 | 25 | 50)
-                    }
-                  >
-                    <option value="0">Batas: Semua Pelamar</option>
-                    <option value="10">Batas: Top 10</option>
-                    <option value="25">Batas: Top 25</option>
-                    <option value="50">Batas: Top 50</option>
-                  </Select>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -1821,20 +1705,6 @@ export function ScreeningWorkspace({
                     >
                       <Paperclip className="h-3 w-3" />
                       <span>Ada File CV ({withCvCount})</span>
-                    </button>
-                  )}
-                  {criteria.max_salary_rp > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setOnlyInBudget((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
-                        onlyInBudget
-                          ? "bg-emerald-700 text-white border-emerald-700"
-                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                      }`}
-                    >
-                      <CheckCircle2 className="h-3 w-3" />
-                      <span>Sesuai Budget Gaji ({inBudgetCount})</span>
                     </button>
                   )}
                   <button
@@ -1865,17 +1735,7 @@ export function ScreeningWorkspace({
           )}
 
           {!filtersOpen && activeFilterCount > 0 && (
-            <div className="border-t border-zinc-100 bg-zinc-50/40 px-3.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-              {displayMode === "list" && quickCap > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setQuickCap(0)}
-                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-                >
-                  <span>Batas: Top {quickCap}</span>
-                  <X className="h-3 w-3" />
-                </button>
-              )}
+            <div className="border-t border-zinc-100 bg-zinc-50/40 px-3.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px] last:rounded-b-xl">
               {platformFilter !== "all" && (
                 <button
                   type="button"
@@ -1903,18 +1763,21 @@ export function ScreeningWorkspace({
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
                   <span>
-                    Gaji:{" "}
-                    {salaryFilter === "le_4m"
-                      ? "≤ 4 Jt"
-                      : salaryFilter === "le_5m"
-                        ? "≤ 5 Jt"
-                        : salaryFilter === "le_7m"
-                          ? "≤ 7 Jt"
-                          : salaryFilter === "le_10m"
-                            ? "≤ 10 Jt"
-                            : salaryFilter === "gt_10m"
-                              ? "> 10 Jt"
-                              : "Belum diisi"}
+                    {salaryFilter === "in_budget"
+                      ? "Sesuai Budget Loker"
+                      : `Gaji: ${
+                          salaryFilter === "le_4m"
+                            ? "≤ 4 Jt"
+                            : salaryFilter === "le_5m"
+                              ? "≤ 5 Jt"
+                              : salaryFilter === "le_7m"
+                                ? "≤ 7 Jt"
+                                : salaryFilter === "le_10m"
+                                  ? "≤ 10 Jt"
+                                  : salaryFilter === "gt_10m"
+                                    ? "> 10 Jt"
+                                    : "Belum diisi"
+                        }`}
                   </span>
                   <X className="h-3 w-3" />
                 </button>
@@ -1936,16 +1799,6 @@ export function ScreeningWorkspace({
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
                   <span>Ada File CV</span>
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-              {onlyInBudget && criteria.max_salary_rp > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyInBudget(false)}
-                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-                >
-                  <span>Sesuai Budget</span>
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -2085,22 +1938,41 @@ export function ScreeningWorkspace({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <span className="text-zinc-500">Per halaman:</span>
-                {([20, 50, 100] as const).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setPageSize(sz)}
-                    className={`px-2 py-0.5 rounded font-mono-num transition cursor-pointer ${
-                      pageSize === sz
-                        ? "bg-zinc-900 text-white font-semibold"
-                        : "bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-100"
-                    }`}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="w-44">
+                  <Select
+                    compact
+                    aria-label="Urutkan pelamar"
+                    value={sortBy}
+                    onChange={(e) =>
+                      setSortBy(
+                        e.target.value as "score" | "exp" | "salary" | "active"
+                      )
+                    }
                   >
-                    {sz}
-                  </button>
-                ))}
+                    <option value="score">Urutkan: Skor Tertinggi</option>
+                    <option value="exp">Urutkan: Pengalaman Terlama</option>
+                    <option value="salary">Urutkan: Gaji Terendah</option>
+                    <option value="active">Urutkan: Paling Aktif</option>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-zinc-500">Per halaman:</span>
+                  {([20, 50, 100] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setPageSize(sz)}
+                      className={`px-2 py-0.5 rounded font-mono-num transition cursor-pointer ${
+                        pageSize === sz
+                          ? "bg-zinc-900 text-white font-semibold"
+                          : "bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 

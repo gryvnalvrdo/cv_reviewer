@@ -87,7 +87,6 @@ export function SpeedReviewView({
   ) => void;
 }) {
   const { showToast } = useToast();
-  const [onlyUnreviewed, setOnlyUnreviewed] = React.useState(false);
   const [autoAdvance, setAutoAdvance] = React.useState(true);
   const [queueSearch, setQueueSearch] = React.useState("");
   const [mobileQueueOpen, setMobileQueueOpen] = React.useState(false);
@@ -109,14 +108,13 @@ export function SpeedReviewView({
   const queue = React.useMemo(() => {
     const q = queueSearch.trim().toLowerCase();
     return candidates.filter((c) => {
-      if (onlyUnreviewed && c.stage !== "new") return false;
       if (!q) return true;
       return (
         c.nama.toLowerCase().includes(q) ||
         (c.lokasi || "").toLowerCase().includes(q)
       );
     });
-  }, [candidates, onlyUnreviewed, queueSearch]);
+  }, [candidates, queueSearch]);
 
   React.useEffect(() => {
     if (
@@ -347,27 +345,15 @@ export function SpeedReviewView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, queue, decide]);
 
-  const unreviewedCount = candidates.filter((c) => c.stage === "new").length;
   const visibleRail = queue.slice(0, railVisibleCount);
   const railRemaining = Math.max(0, queue.length - visibleRail.length);
 
   if (!active) {
     return (
-      <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center space-y-3">
+      <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center">
         <div className="text-sm font-semibold text-zinc-900">
-          {onlyUnreviewed
-            ? "Semua pelamar baru di kotak ini sudah ditinjau"
-            : "Tidak ada kandidat di antrean"}
+          Tidak ada kandidat di antrean
         </div>
-        {onlyUnreviewed && (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setOnlyUnreviewed(false)}
-          >
-            Tampilkan Semua Kandidat ({candidates.length})
-          </Button>
-        )}
       </div>
     );
   }
@@ -412,17 +398,6 @@ export function SpeedReviewView({
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setOnlyUnreviewed((v) => !v)}
-            className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition cursor-pointer ${
-              onlyUnreviewed
-                ? "bg-zinc-900 text-white border-zinc-900"
-                : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-            }`}
-          >
-            Belum Ditinjau Saja ({unreviewedCount})
-          </button>
           <button
             type="button"
             onClick={() => setAutoAdvance((v) => !v)}
