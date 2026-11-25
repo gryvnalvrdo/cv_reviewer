@@ -6,12 +6,13 @@ import {
 import { parseInterviewScheduleNote } from "@/lib/interview-schedule";
 import { getCachedJobs } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { PlatformSource } from "@/lib/types";
 
 export default async function InterviewsPage() {
   const supabase = await createClient();
 
-  const [jobs, notesRes, interviewCandsRes] = await Promise.all([
+  const [jobs, notesRes, interviewCandsRes, waSettings] = await Promise.all([
     getCachedJobs(),
     supabase
       .from("candidate_notes")
@@ -26,6 +27,7 @@ export default async function InterviewsPage() {
       )
       .eq("stage", "interview")
       .order("applied_at", { ascending: false }),
+    getWorkspaceWaSettings(supabase),
   ]);
 
   const jobById = new Map(jobs.map((j) => [j.id, j]));
@@ -82,7 +84,10 @@ export default async function InterviewsPage() {
   for (const noteRow of notesRes.data || []) {
     const candId = String(noteRow.candidate_id || "");
     if (!candId || latestByCand.has(candId)) continue;
-    const parsed = parseInterviewScheduleNote(String(noteRow.note || ""));
+    const parsed = parseInterviewScheduleNote(
+      String(noteRow.note || ""),
+      waSettings.timezone
+    );
     const cand = candById.get(candId);
     const job = cand ? jobById.get(cand.job_id) : undefined;
     if (!parsed || !cand || !job || cand.stage === "rejected") continue;
@@ -125,5 +130,11 @@ export default async function InterviewsPage() {
     });
   }
 
-  return <InterviewsClient scheduled={scheduled} unscheduled={unscheduled} />;
+  return (
+    <InterviewsClient
+      scheduled={scheduled}
+      unscheduled={unscheduled}
+      waSettings={waSettings}
+    />
+  );
 }

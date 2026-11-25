@@ -30,6 +30,20 @@ export interface ExtensionTokenSummary {
 
 type BridgeStatus = "checking" | "missing" | "disconnected" | "connected";
 
+function detectDeviceLabel(): string {
+  if (typeof navigator === "undefined") return "Chrome HR";
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? "Edge" : "Chrome";
+  const os = /Windows/i.test(ua)
+    ? "Windows"
+    : /Macintosh|Mac OS/i.test(ua)
+      ? "macOS"
+      : /Linux/i.test(ua)
+        ? "Linux"
+        : "Desktop";
+  return `${browser} · ${os}`;
+}
+
 export function ExtensionConnectCard({
   onTokenCreated,
   showGuideLink = true,
@@ -97,7 +111,7 @@ export function ExtensionConnectCard({
       const res = await fetch("/api/tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: "Chrome HR" }),
+        body: JSON.stringify({ label: detectDeviceLabel() }),
       });
       const data = await res.json();
       if (!res.ok || !data.plaintextToken) {
@@ -418,8 +432,8 @@ export function ExtensionConnectCard({
             <ol className="list-decimal pl-5 space-y-2">
               <li>
                 <strong>Unduh &amp; Ekstrak:</strong> Klik{" "}
-                <strong>Unduh Ekstensi (.zip)</strong> (hanya 1 file kecil ±14
-                KB). Buka folder <strong>Downloads</strong>, klik kanan file{" "}
+                <strong>Unduh Ekstensi (.zip)</strong> (hanya 1 file kecil .zip). Buka
+                folder <strong>Downloads</strong>, klik kanan file{" "}
                 <code className="font-mono-num">cv-reviewer-extension.zip</code>
                 , lalu pilih <strong>Extract All</strong> (atau{" "}
                 <strong>Extract Here</strong>).

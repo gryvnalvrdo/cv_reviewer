@@ -50,57 +50,14 @@ import type {
   PlatformSource,
   ScoredCandidate,
 } from "@/lib/types";
-
-type WaTemplateKey = "interview" | "test" | "reminder" | "reject";
-type WaLaunchMode = "app" | "web";
-
-function buildWhatsAppUrl(
-  cleanedPhone: string,
-  message: string,
-  mode: WaLaunchMode
-): string {
-  const encoded = encodeURIComponent(message);
-  if (mode === "web") {
-    return `https://web.whatsapp.com/send?phone=${cleanedPhone}&text=${encoded}`;
-  }
-  return `https://api.whatsapp.com/send?phone=${cleanedPhone}&text=${encoded}`;
-}
-
-function buildWaTemplateText(
-  template: WaTemplateKey,
-  nama: string,
-  jobTitle: string,
-  dateStr: string,
-  timeStr: string,
-  locationStr: string
-): string {
-  const scheduleParts = [
-    dateStr
-      ? new Date(`${dateStr}T00:00:00`).toLocaleDateString("id-ID", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        })
-      : "",
-    timeStr ? `pukul ${timeStr} WITA` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const whenText = scheduleParts || "besok pukul 10.00 WITA";
-  const placeText = locationStr.trim() || "Google Meet / Kantor";
-
-  if (template === "test") {
-    return `Halo ${nama}, kami dari tim HR mengundang Anda mengikuti tahap Tes Praktik posisi ${jobTitle} pada ${whenText} (${placeText}). Mohon konfirmasi kehadiran Anda. Terima kasih.`;
-  }
-  if (template === "reminder") {
-    return `Halo ${nama}, sekadar mengingatkan jadwal interview posisi ${jobTitle} pada ${whenText} bertempat di ${placeText}. Sampai bertemu sesuai jadwal. Terima kasih.`;
-  }
-  if (template === "reject") {
-    return `Halo ${nama}, terima kasih telah melamar posisi ${jobTitle}. Saat ini profil Anda belum sesuai dengan kebutuhan posisi tersebut, namun data Anda kami simpan untuk peluang berikutnya. Sukses selalu.`;
-  }
-  return `Halo ${nama}, kami dari tim HR mengundang Anda untuk mengikuti tahap interview posisi ${jobTitle} pada ${whenText} bertempat di ${placeText}. Mohon konfirmasi kesediaan Anda. Terima kasih.`;
-}
+import {
+  buildWhatsAppUrl,
+  DEFAULT_WA_SETTINGS,
+  renderWaTemplate,
+  type WaLaunchMode,
+  type WaTemplateKey,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 type DrawerTab = "profile" | "cv" | "interview" | "notes";
 
@@ -108,6 +65,7 @@ export function CandidateDrawer({
   candidate,
   jobTitle,
   initialTab = "profile",
+  waSettings = DEFAULT_WA_SETTINGS,
   allJobs = [],
   onClose,
   highlightKeywords,
@@ -120,6 +78,7 @@ export function CandidateDrawer({
   candidate: ScoredCandidate | null;
   jobTitle: string;
   initialTab?: DrawerTab;
+  waSettings?: WorkspaceWaSettings;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
   onClose: () => void;
   highlightKeywords: string[];
@@ -175,7 +134,7 @@ export function CandidateDrawer({
   const [interviewDate, setInterviewDate] = React.useState("");
   const [interviewTime, setInterviewTime] = React.useState("10:00");
   const [interviewLocation, setInterviewLocation] = React.useState(
-    "Google Meet / Kantor"
+    waSettings.default_location
   );
   const [waMessage, setWaMessage] = React.useState("");
   const [sendingWa, setSendingWa] = React.useState(false);
@@ -226,16 +185,15 @@ export function CandidateDrawer({
     setWaPopupBlocked(false);
     setInterviewDate("");
     setInterviewTime("10:00");
-    setInterviewLocation("Google Meet / Kantor");
+    setInterviewLocation(waSettings.default_location);
     setWaMessage(
-      buildWaTemplateText(
-        "interview",
-        candidate.nama,
-        jobTitle,
-        "",
-        "10:00",
-        "Google Meet / Kantor"
-      )
+      renderWaTemplate(waSettings, "interview", {
+        nama: candidate.nama,
+        posisi: jobTitle,
+        dateStr: "",
+        timeStr: "10:00",
+        locationStr: waSettings.default_location,
+      })
     );
 
     setLoadingNotes(true);
@@ -245,20 +203,22 @@ export function CandidateDrawer({
         const fetchedNotes: CandidateNote[] = d.notes || [];
         setNotes(fetchedNotes);
         for (const item of fetchedNotes) {
-          const parsed = parseInterviewScheduleNote(String(item.note || ""));
+          const parsed = parseInterviewScheduleNote(
+            String(item.note || ""),
+            waSettings.timezone
+          );
           if (parsed) {
             setInterviewDate(parsed.date);
             setInterviewTime(parsed.time);
             setInterviewLocation(parsed.location);
             setWaMessage(
-              buildWaTemplateText(
-                "interview",
-                candidate.nama,
-                jobTitle,
-                parsed.date,
-                parsed.time,
-                parsed.location
-              )
+              renderWaTemplate(waSettings, "interview", {
+                nama: candidate.nama,
+                posisi: jobTitle,
+                dateStr: parsed.date,
+                timeStr: parsed.time,
+                locationStr: parsed.location,
+              })
             );
             break;
           }
@@ -1297,14 +1257,13 @@ export function CandidateDrawer({
                     onClick={() => {
                       setWaTemplate(tplKey);
                       setWaMessage(
-                        buildWaTemplateText(
-                          tplKey,
-                          candidate.nama,
-                          jobTitle,
-                          interviewDate,
-                          interviewTime,
-                          interviewLocation
-                        )
+                        renderWaTemplate(waSettings, tplKey, {
+                          nama: candidate.nama,
+                          posisi: jobTitle,
+                          dateStr: interviewDate,
+                          timeStr: interviewTime,
+                          locationStr: interviewLocation,
+                        })
                       );
                     }}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
@@ -1341,21 +1300,20 @@ export function CandidateDrawer({
                     onChange={(e) => {
                       setInterviewDate(e.target.value);
                       setWaMessage(
-                        buildWaTemplateText(
-                          waTemplate,
-                          candidate.nama,
-                          jobTitle,
-                          e.target.value,
-                          interviewTime,
-                          interviewLocation
-                        )
+                        renderWaTemplate(waSettings, waTemplate, {
+                          nama: candidate.nama,
+                          posisi: jobTitle,
+                          dateStr: e.target.value,
+                          timeStr: interviewTime,
+                          locationStr: interviewLocation,
+                        })
                       );
                     }}
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-600">
-                    Jam (WITA)
+                    Jam ({waSettings.timezone})
                   </label>
                   <Input
                     compact
@@ -1364,14 +1322,13 @@ export function CandidateDrawer({
                     onChange={(e) => {
                       setInterviewTime(e.target.value);
                       setWaMessage(
-                        buildWaTemplateText(
-                          waTemplate,
-                          candidate.nama,
-                          jobTitle,
-                          interviewDate,
-                          e.target.value,
-                          interviewLocation
-                        )
+                        renderWaTemplate(waSettings, waTemplate, {
+                          nama: candidate.nama,
+                          posisi: jobTitle,
+                          dateStr: interviewDate,
+                          timeStr: e.target.value,
+                          locationStr: interviewLocation,
+                        })
                       );
                     }}
                   />
@@ -1386,17 +1343,16 @@ export function CandidateDrawer({
                     onChange={(e) => {
                       setInterviewLocation(e.target.value);
                       setWaMessage(
-                        buildWaTemplateText(
-                          waTemplate,
-                          candidate.nama,
-                          jobTitle,
-                          interviewDate,
-                          interviewTime,
-                          e.target.value
-                        )
+                        renderWaTemplate(waSettings, waTemplate, {
+                          nama: candidate.nama,
+                          posisi: jobTitle,
+                          dateStr: interviewDate,
+                          timeStr: interviewTime,
+                          locationStr: e.target.value,
+                        })
                       );
                     }}
-                    placeholder="Google Meet / Kantor"
+                    placeholder={waSettings.default_location}
                   />
                 </div>
               </div>
@@ -1453,6 +1409,7 @@ export function CandidateDrawer({
                           location: interviewLocation,
                           phone: normalizePhone(phoneDraft || candidate.phone),
                           email: candidate.email,
+                          timezone: waSettings.timezone,
                         })}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1474,6 +1431,7 @@ export function CandidateDrawer({
                             location: interviewLocation,
                             phone: normalizePhone(phoneDraft || candidate.phone),
                             email: candidate.email,
+                            timezone: waSettings.timezone,
                           });
                           const blob = new Blob([ics], {
                             type: "text/calendar;charset=utf-8",

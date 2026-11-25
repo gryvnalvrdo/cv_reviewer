@@ -4,29 +4,6 @@ import { createClient } from "./server";
 import { createAdminClient } from "./admin";
 import type { Profile, UserRole } from "../types";
 
-const PROFILE_TTL_MS = 30_000;
-const PROFILE_STORE_KEY = Symbol.for("cv_reviewer.profile_cache");
-
-function getProfileCache(): Map<string, { profile: Profile; expiresAt: number }> {
-  const g = globalThis as Record<
-    symbol,
-    Map<string, { profile: Profile; expiresAt: number }> | undefined
-  >;
-  if (!g[PROFILE_STORE_KEY]) {
-    g[PROFILE_STORE_KEY] = new Map();
-  }
-  return g[PROFILE_STORE_KEY]!;
-}
-
-export function invalidateProfileCache(userId?: string) {
-  const profileCache = getProfileCache();
-  if (userId) {
-    profileCache.delete(userId);
-  } else {
-    profileCache.clear();
-  }
-}
-
 function normalizeRole(raw: unknown): UserRole {
   return raw === "admin" ? "admin" : "recruiter";
 }
@@ -54,15 +31,6 @@ export const getSessionProfile = cache(async (): Promise<{
     return { profile: null, error: "Sesi login tidak valid atau telah berakhir." };
   }
 
-  const profileCache = getProfileCache();
-  const cached = profileCache.get(sub);
-  if (cached && cached.expiresAt > Date.now()) {
-    if (!cached.profile.is_active) {
-      return { profile: null, error: "Akun HR Anda sedang dinonaktifkan." };
-    }
-    return { profile: cached.profile };
-  }
-
   const { data: profileRow, error: profErr } = await supabase
     .from("profiles")
     .select("id, email, full_name, role, is_active, created_at")
@@ -83,7 +51,6 @@ export const getSessionProfile = cache(async (): Promise<{
   }
 
   const profile = normalizeProfileRow(profileRow as Record<string, unknown>);
-  profileCache.set(sub, { profile, expiresAt: Date.now() + PROFILE_TTL_MS });
 
   if (!profile.is_active) {
     return { profile: null, error: "Akun HR Anda sedang dinonaktifkan." };
@@ -104,15 +71,6 @@ export const getAuthenticatedProfile = cache(async (): Promise<{
 
   if (authError || !user) {
     return { profile: null, error: "Sesi login tidak valid atau telah berakhir." };
-  }
-
-  const profileCache = getProfileCache();
-  const cached = profileCache.get(user.id);
-  if (cached && cached.expiresAt > Date.now()) {
-    if (!cached.profile.is_active) {
-      return { profile: null, error: "Akun HR Anda sedang dinonaktifkan." };
-    }
-    return { profile: cached.profile };
   }
 
   const { data: profileRow, error: profError } = await supabase
@@ -137,7 +95,6 @@ export const getAuthenticatedProfile = cache(async (): Promise<{
   }
 
   const profile = normalizeProfileRow(profileRow as Record<string, unknown>);
-  profileCache.set(user.id, { profile, expiresAt: Date.now() + PROFILE_TTL_MS });
 
   if (!profile.is_active) {
     return { profile: null, error: "Akun HR Anda sedang dinonaktifkan." };

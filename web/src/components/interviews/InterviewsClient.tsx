@@ -27,6 +27,12 @@ import {
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type { PlatformSource } from "@/lib/types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_WA_SETTINGS,
+  renderWaTemplate,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 export interface ScheduledInterviewItem {
   id: string;
@@ -69,7 +75,10 @@ interface ScheduleTarget {
   whatsappInvitedAt: string | null;
 }
 
-function downloadIcsFile(item: ScheduledInterviewItem) {
+function downloadIcsFile(
+  item: ScheduledInterviewItem,
+  timezone: WorkspaceWaSettings["timezone"]
+) {
   const ics = buildIcsContent({
     candidateName: item.candidateName,
     jobTitle: item.jobTitle,
@@ -78,6 +87,7 @@ function downloadIcsFile(item: ScheduledInterviewItem) {
     location: item.location,
     phone: item.phone,
     email: item.email,
+    timezone,
   });
   const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -114,9 +124,11 @@ function getTomorrowYmd(): string {
 export function InterviewsClient({
   scheduled,
   unscheduled,
+  waSettings = DEFAULT_WA_SETTINGS,
 }: {
   scheduled: ScheduledInterviewItem[];
   unscheduled: UnscheduledInterviewCandidate[];
+  waSettings?: WorkspaceWaSettings;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -131,7 +143,7 @@ export function InterviewsClient({
   const [schedDate, setSchedDate] = React.useState("");
   const [schedTime, setSchedTime] = React.useState("10:00");
   const [schedLocation, setSchedLocation] = React.useState(
-    "Google Meet / Kantor"
+    waSettings.default_location
   );
   const [savingSched, setSavingSched] = React.useState(false);
 
@@ -198,7 +210,7 @@ export function InterviewsClient({
     setScheduleTarget(target);
     setSchedDate(existing?.date || getTomorrowYmd());
     setSchedTime(existing?.time || "10:00");
-    setSchedLocation(existing?.location || "Google Meet / Kantor");
+    setSchedLocation(existing?.location || waSettings.default_location);
   }
 
   async function handleSaveSchedule(e: React.FormEvent) {
@@ -323,11 +335,17 @@ export function InterviewsClient({
                   const hasConflict = conflictKeys.has(item.slotKey);
                   const cleanPhone = normalizePhone(item.phone);
                   const waHref = cleanPhone
-                    ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(
-                        `Halo ${item.candidateName}, mengingatkan jadwal interview posisi ${item.jobTitle} pada ${formatReadableDate(
-                          item.date
-                        )} pukul ${item.time} WITA (${item.location}).`
-                      )}`
+                    ? buildWhatsAppUrl(
+                        cleanPhone,
+                        renderWaTemplate(waSettings, "reminder", {
+                          nama: item.candidateName,
+                          posisi: item.jobTitle,
+                          dateStr: item.date,
+                          timeStr: item.time,
+                          locationStr: item.location,
+                        }),
+                        "app"
+                      )
                     : null;
                   const gcalHref = buildGoogleCalendarUrl({
                     candidateName: item.candidateName,
@@ -337,6 +355,7 @@ export function InterviewsClient({
                     location: item.location,
                     phone: cleanPhone,
                     email: item.email,
+                    timezone: waSettings.timezone,
                   });
 
                   return (
@@ -371,7 +390,9 @@ export function InterviewsClient({
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono-num">
                             <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                            <span>{item.time} WITA</span>
+                            <span>
+                              {item.time} {waSettings.timezone}
+                            </span>
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <MapPin className="h-3.5 w-3.5 text-zinc-500" />
@@ -402,7 +423,9 @@ export function InterviewsClient({
                         <Button
                           variant="secondary"
                           size="sm"
-                          onClick={() => downloadIcsFile(item)}
+                          onClick={() =>
+                            downloadIcsFile(item, waSettings.timezone)
+                          }
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>.ics</span>
@@ -598,7 +621,7 @@ export function InterviewsClient({
             </div>
             <div className="space-y-1">
               <label className="text-xs font-medium text-zinc-700">
-                Jam (WITA) *
+                Jam ({waSettings.timezone}) *
               </label>
               <Input
                 required
@@ -616,7 +639,7 @@ export function InterviewsClient({
             <Input
               value={schedLocation}
               onChange={(e) => setSchedLocation(e.target.value)}
-              placeholder="Google Meet / Kantor"
+              placeholder={waSettings.default_location}
             />
           </div>
 
@@ -626,7 +649,8 @@ export function InterviewsClient({
               <div>
                 <div className="font-semibold">Perhatian: Jam Bentrok</div>
                 <div>
-                  Slot {schedDate} pukul {schedTime} WITA sudah terisi oleh{" "}
+                  Slot {schedDate} pukul {schedTime} {waSettings.timezone} sudah
+                  terisi oleh{" "}
                   <strong>
                     {conflictingWithDraft
                       .map((c) => c.candidateName)

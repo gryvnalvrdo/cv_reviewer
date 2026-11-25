@@ -6,6 +6,57 @@ export interface ShortlistSharePayload {
   ids: string[];
   exp: number;
   by: string;
+  uid?: string;
+}
+
+export type ManagerDecision = "approve" | "consider" | "reject";
+
+export const MANAGER_DECISION_LABEL: Record<ManagerDecision, string> = {
+  approve: "Pilih untuk Interview",
+  consider: "Pertimbangkan",
+  reject: "Kurang Cocok",
+};
+
+export function formatManagerFeedbackNote(
+  reviewerName: string,
+  decision: ManagerDecision,
+  comment: string
+): string {
+  const cleanName = reviewerName.trim() || "Manager";
+  const cleanComment = comment.trim().replace(/\s+/g, " ");
+  const label = MANAGER_DECISION_LABEL[decision];
+  return cleanComment
+    ? `[Review Manager] ${cleanName} · Keputusan: ${label} · Catatan: ${cleanComment}`
+    : `[Review Manager] ${cleanName} · Keputusan: ${label}`;
+}
+
+export function parseManagerFeedbackNote(note: string): {
+  reviewerName: string;
+  decision: ManagerDecision;
+  decisionLabel: string;
+  comment: string;
+} | null {
+  if (!note || !note.startsWith("[Review Manager]")) return null;
+  const body = note.slice("[Review Manager]".length).trim();
+  const match = body.match(
+    /^(.+?)\s*·\s*Keputusan:\s*([^·]+?)(?:\s*·\s*Catatan:\s*([\s\S]+))?$/
+  );
+  if (!match) return null;
+  const reviewerName = match[1].trim();
+  const decisionLabel = match[2].trim();
+  const comment = (match[3] || "").trim();
+  const decision: ManagerDecision =
+    decisionLabel === MANAGER_DECISION_LABEL.approve
+      ? "approve"
+      : decisionLabel === MANAGER_DECISION_LABEL.reject
+        ? "reject"
+        : "consider";
+  return {
+    reviewerName,
+    decision,
+    decisionLabel,
+    comment,
+  };
 }
 
 function getShareSecret(): string {

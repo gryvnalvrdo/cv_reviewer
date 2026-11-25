@@ -7,6 +7,7 @@ import {
   getCachedPresets,
 } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { CandidateStage } from "@/lib/types";
 
 export default async function JobScreeningPage({
@@ -30,13 +31,14 @@ export default async function JobScreeningPage({
     notFound();
   }
 
-  const [candidates, presets, otherRes] = await Promise.all([
+  const [candidates, presets, otherRes, waSettings] = await Promise.all([
     getCachedJobCandidates(supabase, job.id),
     getCachedPresets(supabase),
     supabase
       .from("candidates")
       .select("dedup_hash, job_id, stage")
       .neq("job_id", job.id),
+    getWorkspaceWaSettings(supabase),
   ]);
 
   const jobMap = new Map(jobs.map((j) => [j.id, j]));
@@ -76,6 +78,7 @@ export default async function JobScreeningPage({
       initialCandidateId={sp.candidate || null}
       initialDrawerTab={initialDrawerTab}
       isAdmin={session.profile?.role === "admin"}
+      waSettings={waSettings}
       allJobs={allJobs}
       crossJobByHash={crossJobByHash}
     />

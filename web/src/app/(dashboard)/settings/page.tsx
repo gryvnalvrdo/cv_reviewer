@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { SettingsClient } from "@/components/settings/SettingsClient";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { Profile } from "@/lib/types";
 
 export default async function SettingsPage({
@@ -18,7 +19,7 @@ export default async function SettingsPage({
   }
 
   const supabase = await createClient();
-  const [{ data: tokens }, { data: profiles }] = await Promise.all([
+  const [{ data: tokens }, { data: profiles }, waSettings] = await Promise.all([
     supabase
       .from("api_tokens")
       .select("id, label, last_used_at, revoked_at, created_at")
@@ -28,6 +29,7 @@ export default async function SettingsPage({
       .from("profiles")
       .select("*")
       .order("created_at", { ascending: true }),
+    getWorkspaceWaSettings(supabase),
   ]);
 
   return (
@@ -35,6 +37,7 @@ export default async function SettingsPage({
       currentUser={profile}
       initialTokens={tokens || []}
       initialTeam={(profiles || []) as Profile[]}
+      initialWaSettings={waSettings}
       initialTab={sp.tab}
     />
   );

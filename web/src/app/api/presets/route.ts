@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => null);
   const parsed = PresetSchema.safeParse(body);
-  if (!parsed.success) {
+  if (!parsed.success || parsed.data.name.startsWith("__system_")) {
     return NextResponse.json(
       { ok: false, error: "Nama atau kriteria preset tidak valid." },
       { status: 400 }

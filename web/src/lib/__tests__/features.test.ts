@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { computeRecruitmentAnalytics } from "../analytics";
+import {
+  createShortlistShareToken,
+  formatManagerFeedbackNote,
+  parseManagerFeedbackNote,
+  verifyShortlistShareToken,
+} from "../share-token";
+import type { CandidateRecord, JobRecord } from "../types";
+import { normalizeWaSettings, renderWaTemplate } from "../wa-templates";
+
+function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
+  return {
+    id: "11111111-1111-1111-1111-111111111111",
+    slug: "finance-staff",
+    title: "Finance Staff",
+    department: "Finance",
+    location: "Makassar",
+    description: "",
+    status: "active",
+    criteria: {},
+    screening_questions: [],
+    created_by: null,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeCand(overrides: Partial<CandidateRecord> = {}): CandidateRecord {
+  return {
+    id: "cand-1",
+    job_id: "11111111-1111-1111-1111-111111111111",
+    external_key: null,
+    dedup_hash: "h1",
+    source_platform: "glints",
+    secondary_sources: [],
+    stage: "new",
+    shortlisted: false,
+    nama: "Budi Santoso",
+    email: "",
+    phone: "6281234567890",
+    usia: 25,
+    gender: "Laki-laki",
+    lokasi: "Makassar",
+    jarak_km: 5,
+    gaji_raw: "Rp 5 jt",
+    gaji_rp: 5_000_000,
+    pengalaman_raw: "3 tahun pengalaman",
+    pengalaman_tahun: 3,
+    tentang_saya: "",
+    pengalaman_kerja: "Finance Staff",
+    tabel_pengalaman: "Finance Staff",
+    pendidikan: "S1 Akuntansi",
+    tabel_pendidikan: "S1 Akuntansi",
+    skill_kriteria: "Excel",
+    skills_list: ["Excel"],
+    preferensi_kerja: "",
+    sertifikat: "",
+    organisasi: "",
+    informasi_tambahan: "",
+    profil_lengkap_raw: "",
+    ai_summary: "",
+    cv_file_path: null,
+    tanggal_melamar: "2026-11-20",
+    terakhir_aktif: "Hari ini",
+    applied_at: "2026-11-20T01:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("feature helpers", () => {
+  it("normalizes WA settings and renders timezone + placeholders", () => {
+    const settings = normalizeWaSettings({
+      company_name: "PT Nusantara Maju",
+      default_location: "Jl. Sudirman No. 8",
+      timezone: "WIB",
+      templates: {
+        interview:
+          "Halo {nama}, {perusahaan} mengundang Anda untuk {posisi} pada {tanggal} {jam} ({zona_waktu}) di {lokasi}.",
+      },
+    });
+
+    assert.equal(settings.timezone, "WIB");
+    const msg = renderWaTemplate(settings, "interview", {
+      nama: "Siti Aminah",
+      posisi: "Admin Gudang",
+      dateStr: "2026-12-01",
+      timeStr: "14:00",
+    });
+
+    assert.ok(msg.includes("Siti Aminah"));
+    assert.ok(msg.includes("PT Nusantara Maju"));
+    assert.ok(msg.includes("Admin Gudang"));
+    assert.ok(msg.includes("pukul 14:00 WIB"));
+    assert.ok(msg.includes("Jl. Sudirman No. 8"));
+  });
+
+  it("formats and parses manager review notes plus uid in shortlist tokens", () => {
+    const note = formatManagerFeedbackNote(
+      "Pak Hendra",
+      "approve",
+      "Jadwalkan interview Selasa pagi"
+    );
+    const parsed = parseManagerFeedbackNote(note);
+    assert.ok(parsed);
+    assert.equal(parsed?.reviewerName, "Pak Hendra");
+    assert.equal(parsed?.decision, "approve");
+    assert.equal(parsed?.decisionLabel, "Pilih untuk Interview");
+    assert.equal(parsed?.comment, "Jadwalkan interview Selasa pagi");
+
+    const token = createShortlistShareToken({
+      j: "job-1",
+      ids: ["c1", "c2"],
+      exp: Date.now() + 60_000,
+      by: "Rina Kartika",
+      uid: "user-admin-1",
+    });
+    const verified = verifyShortlistShareToken(token);
+    assert.equal(verified.ok, true);
+    if (verified.ok) {
+      assert.equal(verified.payload.uid, "user-admin-1");
+    }
+  });
+
+  it("computes recruitment funnel, platform quality, and WA response metrics", () => {
+    const job = makeJob({
+      criteria: {
+        skill_keywords: ["Excel"],
+      },
+    });
+    const c1 = makeCand({
+      id: "c1",
+      source_platform: "glints",
+      stage: "interview",
+      shortlisted: true,
+      applied_at: "2026-11-20T00:00:00.000Z",
+      whatsapp_invited_at: "2026-11-20T04:00:00.000Z",
+    });
+    const c2 = makeCand({
+      id: "c2",
+      source_platform: "jobstreet",
+      stage: "rejected",
+      skill_kriteria: "",
+      skills_list: [],
+    });
+
+    const report = computeRecruitmentAnalytics([job], [c1, c2]);
+    assert.equal(report.summary.total, 2);
+    assert.equal(report.summary.matched70, 1);
+    assert.equal(report.summary.matchedRate, 50);
+    assert.equal(report.summary.interview, 1);
+    assert.equal(report.summary.avgResponseHours, 4);
+    assert.equal(report.byPlatform.length, 2);
+    assert.equal(report.byJob[0]?.total, 2);
+  });
+});

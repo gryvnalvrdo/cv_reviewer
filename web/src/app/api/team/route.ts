@@ -1,8 +1,9 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getAuthenticatedProfile, invalidateProfileCache } from "@/lib/supabase/auth";
+import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
 const PatchMemberSchema = z.object({
@@ -64,29 +65,60 @@ export async function PATCH(request: Request) {
   const supabase = await createClient();
   const writer = createAdminClient() || supabase;
 
-  if (role !== undefined || is_active !== undefined) {
-    const patch: Record<string, unknown> = {};
-    if (role !== undefined) patch.role = role;
-    if (is_active !== undefined) patch.is_active = is_active;
-    const { error: upErr } = await writer
-      .from("profiles")
-      .update(patch)
-      .eq("id", user_id);
-    if (upErr) {
-      return NextResponse.json(
-        { ok: false, error: upErr.message },
-        { status: 500 }
-      );
-    }
-    invalidateProfileCache(user_id);
+  const patch: Record<string, unknown> = {};
+  if (role !== undefined) patch.role = role;
+  if (is_active !== undefined) patch.is_active = is_active;
+
+  if (Object.keys(patch).length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "Tidak ada perubahan yang dikirim." },
+      { status: 400 }
+    );
+  }
+
+  const { data: updatedRow, error: upErr } = await writer
+    .from("profiles")
+    .update(patch)
+    .eq("id", user_id)
+    .select("id, full_name, email, role, is_active")
+    .maybeSingle();
+
+  if (upErr) {
+    return NextResponse.json(
+      { ok: false, error: upErr.message },
+      { status: 500 }
+    );
+  }
+
+  if (!updatedRow) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Gagal memperbarui anggota tim. Pastikan akun target ditemukan dan izin HR Admin aktif.",
+      },
+      { status: 404 }
+    );
+  }
+
+  const targetName = updatedRow.full_name || updatedRow.email || user_id;
+  const changes: string[] = [];
+  if (role !== undefined) {
+    changes.push(`role menjadi ${role === "admin" ? "HR Admin" : "HR Staff"}`);
+  }
+  if (is_active !== undefined) {
+    changes.push(`status menjadi ${is_active ? "Aktif" : "Nonaktif"}`);
   }
 
   await recordActivity(supabase, profile, {
     action: "update_team",
     entity_type: "profile",
     entity_id: user_id,
-    summary: `Mengubah izin tim untuk pengguna ${user_id}`,
+    summary: `Mengubah ${changes.join(" dan ")} untuk ${targetName}`,
   });
 
-  return NextResponse.json({ ok: true });
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+
+  return NextResponse.json({ ok: true, profile: updatedRow });
 }

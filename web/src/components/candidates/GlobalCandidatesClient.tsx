@@ -2,16 +2,77 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Bookmark, MapPin, Search, Star, Users } from "lucide-react";
+import {
+  ArrowUpRight,
+  Bookmark,
+  Briefcase,
+  History,
+  Mail,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
+  Phone,
+  Repeat,
+  Search,
+  Star,
+  Users,
+} from "lucide-react";
 import { PlatformBadge, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Select } from "@/components/ui/Input";
 import { Pagination } from "@/components/ui/Pagination";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { extractCleanEducation } from "@/lib/format";
-import type { CandidateRecord, JobRecord } from "@/lib/types";
+import { normalizePhone } from "@/lib/normalize";
+import type {
+  CandidateRecord,
+  CandidateStage,
+  JobRecord,
+  PlatformSource,
+} from "@/lib/types";
 
 const PAGE_SIZE = 25;
+
+interface PersonApplicationRow {
+  id: string;
+  job_id: string;
+  job_title: string;
+  job_slug: string;
+  job_status: string;
+  stage: CandidateStage;
+  source_platform: PlatformSource;
+  secondary_sources?: string[];
+  tanggal_melamar: string;
+  whatsapp_invited_at?: string | null;
+  applied_at: string;
+  shortlisted: boolean;
+}
+
+interface PersonNoteRow {
+  id: string;
+  candidate_id: string;
+  note: string;
+  created_at: string;
+  job_title: string;
+  job_slug: string;
+  author?: { full_name: string; role: string } | null;
+}
+
+interface PersonScorecardRow {
+  id: string;
+  candidate_id: string;
+  communication: number;
+  technical: number;
+  attitude: number;
+  culture_fit: number;
+  recommendation: "hire" | "hold" | "no";
+  notes: string;
+  created_at: string;
+  job_title: string;
+  reviewer?: { full_name: string; role: string } | null;
+}
 
 export function GlobalCandidatesClient({
   candidates,
@@ -25,17 +86,89 @@ export function GlobalCandidatesClient({
   const [platformFilter, setPlatformFilter] = React.useState("all");
   const [stageFilter, setStageFilter] = React.useState("all");
   const [onlyTalentPool, setOnlyTalentPool] = React.useState(false);
+  const [onlyRepeat, setOnlyRepeat] = React.useState(false);
   const [page, setPage] = React.useState(1);
+
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const [selectedPerson, setSelectedPerson] =
+    React.useState<CandidateRecord | null>(null);
+  const [personLoading, setPersonLoading] = React.useState(false);
+  const [personApps, setPersonApps] = React.useState<PersonApplicationRow[]>([]);
+  const [personNotes, setPersonNotes] = React.useState<PersonNoteRow[]>([]);
+  const [personScorecards, setPersonScorecards] = React.useState<
+    PersonScorecardRow[]
+  >([]);
 
   const jobById = React.useMemo(
     () => new Map(jobs.map((j) => [j.id, j])),
     [jobs]
   );
 
+  const countByHash = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of candidates) {
+      if (!c.dedup_hash) continue;
+      map.set(c.dedup_hash, (map.get(c.dedup_hash) || 0) + 1);
+    }
+    return map;
+  }, [candidates]);
+
+  const repeatPersonCount = React.useMemo(() => {
+    let total = 0;
+    for (const count of countByHash.values()) {
+      if (count > 1) total++;
+    }
+    return total;
+  }, [countByHash]);
+
+  React.useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT");
+      if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function openPersonTimeline(cand: CandidateRecord) {
+    setSelectedPerson(cand);
+    setPersonLoading(true);
+    setPersonApps([]);
+    setPersonNotes([]);
+    setPersonScorecards([]);
+
+    const qs = cand.dedup_hash
+      ? `hash=${encodeURIComponent(cand.dedup_hash)}`
+      : `id=${encodeURIComponent(cand.id)}`;
+    fetch(`/api/candidates/person?${qs}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.ok) {
+          setPersonApps(d.applications || []);
+          setPersonNotes(d.notes || []);
+          setPersonScorecards(d.scorecards || []);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setPersonLoading(false));
+  }
+
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return candidates.filter((c) => {
       if (onlyTalentPool && !c.talent_pool) return false;
+      if (onlyRepeat && (countByHash.get(c.dedup_hash || "") || 0) <= 1) {
+        return false;
+      }
       if (jobFilter !== "all" && c.job_id !== jobFilter) return false;
       if (
         platformFilter !== "all" &&
@@ -46,6 +179,7 @@ export function GlobalCandidatesClient({
       }
       if (stageFilter !== "all" && c.stage !== stageFilter) return false;
       if (!q) return true;
+      const jobTitle = jobById.get(c.job_id)?.title || "";
       const hay = [
         c.nama,
         c.lokasi,
@@ -53,6 +187,8 @@ export function GlobalCandidatesClient({
         c.tabel_pendidikan,
         c.skill_kriteria,
         c.email,
+        c.phone,
+        jobTitle,
         ...(c.talent_tags || []),
       ]
         .join(" ")
@@ -60,17 +196,31 @@ export function GlobalCandidatesClient({
       const tokens = q.split(/\s+/).filter(Boolean);
       return tokens.every((t) => hay.includes(t));
     });
-  }, [candidates, query, jobFilter, platformFilter, stageFilter, onlyTalentPool]);
+  }, [
+    candidates,
+    query,
+    jobFilter,
+    platformFilter,
+    stageFilter,
+    onlyTalentPool,
+    onlyRepeat,
+    countByHash,
+    jobById,
+  ]);
 
   React.useEffect(() => {
     setPage(1);
-  }, [query, jobFilter, platformFilter, stageFilter, onlyTalentPool]);
+  }, [query, jobFilter, platformFilter, stageFilter, onlyTalentPool, onlyRepeat]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = React.useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, page]);
+
+  const selectedWaPhone = selectedPerson
+    ? normalizePhone(selectedPerson.phone || "")
+    : "";
 
   return (
     <div className="space-y-5">
@@ -80,19 +230,29 @@ export function GlobalCandidatesClient({
             Semua Pelamar &amp; Talent Pool
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Cari pelamar lintas lowongan dan kelola kandidat potensial di
-            Talent Pool cadangan.
+            Cari pelamar lintas lowongan, pantau pelamar berulang, dan buka
+            riwayat timeline lengkap tiap individu.
           </p>
         </div>
 
-        <Button
-          variant={onlyTalentPool ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => setOnlyTalentPool((v) => !v)}
-        >
-          <Bookmark className="h-3.5 w-3.5" />
-          <span>Hanya Talent Pool (Cadangan)</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={onlyRepeat ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => setOnlyRepeat((v) => !v)}
+          >
+            <Repeat className="h-3.5 w-3.5" />
+            <span>Pelamar Berulang ({repeatPersonCount})</span>
+          </Button>
+          <Button
+            variant={onlyTalentPool ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => setOnlyTalentPool((v) => !v)}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>Hanya Talent Pool (Cadangan)</span>
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-white p-3.5 rounded-xl border border-zinc-200">
@@ -135,9 +295,10 @@ export function GlobalCandidatesClient({
         <div className="relative">
           <Search className="h-4 w-4 text-zinc-400 absolute left-3 top-2.5 pointer-events-none" />
           <Input
+            ref={searchInputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari nama, kampus, skill, tag, kota..."
+            placeholder="Cari nama, no WA, skill, kampus (tekan /)..."
             className="pl-9"
           />
         </div>
@@ -167,14 +328,31 @@ export function GlobalCandidatesClient({
                 <tbody className="divide-y divide-zinc-200 text-xs">
                   {paged.map((c) => {
                     const job = jobById.get(c.job_id);
+                    const totalApplied = countByHash.get(c.dedup_hash || "") || 1;
                     return (
                       <tr key={c.id} className="hover:bg-zinc-50/80 transition">
                         <td className="py-3 px-4 space-y-1">
-                          <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                          <div className="flex flex-wrap items-center gap-1.5 font-semibold text-zinc-900">
                             {c.shortlisted ? (
                               <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400 shrink-0" />
                             ) : null}
-                            <span>{c.nama}</span>
+                            <button
+                              type="button"
+                              onClick={() => openPersonTimeline(c)}
+                              className="text-left hover:underline cursor-pointer"
+                            >
+                              {c.nama}
+                            </button>
+                            {totalApplied > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() => openPersonTimeline(c)}
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100 cursor-pointer"
+                              >
+                                <Repeat className="h-2.5 w-2.5" />
+                                <span>Melamar {totalApplied} posisi</span>
+                              </button>
+                            ) : null}
                             {c.talent_pool ? (
                               <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-100 border border-zinc-300 px-2 py-0.5 text-[10px] font-medium text-zinc-800">
                                 <Bookmark className="h-2.5 w-2.5" />
@@ -224,15 +402,25 @@ export function GlobalCandidatesClient({
                                 : "Belum diisi")}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          {job ? (
-                            <Link href={`/jobs/${job.slug}?candidate=${c.id}`}>
-                              <Button variant="secondary" size="sm">
-                                <span>Buka Profil</span>
-                                <ArrowUpRight className="h-3.5 w-3.5" />
-                              </Button>
-                            </Link>
-                          ) : null}
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openPersonTimeline(c)}
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              <span>Riwayat</span>
+                            </Button>
+                            {job ? (
+                              <Link href={`/jobs/${job.slug}?candidate=${c.id}`}>
+                                <Button variant="secondary" size="sm">
+                                  <span>Buka Profil</span>
+                                  <ArrowUpRight className="h-3.5 w-3.5" />
+                                </Button>
+                              </Link>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -251,6 +439,207 @@ export function GlobalCandidatesClient({
           />
         </div>
       )}
+
+      <Drawer
+        open={Boolean(selectedPerson)}
+        onClose={() => setSelectedPerson(null)}
+        widthClass="max-w-2xl"
+        title={selectedPerson?.nama || "Profil Tunggal Pelamar"}
+        subtitle={
+          selectedPerson ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+              {selectedPerson.lokasi ? (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3 w-3" />
+                  <span>{selectedPerson.lokasi}</span>
+                </span>
+              ) : null}
+              {selectedPerson.email ? (
+                <span className="inline-flex items-center gap-1">
+                  <Mail className="h-3 w-3" />
+                  <span>{selectedPerson.email}</span>
+                </span>
+              ) : null}
+              {selectedPerson.phone ? (
+                <span className="inline-flex items-center gap-1 font-mono-num">
+                  <Phone className="h-3 w-3" />
+                  <span>{selectedPerson.phone}</span>
+                </span>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+        headerExtra={
+          selectedWaPhone ? (
+            <a
+              href={`https://api.whatsapp.com/send?phone=${selectedWaPhone}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Button variant="secondary" size="sm">
+                <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Chat WhatsApp</span>
+              </Button>
+            </a>
+          ) : undefined
+        }
+      >
+        {selectedPerson && (
+          <div className="space-y-5 text-xs">
+            <section className="space-y-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                <Briefcase className="h-3.5 w-3.5 text-zinc-700" />
+                <span>
+                  Riwayat Lamaran Lintas Lowongan ({personApps.length})
+                </span>
+              </div>
+
+              {personLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-14 w-full rounded-lg" />
+                  <Skeleton className="h-14 w-full rounded-lg" />
+                </div>
+              ) : personApps.length === 0 ? (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-zinc-500">
+                  Belum ada riwayat lamaran ditemukan.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
+                  {personApps.map((app) => (
+                    <div
+                      key={app.id}
+                      className="p-3.5 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-zinc-900">
+                            {app.job_title}
+                          </span>
+                          <StagePill stage={app.stage} />
+                          <PlatformBadge
+                            platform={app.source_platform}
+                            secondaryCount={(app.secondary_sources || []).length}
+                          />
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          Melamar{" "}
+                          {app.tanggal_melamar ||
+                            new Date(app.applied_at).toLocaleDateString("id-ID")}
+                          {app.whatsapp_invited_at
+                            ? ` · Pernah diundang WA ${new Date(
+                                app.whatsapp_invited_at
+                              ).toLocaleDateString("id-ID")}`
+                            : ""}
+                        </div>
+                      </div>
+                      {app.job_slug ? (
+                        <Link
+                          href={`/jobs/${app.job_slug}?candidate=${app.id}`}
+                        >
+                          <Button variant="secondary" size="sm">
+                            <span>Buka di Lowongan</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {personScorecards.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                  <Star className="h-3.5 w-3.5 text-amber-500" />
+                  <span>
+                    Ringkasan Scorecard Interview ({personScorecards.length})
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {personScorecards.map((sc) => {
+                    const avg = (
+                      (sc.communication +
+                        sc.technical +
+                        sc.attitude +
+                        sc.culture_fit) /
+                      4
+                    ).toFixed(1);
+                    const recLabel =
+                      sc.recommendation === "hire"
+                        ? "Rekomendasi Terima"
+                        : sc.recommendation === "no"
+                          ? "Tidak Direkomendasikan"
+                          : "Pertimbangkan";
+                    return (
+                      <div
+                        key={sc.id}
+                        className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-semibold text-zinc-900">
+                            {sc.job_title} ·{" "}
+                            <span className="font-normal text-zinc-600">
+                              oleh {sc.reviewer?.full_name || "HR"}
+                            </span>
+                          </div>
+                          <span className="font-mono-num rounded bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-bold text-zinc-900">
+                            {avg}/5 · {recLabel}
+                          </span>
+                        </div>
+                        {sc.notes ? (
+                          <p className="text-zinc-600 leading-relaxed">
+                            {sc.notes}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            <section className="space-y-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                <MessageSquare className="h-3.5 w-3.5 text-zinc-700" />
+                <span>Timeline Catatan HR ({personNotes.length})</span>
+              </div>
+
+              {personLoading ? (
+                <Skeleton className="h-20 w-full rounded-lg" />
+              ) : personNotes.length === 0 ? (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-zinc-500">
+                  Belum ada catatan HR atau review manager untuk pelamar ini.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {personNotes.map((n) => (
+                    <div
+                      key={n.id}
+                      className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+                        <span className="font-semibold text-zinc-800">
+                          {n.author?.full_name || "Tim HR"} · {n.job_title}
+                        </span>
+                        <span className="font-mono-num">
+                          {new Date(n.created_at).toLocaleString("id-ID", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-zinc-800 whitespace-pre-wrap leading-relaxed">
+                        {n.note}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

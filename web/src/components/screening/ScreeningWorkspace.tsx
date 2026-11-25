@@ -64,6 +64,10 @@ import type {
   ScreeningCriteria,
   ScreeningPreset,
 } from "@/lib/types";
+import {
+  DEFAULT_WA_SETTINGS,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 const CandidateDrawer = dynamic(
   () =>
@@ -92,6 +96,12 @@ const KanbanPipelineView = dynamic(
     import("@/components/screening/KanbanPipelineView").then(
       (m) => m.KanbanPipelineView
     ),
+  { ssr: false }
+);
+
+const BatchWaModal = dynamic(
+  () =>
+    import("@/components/screening/BatchWaModal").then((m) => m.BatchWaModal),
   { ssr: false }
 );
 
@@ -127,6 +137,7 @@ export function ScreeningWorkspace({
   initialCandidateId = null,
   initialDrawerTab = "profile",
   isAdmin = false,
+  waSettings = DEFAULT_WA_SETTINGS,
   allJobs = [],
   crossJobByHash = {},
 }: {
@@ -136,6 +147,7 @@ export function ScreeningWorkspace({
   initialCandidateId?: string | null;
   initialDrawerTab?: "profile" | "cv" | "interview" | "notes";
   isAdmin?: boolean;
+  waSettings?: WorkspaceWaSettings;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
   crossJobByHash?: Record<
     string,
@@ -238,6 +250,7 @@ export function ScreeningWorkspace({
   const [confirmBulkDelete, setConfirmBulkDelete] = React.useState(false);
   const [confirmDeleteJob, setConfirmDeleteJob] = React.useState(false);
   const [deletingJob, setDeletingJob] = React.useState(false);
+  const [batchWaOpen, setBatchWaOpen] = React.useState(false);
 
   const [activeCandidateId, setActiveCandidateId] = React.useState<
     string | null
@@ -1956,6 +1969,15 @@ export function ScreeningWorkspace({
               <Button
                 variant="secondary"
                 size="sm"
+                disabled={bulkBusy}
+                onClick={() => setBatchWaOpen(true)}
+              >
+                <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Undang WA</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 loading={bulkBusy}
                 onClick={() =>
                   void runBulkAction(Array.from(selectedIds), {
@@ -2003,6 +2025,7 @@ export function ScreeningWorkspace({
         candidate={activeCandidate}
         jobTitle={job.title}
         initialTab={initialDrawerTab}
+        waSettings={waSettings}
         allJobs={allJobs}
         onClose={() => setActiveCandidateId(null)}
         highlightKeywords={highlightKeywords}
@@ -2037,11 +2060,20 @@ export function ScreeningWorkspace({
         onExportStarred={() => handleExportExcel(starredCandidates)}
       />
 
+      <BatchWaModal
+        open={batchWaOpen}
+        onClose={() => setBatchWaOpen(false)}
+        candidates={filtered.filter((c) => selectedIds.has(c.id))}
+        jobTitle={job.title}
+        waSettings={waSettings}
+        onUpdateCandidate={handlePatchLocalCandidate}
+      />
+
       <Modal
         open={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
         title="Bagikan Daftar Shortlist ke Manager"
-        subtitle={`Kirim tautan aman read-only berisi ${starredCandidates.length} kandidat Shortlist tanpa perlu membuat akun login untuk Manager.`}
+        subtitle={`Kirim tautan aman berisi ${starredCandidates.length} kandidat Shortlist agar Manager bisa memberi keputusan & catatan langsung tanpa login.`}
         footer={
           <Button variant="secondary" onClick={() => setShareModalOpen(false)}>
             Tutup

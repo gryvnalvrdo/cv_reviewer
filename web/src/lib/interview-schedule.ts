@@ -1,3 +1,5 @@
+import { TIMEZONE_CONFIG, type TimezoneCode } from "./wa-templates";
+
 export interface ParsedInterviewSchedule {
   date: string;
   time: string;
@@ -17,7 +19,8 @@ export function formatInterviewScheduleNote(
 }
 
 export function parseInterviewScheduleNote(
-  note: string
+  note: string,
+  timezone: TimezoneCode = "WITA"
 ): ParsedInterviewSchedule | null {
   if (!note || !note.includes("[Jadwal Interview]")) return null;
   const dateMatch = note.match(/Tanggal:\s*(\d{4}-\d{2}-\d{2})/i);
@@ -34,7 +37,8 @@ export function parseInterviewScheduleNote(
   const locMatch = note.match(/Lokasi:\s*([^\n]+)/i);
   const location = locMatch ? locMatch[1].trim() : "Kantor";
 
-  const startIso = `${date}T${hh}:${mm}:00+08:00`;
+  const offset = TIMEZONE_CONFIG[timezone]?.offset || "+08:00";
+  const startIso = `${date}T${hh}:${mm}:00${offset}`;
   const slotKey = `${date}|${hh}:${mm}`;
 
   return {
@@ -71,11 +75,13 @@ export function buildGoogleCalendarUrl(input: {
   location: string;
   phone?: string;
   email?: string;
+  timezone?: TimezoneCode;
 }): string {
+  const tz = TIMEZONE_CONFIG[input.timezone || "WITA"] || TIMEZONE_CONFIG.WITA;
   const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
   const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
   const mm = hhmmMatch ? hhmmMatch[2] : "00";
-  const startIso = `${input.date}T${hh}:${mm}:00+08:00`;
+  const startIso = `${input.date}T${hh}:${mm}:00${tz.offset}`;
   const startStamp = toCompactUtcStamp(startIso, 0);
   const endStamp = toCompactUtcStamp(startIso, 1);
 
@@ -92,7 +98,7 @@ export function buildGoogleCalendarUrl(input: {
     dates: startStamp && endStamp ? `${startStamp}/${endStamp}` : `${input.date.replace(/-/g, "")}/${input.date.replace(/-/g, "")}`,
     details: detailsParts.join("\n"),
     location: input.location.trim() || "Google Meet / Kantor",
-    ctz: "Asia/Makassar",
+    ctz: tz.iana,
   });
 
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -106,11 +112,13 @@ export function buildIcsContent(input: {
   location: string;
   phone?: string;
   email?: string;
+  timezone?: TimezoneCode;
 }): string {
+  const tz = TIMEZONE_CONFIG[input.timezone || "WITA"] || TIMEZONE_CONFIG.WITA;
   const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
   const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
   const mm = hhmmMatch ? hhmmMatch[2] : "00";
-  const startIso = `${input.date}T${hh}:${mm}:00+08:00`;
+  const startIso = `${input.date}T${hh}:${mm}:00${tz.offset}`;
   const dtStart = toCompactUtcStamp(startIso, 0);
   const dtEnd = toCompactUtcStamp(startIso, 1);
   const dtStamp = toCompactUtcStamp(new Date().toISOString(), 0);

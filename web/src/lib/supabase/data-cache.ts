@@ -44,7 +44,7 @@ const JOB_CANDIDATES_SELECT =
   "id, job_id, external_key, dedup_hash, source_platform, secondary_sources, stage, shortlisted, talent_pool, talent_tags, whatsapp_invited_at, interview_questions, nama, email, phone, usia, gender, lokasi, jarak_km, gaji_raw, gaji_rp, pengalaman_raw, pengalaman_tahun, tentang_saya, pengalaman_kerja, tabel_pengalaman, pendidikan, tabel_pendidikan, skill_kriteria, skills_list, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, ai_summary, cv_file_path, tanggal_melamar, terakhir_aktif, applied_at";
 
 const GLOBAL_CANDIDATES_SELECT =
-  "id, job_id, source_platform, secondary_sources, stage, shortlisted, talent_pool, talent_tags, nama, email, lokasi, pendidikan, tabel_pendidikan, pengalaman_raw, pengalaman_tahun, skill_kriteria, applied_at";
+  "id, job_id, dedup_hash, source_platform, secondary_sources, stage, shortlisted, talent_pool, talent_tags, nama, email, phone, usia, gender, lokasi, gaji_raw, pendidikan, tabel_pendidikan, pengalaman_raw, pengalaman_tahun, skill_kriteria, whatsapp_invited_at, tanggal_melamar, cv_file_path, applied_at";
 
 export function invalidateWorkspaceCache(jobId?: string) {
   const store = getCacheStore();
@@ -122,7 +122,9 @@ export async function getCachedPresets(
     .from("screening_presets")
     .select("id, name, criteria, created_at")
     .order("created_at", { ascending: true });
-  const rows = (data || []) as ScreeningPreset[];
+  const rows = ((data || []) as ScreeningPreset[]).filter(
+    (p) => !String(p.name || "").startsWith("__system_")
+  );
   store.presets = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
   return rows;
 }
@@ -138,7 +140,7 @@ export async function getCachedGlobalCandidates(
     .from("candidates")
     .select(GLOBAL_CANDIDATES_SELECT)
     .order("applied_at", { ascending: false })
-    .limit(400);
+    .limit(1000);
   const rows = (data || []) as CandidateRecord[];
   store.globalCandidates = {
     value: rows,

@@ -82,6 +82,7 @@ export async function POST(
     ids,
     exp,
     by: profile.full_name || profile.email,
+    uid: profile.id,
   });
 
   await recordActivity(supabase, profile, {

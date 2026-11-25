@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   Check,
   Copy,
   HardDrive,
   KeyRound,
+  MessageCircle,
   Plus,
+  RotateCcw,
   Search,
   Shield,
   Trash2,
@@ -15,13 +18,20 @@ import {
 } from "lucide-react";
 import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
 import { Button } from "@/components/ui/Button";
-import { Input, PasswordInput, Select } from "@/components/ui/Input";
+import { Input, PasswordInput, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
 import type { ActivityLog, Profile, UserRole } from "@/lib/types";
+import {
+  DEFAULT_WA_SETTINGS,
+  renderWaTemplate,
+  TIMEZONE_CONFIG,
+  type TimezoneCode,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 const LOG_PAGE_SIZE = 25;
 
@@ -33,10 +43,12 @@ interface TokenRow {
   created_at: string;
 }
 
-type SettingsTab = "team" | "activity" | "tokens" | "storage";
+type SettingsTab = "team" | "activity" | "tokens" | "wa" | "storage";
 
 function resolveInitialTab(raw?: string): SettingsTab {
-  if (raw === "tokens" || raw === "activity" || raw === "storage") return raw;
+  if (raw === "tokens" || raw === "activity" || raw === "wa" || raw === "storage") {
+    return raw;
+  }
   return "team";
 }
 
@@ -53,13 +65,16 @@ export function SettingsClient({
   currentUser,
   initialTokens,
   initialTeam,
+  initialWaSettings = DEFAULT_WA_SETTINGS,
   initialTab,
 }: {
   currentUser: Profile;
   initialTokens: TokenRow[];
   initialTeam: Profile[];
+  initialWaSettings?: WorkspaceWaSettings;
   initialTab?: string;
 }) {
+  const router = useRouter();
   const { showToast } = useToast();
   const [tab, setTab] = React.useState<SettingsTab>(() =>
     resolveInitialTab(initialTab)
@@ -87,6 +102,17 @@ export function SettingsClient({
   const [resetTarget, setResetTarget] = React.useState<Profile | null>(null);
   const [resetPassValue, setResetPassValue] = React.useState("");
   const [savingResetPass, setSavingResetPass] = React.useState(false);
+  const [updatingMemberId, setUpdatingMemberId] = React.useState<string | null>(
+    null
+  );
+
+  React.useEffect(() => {
+    setTeam(initialTeam);
+  }, [initialTeam]);
+
+  React.useEffect(() => {
+    setTokens(initialTokens);
+  }, [initialTokens]);
 
   const [logs, setLogs] = React.useState<ActivityLog[]>([]);
   const [logsLoading, setLogsLoading] = React.useState(false);
@@ -100,6 +126,14 @@ export function SettingsClient({
     null
   );
   const [cleaningStorage, setCleaningStorage] = React.useState(false);
+
+  const [waSettings, setWaSettings] =
+    React.useState<WorkspaceWaSettings>(initialWaSettings);
+  const [savingWa, setSavingWa] = React.useState(false);
+
+  React.useEffect(() => {
+    setWaSettings(initialWaSettings);
+  }, [initialWaSettings]);
 
   React.useEffect(() => {
     if (tab === "activity" && currentUser.role === "admin") {
@@ -173,17 +207,22 @@ export function SettingsClient({
   }
 
   async function revokeToken(id: string) {
-    const res = await fetch(`/api/tokens?id=${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      showToast("Gagal mencabut kunci.", "error");
-      return;
+    try {
+      const res = await fetch(`/api/tokens?id=${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        showToast("Gagal mencabut kunci.", "error");
+        return;
+      }
+      setTokens((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, revoked_at: new Date().toISOString() } : t
+        )
+      );
+      router.refresh();
+      showToast("Kunci ekstensi dicabut.", "info");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
     }
-    setTokens((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, revoked_at: new Date().toISOString() } : t
-      )
-    );
-    showToast("Kunci ekstensi dicabut.", "info");
   }
 
   async function handleCreateTeamUser(e: React.FormEvent) {
@@ -223,23 +262,43 @@ export function SettingsClient({
     userId: string,
     patch: { role?: UserRole; is_active?: boolean }
   ) {
-    const res = await fetch("/api/team", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: userId, ...patch }),
-    });
-    if (!res.ok) {
-      const d = await res.json();
-      showToast(d.error || "Gagal memperbarui anggota tim.", "error");
-      return false;
-    }
-    if (patch.role !== undefined || patch.is_active !== undefined) {
-      setTeam((prev) =>
-        prev.map((m) => (m.id === userId ? { ...m, ...patch } : m))
+    const prevTeam = team;
+    setTeam((prev) =>
+      prev.map((m) => (m.id === userId ? { ...m, ...patch } : m))
+    );
+    setUpdatingMemberId(userId);
+    try {
+      const res = await fetch("/api/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, ...patch }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTeam(prevTeam);
+        showToast(d.error || "Gagal memperbarui anggota tim.", "error");
+        return false;
+      }
+      if (d.profile) {
+        setTeam((prev) =>
+          prev.map((m) => (m.id === userId ? { ...m, ...d.profile } : m))
+        );
+      }
+      router.refresh();
+      showToast(
+        patch.role !== undefined
+          ? "Role anggota diperbarui."
+          : "Status akun anggota diperbarui.",
+        "success"
       );
+      return true;
+    } catch {
+      setTeam(prevTeam);
+      showToast("Gagal menghubungi server.", "error");
+      return false;
+    } finally {
+      setUpdatingMemberId(null);
     }
-    showToast("Pengaturan anggota tim diperbarui.", "success");
-    return true;
   }
 
   async function handleChangeOwnPassword(e: React.FormEvent) {
@@ -326,6 +385,32 @@ export function SettingsClient({
     }
   }
 
+  async function saveWaSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingWa(true);
+    try {
+      const res = await fetch("/api/settings/wa-templates", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(waSettings),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal menyimpan template WhatsApp.", "error");
+        return;
+      }
+      if (data.settings) {
+        setWaSettings(data.settings);
+      }
+      router.refresh();
+      showToast("Template WhatsApp & zona waktu disimpan.", "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingWa(false);
+    }
+  }
+
   const tabs: Array<{
     key: SettingsTab;
     label: string;
@@ -340,6 +425,12 @@ export function SettingsClient({
       adminOnly: true,
     },
     { key: "tokens", label: "Ekstensi Chrome", icon: KeyRound },
+    {
+      key: "wa",
+      label: "Template WA",
+      icon: MessageCircle,
+      adminOnly: true,
+    },
     {
       key: "storage",
       label: "Penyimpanan PDF",
@@ -463,9 +554,10 @@ export function SettingsClient({
                             <Select
                               compact
                               aria-label={`Role untuk ${display}`}
+                              disabled={updatingMemberId === m.id}
                               value={m.role}
                               onChange={(e) =>
-                                updateMember(m.id, {
+                                void updateMember(m.id, {
                                   role: e.target.value as UserRole,
                                 })
                               }
@@ -500,6 +592,7 @@ export function SettingsClient({
                             <Button
                               variant="secondary"
                               size="sm"
+                              disabled={updatingMemberId === m.id}
                               onClick={() => {
                                 setResetPassValue("");
                                 setResetTarget(m);
@@ -513,8 +606,11 @@ export function SettingsClient({
                                 m.is_active ? "destructive-outline" : "secondary"
                               }
                               size="sm"
+                              loading={updatingMemberId === m.id}
                               onClick={() =>
-                                updateMember(m.id, { is_active: !m.is_active })
+                                void updateMember(m.id, {
+                                  is_active: !m.is_active,
+                                })
                               }
                             >
                               {m.is_active ? "Nonaktifkan" : "Aktifkan"}
@@ -686,126 +782,309 @@ export function SettingsClient({
         </section>
       )}
 
-      {tab === "tokens" && (
-        <div className="space-y-4">
-          <ExtensionConnectCard
-            showGuideLink
-            onTokenCreated={(created) =>
-              setTokens((prev) => [created, ...prev])
-            }
-          />
+      {tab === "tokens" && (() => {
+        const activeTokens = tokens.filter((t) => !t.revoked_at);
+        const revokedTokens = tokens.filter((t) => Boolean(t.revoked_at));
+        return (
+          <div className="space-y-4">
+            <ExtensionConnectCard
+              showGuideLink
+              onTokenCreated={(created) =>
+                setTokens((prev) => [created, ...prev])
+              }
+            />
 
-          <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-zinc-200 flex items-center gap-2 bg-zinc-50/70">
-              <KeyRound className="h-4 w-4 text-zinc-700" />
-              <h2 className="text-sm font-semibold text-zinc-900">
-                Perangkat Chrome Terhubung ({tokens.length})
-              </h2>
-            </div>
-
-            <div className="divide-y divide-zinc-200">
-              {tokens.length === 0 ? (
-                <div className="p-6 text-xs text-zinc-500 text-center">
-                  Belum ada perangkat Chrome yang dihubungkan.
+            <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 space-y-1">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-zinc-700" />
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    Perangkat Chrome Aktif ({activeTokens.length})
+                  </h2>
                 </div>
-              ) : (
-                tokens.map((t) => (
-                  <div
-                    key={t.id}
-                    className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-zinc-900">
-                        {t.label}
+                <p className="text-[11px] text-zinc-500">
+                  Daftar browser atau laptop yang terhubung ke akun Anda (
+                  {currentUser.email}). Jika Anda login ekstensi di laptop lain,
+                  perangkatnya muncul di sini dan bisa dicabut jarak jauh.
+                </p>
+              </div>
+
+              <div className="divide-y divide-zinc-200">
+                {activeTokens.length === 0 ? (
+                  <div className="p-6 text-xs text-zinc-500 text-center">
+                    Belum ada perangkat Chrome aktif untuk akun Anda.
+                  </div>
+                ) : (
+                  activeTokens.map((t) => (
+                    <div
+                      key={t.id}
+                      className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-zinc-900">
+                          {t.label}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          Dibuat:{" "}
+                          {new Date(t.created_at).toLocaleDateString("id-ID")} ·{" "}
+                          {t.last_used_at
+                            ? `Terakhir dipakai ${new Date(
+                                t.last_used_at
+                              ).toLocaleDateString("id-ID")}`
+                            : "Aktif"}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-zinc-500">
-                        Dibuat:{" "}
-                        {new Date(t.created_at).toLocaleDateString("id-ID")} ·{" "}
-                        {t.revoked_at ? (
-                          <span className="text-rose-600 font-semibold">
-                            Dicabut
-                          </span>
-                        ) : t.last_used_at ? (
-                          `Terakhir dipakai ${new Date(
-                            t.last_used_at
-                          ).toLocaleDateString("id-ID")}`
-                        ) : (
-                          "Aktif"
-                        )}
-                      </div>
-                    </div>
-                    {!t.revoked_at && (
                       <Button
                         variant="destructive-outline"
                         size="sm"
-                        onClick={() => revokeToken(t.id)}
+                        onClick={() => void revokeToken(t.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Cabut</span>
                       </Button>
-                    )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {revokedTokens.length > 0 && (
+                <details className="border-t border-zinc-200 bg-zinc-50/40 px-5 py-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-zinc-600">
+                    Riwayat perangkat yang sudah dicabut ({revokedTokens.length})
+                  </summary>
+                  <div className="mt-2.5 divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
+                    {revokedTokens.map((t) => (
+                      <div
+                        key={t.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-[11px]"
+                      >
+                        <div>
+                          <span className="font-medium text-zinc-700">
+                            {t.label}
+                          </span>
+                          <span className="text-zinc-500">
+                            {" "}
+                            · Dibuat{" "}
+                            {new Date(t.created_at).toLocaleDateString("id-ID")}
+                          </span>
+                        </div>
+                        <span className="text-rose-600 font-semibold">
+                          Dicabut
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))
+                </details>
               )}
+
+              <details className="border-t border-zinc-200 bg-zinc-50/70 p-4 text-xs">
+                <summary className="cursor-pointer font-medium text-zinc-700">
+                  Pengaturan lanjutan (IT): Buat kunci manual
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <form
+                    onSubmit={createToken}
+                    className="flex flex-col sm:flex-row gap-2"
+                  >
+                    <Input
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder="Nama perangkat (misal: Laptop HR Dian)"
+                    />
+                    <Button
+                      type="submit"
+                      loading={creatingToken}
+                      className="shrink-0"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Buat Kunci Manual</span>
+                    </Button>
+                  </form>
+
+                  {newPlainToken ? (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2">
+                      <div className="text-xs font-semibold text-emerald-900">
+                        Salin kunci ini sekarang karena tidak akan ditampilkan
+                        lagi:
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 rounded-lg bg-white border border-emerald-200 px-3 py-2 font-mono-num text-xs text-zinc-900 break-all">
+                          {newPlainToken}
+                        </code>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(newPlainToken);
+                            setCopied(true);
+                            showToast("Kunci disalin.", "success");
+                          }}
+                        >
+                          {copied ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>Salin</span>
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </details>
+            </section>
+          </div>
+        );
+      })()}
+
+      {tab === "wa" && currentUser.role === "admin" && (
+        <form
+          onSubmit={saveWaSettings}
+          className="rounded-xl border border-zinc-200 bg-white overflow-hidden"
+        >
+          <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 bg-zinc-50/70">
+            <div className="flex items-center gap-2">
+              <MessageCircle className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Template Pesan WhatsApp &amp; Zona Waktu
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setWaSettings(DEFAULT_WA_SETTINGS)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset ke Bawaan</span>
+              </Button>
+              <Button type="submit" variant="primary" size="sm" loading={savingWa}>
+                <span>Simpan Template</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-5 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-700">
+                  Nama Perusahaan / Pengirim
+                </label>
+                <Input
+                  required
+                  value={waSettings.company_name}
+                  onChange={(e) =>
+                    setWaSettings((s) => ({
+                      ...s,
+                      company_name: e.target.value,
+                    }))
+                  }
+                  placeholder="Contoh: Tim HR PT Maju Jaya"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-700">
+                  Lokasi Interview Default / Link Maps
+                </label>
+                <Input
+                  required
+                  value={waSettings.default_location}
+                  onChange={(e) =>
+                    setWaSettings((s) => ({
+                      ...s,
+                      default_location: e.target.value,
+                    }))
+                  }
+                  placeholder="Google Meet / Alamat Kantor"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-zinc-700">
+                  Zona Waktu Kantor
+                </label>
+                <Select
+                  value={waSettings.timezone}
+                  onChange={(e) =>
+                    setWaSettings((s) => ({
+                      ...s,
+                      timezone: e.target.value as TimezoneCode,
+                    }))
+                  }
+                >
+                  {(Object.keys(TIMEZONE_CONFIG) as TimezoneCode[]).map((tz) => (
+                    <option key={tz} value={tz}>
+                      {TIMEZONE_CONFIG[tz].label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
 
-            <details className="border-t border-zinc-200 bg-zinc-50/70 p-4 text-xs">
-              <summary className="cursor-pointer font-medium text-zinc-700">
-                Pengaturan lanjutan (IT): Buat kunci manual
-              </summary>
-              <div className="mt-3 space-y-3">
-                <form
-                  onSubmit={createToken}
-                  className="flex flex-col sm:flex-row gap-2"
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600">
+              <span className="font-semibold text-zinc-800 mr-1">
+                Variabel otomatis:
+              </span>
+              {[
+                "{nama}",
+                "{posisi}",
+                "{tanggal}",
+                "{jam}",
+                "{zona_waktu}",
+                "{lokasi}",
+                "{perusahaan}",
+              ].map((token) => (
+                <code
+                  key={token}
+                  className="rounded bg-white border border-zinc-200 px-1.5 py-0.5 text-zinc-800 font-medium"
                 >
-                  <Input
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    placeholder="Nama perangkat (misal: Laptop HR Dian)"
-                  />
-                  <Button
-                    type="submit"
-                    loading={creatingToken}
-                    className="shrink-0"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Buat Kunci Manual</span>
-                  </Button>
-                </form>
+                  {token}
+                </code>
+              ))}
+            </div>
 
-                {newPlainToken ? (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2">
-                    <div className="text-xs font-semibold text-emerald-900">
-                      Salin kunci ini sekarang karena tidak akan ditampilkan
-                      lagi:
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <code className="flex-1 rounded-lg bg-white border border-emerald-200 px-3 py-2 font-mono-num text-xs text-zinc-900 break-all">
-                        {newPlainToken}
-                      </code>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(newPlainToken);
-                          setCopied(true);
-                          showToast("Kunci disalin.", "success");
-                        }}
-                      >
-                        {copied ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span>Salin</span>
-                      </Button>
-                    </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {(
+                [
+                  ["interview", "Template Undangan Interview"],
+                  ["test", "Template Tes Praktik"],
+                  ["reminder", "Template Pengingat Jadwal"],
+                  ["reject", "Template Belum Lolos"],
+                ] as const
+              ).map(([tplKey, tplLabel]) => (
+                <div key={tplKey} className="space-y-1.5">
+                  <label className="text-xs font-semibold text-zinc-800 block">
+                    {tplLabel}
+                  </label>
+                  <Textarea
+                    rows={4}
+                    value={waSettings.templates[tplKey]}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        templates: {
+                          ...s.templates,
+                          [tplKey]: e.target.value,
+                        },
+                      }))
+                    }
+                  />
+                  <div className="rounded-md border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-[11px] text-zinc-600 leading-relaxed">
+                    <span className="font-semibold text-zinc-800">
+                      Contoh hasil:{" "}
+                    </span>
+                    {renderWaTemplate(waSettings, tplKey, {
+                      nama: "Budi Santoso",
+                      posisi: "Finance & Accounting",
+                      dateStr: "2026-12-01",
+                      timeStr: "10:00",
+                    })}
                   </div>
-                ) : null}
-              </div>
-            </details>
-          </section>
-        </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </form>
       )}
 
       {tab === "storage" && currentUser.role === "admin" && (
