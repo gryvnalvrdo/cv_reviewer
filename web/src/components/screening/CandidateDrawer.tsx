@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   Bookmark,
+  CalendarPlus,
   CheckCircle2,
   Copy,
   Download,
@@ -22,7 +23,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
+import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { HighlightText } from "@/components/ui/HighlightText";
@@ -31,6 +32,11 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { PLATFORM_META } from "@/lib/constants";
 import { cleanDisplayText } from "@/lib/format";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsContent,
+  formatInterviewScheduleNote,
+} from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type {
   CandidateNote,
@@ -333,11 +339,11 @@ export function CandidateDrawer({
     }
     setSavingSchedule(true);
     try {
-      const noteText = `[Jadwal Interview] Tanggal: ${
-        interviewDate || "Belum ditentukan"
-      } · Jam: ${interviewTime || "Fleksibel"} · Lokasi: ${
-        interviewLocation || "Kantor"
-      }`;
+      const noteText = formatInterviewScheduleNote(
+        interviewDate || "Belum ditentukan",
+        interviewTime,
+        interviewLocation
+      );
       const res = await fetch(`/api/candidates/${candidate.id}/notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -689,99 +695,112 @@ export function CandidateDrawer({
     }
   }
 
+  const drawerScoreCls =
+    candidate.score >= 75
+      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+      : candidate.score >= 50
+        ? "bg-amber-50 text-amber-800 border-amber-200"
+        : "bg-rose-50 text-rose-700 border-rose-200";
+
   return (
     <Drawer
       open={Boolean(candidate)}
       onClose={onClose}
-      widthClass={tab === "cv" ? "max-w-4xl" : "max-w-2xl"}
+      widthClass="max-w-2xl"
       title={
-        <div className="flex items-center gap-2 flex-wrap">
-          <span>{candidate.nama}</span>
-          <PlatformBadge
-            platform={candidate.source_platform}
-            secondaryCount={(candidate.secondary_sources || []).length}
-          />
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="truncate">{candidate.nama}</span>
+          <span
+            className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${drawerScoreCls}`}
+          >
+            {candidate.score}%
+          </span>
         </div>
       }
       subtitle={
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          {candidate.usia ? <span>{candidate.usia} tahun</span> : null}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+          <span>
+            {PLATFORM_META[candidate.source_platform]?.label ||
+              candidate.source_platform}
+            {(candidate.secondary_sources || []).length > 0
+              ? ` +${candidate.secondary_sources.length}`
+              : ""}
+          </span>
+          {candidate.usia ? <span>· {candidate.usia} thn</span> : null}
           {candidate.gender ? <span>· {candidate.gender}</span> : null}
           {candidate.lokasi ? <span>· {candidate.lokasi}</span> : null}
           {candidate.gaji_raw ? <span>· Gaji: {candidate.gaji_raw}</span> : null}
         </div>
       }
       headerExtra={
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <ScorePill score={candidate.score} />
-            <div className="w-36">
-              <Select
-                compact
-                aria-label="Ubah stage kandidat"
-                value={candidate.stage}
-                onChange={(e) =>
-                  onChangeStage(candidate.id, e.target.value as CandidateStage)
-                }
-              >
-                <option value="new">Baru Masuk</option>
-                <option value="shortlisted">Shortlisted</option>
-                <option value="interview">Interview</option>
-                <option value="offer">Offer</option>
-                <option value="rejected">Ditolak</option>
-              </Select>
-            </div>
-            <Button
-              variant={candidate.shortlisted ? "accent-star" : "secondary"}
-              size="sm"
-              onClick={() =>
-                onToggleShortlist(candidate.id, !candidate.shortlisted)
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-36">
+            <Select
+              compact
+              aria-label="Ubah stage kandidat"
+              value={candidate.stage}
+              onChange={(e) =>
+                onChangeStage(candidate.id, e.target.value as CandidateStage)
               }
             >
-              <Star
-                className={`h-4 w-4 ${
-                  candidate.shortlisted
-                    ? "text-amber-500 fill-amber-400"
-                    : "text-slate-400"
-                }`}
-              />
-              <span>{candidate.shortlisted ? "Shortlisted" : "Bintangi"}</span>
-            </Button>
-            <Button
-              variant={candidate.talent_pool ? "primary" : "secondary"}
-              size="sm"
-              onClick={toggleTalentPool}
+              <option value="new">Baru Masuk</option>
+              <option value="shortlisted">Shortlisted</option>
+              <option value="interview">Interview</option>
+              <option value="offer">Offer</option>
+              <option value="rejected">Ditolak</option>
+            </Select>
+          </div>
+          <Button
+            variant={candidate.shortlisted ? "accent-star" : "secondary"}
+            size="sm"
+            onClick={() =>
+              onToggleShortlist(candidate.id, !candidate.shortlisted)
+            }
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                candidate.shortlisted
+                  ? "text-amber-500 fill-amber-400"
+                  : "text-zinc-400"
+              }`}
+            />
+            <span>{candidate.shortlisted ? "Shortlisted" : "Bintangi"}</span>
+          </Button>
+          <Button
+            variant={candidate.talent_pool ? "primary" : "secondary"}
+            size="sm"
+            onClick={toggleTalentPool}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>
+              {candidate.talent_pool ? "Di Talent Pool" : "Talent Pool"}
+            </span>
+          </Button>
+        </div>
+      }
+      tabsBar={
+        <div className="flex flex-wrap items-center gap-1">
+          {(
+            [
+              ["profile", "Profil"],
+              ["cv", "Dokumen CV"],
+              ["interview", "Interview & WA"],
+              ["notes", `Catatan (${notes.length})`],
+            ] as const
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              className={`px-3 py-2 text-xs transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
+                tab === k
+                  ? "border-zinc-900 text-zinc-950 font-semibold"
+                  : "border-transparent text-zinc-500 hover:text-zinc-900"
+              }`}
             >
-              <Bookmark className="h-3.5 w-3.5" />
-              <span>
-                {candidate.talent_pool ? "Di Talent Pool" : "Talent Pool"}
-              </span>
-            </Button>
-          </div>
-
-          <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 gap-0.5">
-            {(
-              [
-                ["profile", "Profil"],
-                ["cv", "Dokumen CV"],
-                ["interview", "Interview & WA"],
-                ["notes", `Catatan (${notes.length})`],
-              ] as const
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setTab(k)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                  tab === k
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+              {lbl}
+            </button>
+          ))}
         </div>
       }
     >
@@ -1364,6 +1383,59 @@ export function CandidateDrawer({
                   >
                     <span>Simpan Jadwal ke Catatan</span>
                   </Button>
+                  {interviewDate ? (
+                    <>
+                      <a
+                        href={buildGoogleCalendarUrl({
+                          candidateName: candidate.nama,
+                          jobTitle,
+                          date: interviewDate,
+                          time: interviewTime,
+                          location: interviewLocation,
+                          phone: normalizePhone(phoneDraft || candidate.phone),
+                          email: candidate.email,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button variant="secondary" size="sm">
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          <span>Google Calendar</span>
+                        </Button>
+                      </a>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          const ics = buildIcsContent({
+                            candidateName: candidate.nama,
+                            jobTitle,
+                            date: interviewDate,
+                            time: interviewTime,
+                            location: interviewLocation,
+                            phone: normalizePhone(phoneDraft || candidate.phone),
+                            email: candidate.email,
+                          });
+                          const blob = new Blob([ics], {
+                            type: "text/calendar;charset=utf-8",
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `interview-${candidate.nama
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "-")}-${interviewDate}.ics`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                        }}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>.ics</span>
+                      </Button>
+                    </>
+                  ) : null}
                   <Button
                     variant="secondary"
                     size="sm"

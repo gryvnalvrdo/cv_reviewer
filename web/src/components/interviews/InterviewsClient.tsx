@@ -1,0 +1,374 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Calendar,
+  CalendarPlus,
+  Clock,
+  Download,
+  MapPin,
+  MessageCircle,
+} from "lucide-react";
+import { PlatformBadge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsContent,
+} from "@/lib/interview-schedule";
+import { normalizePhone } from "@/lib/normalize";
+import type { PlatformSource } from "@/lib/types";
+
+export interface ScheduledInterviewItem {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  phone: string;
+  email: string;
+  sourcePlatform: PlatformSource;
+  jobId: string;
+  jobTitle: string;
+  jobSlug: string;
+  date: string;
+  time: string;
+  location: string;
+  slotKey: string;
+  whatsappInvitedAt: string | null;
+}
+
+export interface UnscheduledInterviewCandidate {
+  id: string;
+  nama: string;
+  phone: string;
+  sourcePlatform: PlatformSource;
+  jobTitle: string;
+  jobSlug: string;
+  whatsappInvitedAt: string | null;
+}
+
+function downloadIcsFile(item: ScheduledInterviewItem) {
+  const ics = buildIcsContent({
+    candidateName: item.candidateName,
+    jobTitle: item.jobTitle,
+    date: item.date,
+    time: item.time,
+    location: item.location,
+    phone: item.phone,
+    email: item.email,
+  });
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `interview-${item.candidateName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")}-${item.date}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function formatReadableDate(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function InterviewsClient({
+  scheduled,
+  unscheduled,
+}: {
+  scheduled: ScheduledInterviewItem[];
+  unscheduled: UnscheduledInterviewCandidate[];
+}) {
+  const [showPast, setShowPast] = React.useState(false);
+
+  const today = React.useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }, []);
+
+  const conflictKeys = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of scheduled) {
+      if (s.date >= today) {
+        counts.set(s.slotKey, (counts.get(s.slotKey) || 0) + 1);
+      }
+    }
+    const conflicted = new Set<string>();
+    for (const [k, count] of counts.entries()) {
+      if (count > 1) conflicted.add(k);
+    }
+    return conflicted;
+  }, [scheduled, today]);
+
+  const upcoming = React.useMemo(
+    () =>
+      scheduled
+        .filter((s) => s.date >= today)
+        .sort((a, b) => a.slotKey.localeCompare(b.slotKey)),
+    [scheduled, today]
+  );
+
+  const past = React.useMemo(
+    () =>
+      scheduled
+        .filter((s) => s.date < today)
+        .sort((a, b) => b.slotKey.localeCompare(a.slotKey)),
+    [scheduled, today]
+  );
+
+  return (
+    <div className="w-full max-w-5xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
+            Jadwal Interview
+          </h1>
+          <p className="text-xs text-zinc-500 mt-1">
+            Pantau jadwal interview seluruh lowongan dalam satu agenda, deteksi
+            jam bentrok, dan ekspor langsung ke Google Calendar.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs font-mono-num text-zinc-600">
+          <span className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5">
+            Mendatang: <strong className="text-zinc-900">{upcoming.length}</strong>
+          </span>
+          {conflictKeys.size > 0 && (
+            <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-amber-800 font-semibold">
+              {conflictKeys.size} slot bentrok
+            </span>
+          )}
+        </div>
+      </div>
+
+      {upcoming.length === 0 && unscheduled.length === 0 && past.length === 0 ? (
+        <EmptyState
+          icon={<Calendar className="h-6 w-6" />}
+          title="Belum ada jadwal interview"
+          description="Buka profil pelamar lalu pilih tab Interview & WA untuk mencatat tanggal wawancara atau mengirim undangan WhatsApp."
+          actions={
+            <Link href="/jobs">
+              <Button variant="primary" size="sm">
+                Lihat Daftar Lowongan
+              </Button>
+            </Link>
+          }
+        />
+      ) : (
+        <>
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Agenda Mendatang &amp; Hari Ini ({upcoming.length})
+            </h2>
+
+            {upcoming.length === 0 ? (
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-500">
+                Belum ada jadwal interview yang tercatat untuk hari ini maupun
+                ke depan.
+              </div>
+            ) : (
+              <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
+                {upcoming.map((item) => {
+                  const hasConflict = conflictKeys.has(item.slotKey);
+                  const cleanPhone = normalizePhone(item.phone);
+                  const waHref = cleanPhone
+                    ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(
+                        `Halo ${item.candidateName}, mengingatkan jadwal interview posisi ${item.jobTitle} pada ${formatReadableDate(
+                          item.date
+                        )} pukul ${item.time} WITA (${item.location}).`
+                      )}`
+                    : null;
+                  const gcalHref = buildGoogleCalendarUrl({
+                    candidateName: item.candidateName,
+                    jobTitle: item.jobTitle,
+                    date: item.date,
+                    time: item.time,
+                    location: item.location,
+                    phone: cleanPhone,
+                    email: item.email,
+                  });
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-zinc-900">
+                            {item.candidateName}
+                          </span>
+                          <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+                            {item.jobTitle}
+                          </span>
+                          <PlatformBadge platform={item.sourcePlatform} />
+                          {hasConflict && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              <AlertTriangle className="h-3 w-3" />
+                              <span>Jam Bentrok</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-600">
+                          <span className="inline-flex items-center gap-1 font-medium text-zinc-800">
+                            <Calendar className="h-3.5 w-3.5 text-zinc-500" />
+                            <span>
+                              {item.date === today
+                                ? "Hari Ini"
+                                : formatReadableDate(item.date)}
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono-num">
+                            <Clock className="h-3.5 w-3.5 text-zinc-500" />
+                            <span>{item.time} WITA</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="h-3.5 w-3.5 text-zinc-500" />
+                            <span>{item.location}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <a
+                          href={gcalHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <Button variant="secondary" size="sm">
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            <span>Google Calendar</span>
+                          </Button>
+                        </a>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => downloadIcsFile(item)}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>.ics</span>
+                        </Button>
+                        {waHref ? (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Button variant="secondary" size="sm">
+                              <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>WA</span>
+                            </Button>
+                          </a>
+                        ) : null}
+                        <Link
+                          href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}`}
+                        >
+                          <Button variant="primary" size="sm">
+                            <span>Buka Profil</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {unscheduled.length > 0 && (
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Tahap Interview · Belum Ada Tanggal ({unscheduled.length})
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Kandidat ini sudah berada di tahap Interview namun tanggal
+                  wawancaranya belum dicatat di tab Interview &amp; WA.
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
+                {unscheduled.map((cand) => (
+                  <div
+                    key={cand.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-semibold text-zinc-900">
+                        {cand.nama}
+                      </span>
+                      <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-700">
+                        {cand.jobTitle}
+                      </span>
+                      <PlatformBadge platform={cand.sourcePlatform} />
+                    </div>
+                    <Link href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}>
+                      <Button variant="secondary" size="sm">
+                        <span>Atur Jadwal</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {past.length > 0 && (
+            <section className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowPast((v) => !v)}
+                className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 underline cursor-pointer"
+              >
+                {showPast
+                  ? `Sembunyikan Riwayat Selesai (${past.length})`
+                  : `Lihat Riwayat Interview Sebelumnya (${past.length})`}
+              </button>
+              {showPast && (
+                <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
+                  {past.map((item) => (
+                    <div
+                      key={item.id}
+                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-600"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-zinc-900">
+                          {item.candidateName}
+                        </span>
+                        <span>· {item.jobTitle}</span>
+                        <span>
+                          · {formatReadableDate(item.date)} ({item.time} WITA)
+                        </span>
+                      </div>
+                      <Link
+                        href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}`}
+                      >
+                        <Button variant="ghost" size="sm">
+                          <span>Buka Profil</span>
+                        </Button>
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

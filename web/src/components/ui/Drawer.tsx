@@ -11,6 +11,7 @@ export function Drawer({
   title,
   subtitle,
   headerExtra,
+  tabsBar,
   widthClass = "max-w-2xl",
   children,
 }: {
@@ -19,6 +20,7 @@ export function Drawer({
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   headerExtra?: React.ReactNode;
+  tabsBar?: React.ReactNode;
   widthClass?: string;
   children: React.ReactNode;
 }) {
@@ -48,9 +50,14 @@ export function Drawer({
           widthClass
         )}
       >
-        <div className="px-5 py-4 border-b border-zinc-200 bg-white flex items-start justify-between gap-3 shrink-0">
+        <div
+          className={cn(
+            "px-5 pt-4 bg-white flex items-start justify-between gap-3 shrink-0",
+            tabsBar ? "pb-3" : "pb-4 border-b border-zinc-200"
+          )}
+        >
           <div className="min-w-0 flex-1">
-            <div className="text-base font-bold text-zinc-900 truncate">
+            <div className="text-base font-bold text-zinc-900">
               {title}
             </div>
             {subtitle ? (
@@ -68,6 +75,12 @@ export function Drawer({
             <X className="h-4 w-4" strokeWidth={1.75} />
           </Button>
         </div>
+
+        {tabsBar ? (
+          <div className="px-5 border-b border-zinc-200 bg-white shrink-0">
+            {tabsBar}
+          </div>
+        ) : null}
 
         <div className="flex-1 overflow-y-auto custom-scroll p-5 bg-zinc-50/70">
           {children}

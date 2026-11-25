@@ -17,9 +17,13 @@ import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCar
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
+import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { createClient } from "@/lib/supabase/client";
 import type { ActivityLog, Profile, UserRole } from "@/lib/types";
+
+const LOG_PAGE_SIZE = 25;
 
 interface TokenRow {
   id: string;
@@ -75,12 +79,22 @@ export function SettingsClient({
   const [newRole, setNewRole] = React.useState<UserRole>("recruiter");
   const [creatingUser, setCreatingUser] = React.useState(false);
 
+  const [selfPassOpen, setSelfPassOpen] = React.useState(false);
+  const [selfPassNew, setSelfPassNew] = React.useState("");
+  const [selfPassConfirm, setSelfPassConfirm] = React.useState("");
+  const [savingSelfPass, setSavingSelfPass] = React.useState(false);
+
+  const [resetTarget, setResetTarget] = React.useState<Profile | null>(null);
+  const [resetPassValue, setResetPassValue] = React.useState("");
+  const [savingResetPass, setSavingResetPass] = React.useState(false);
+
   const [logs, setLogs] = React.useState<ActivityLog[]>([]);
   const [logsLoading, setLogsLoading] = React.useState(false);
   const [logsNeedsMigration, setLogsNeedsMigration] = React.useState(false);
   const [actorFilter, setActorFilter] = React.useState("all");
   const [roleFilter, setRoleFilter] = React.useState<"all" | "admin" | "recruiter">("all");
   const [logQuery, setLogQuery] = React.useState("");
+  const [logPage, setLogPage] = React.useState(1);
 
   const [cleanableCount, setCleanableCount] = React.useState<number | null>(
     null
@@ -118,6 +132,19 @@ export function SettingsClient({
         log.actor_name.toLowerCase().includes(q)
     );
   }, [logs, logQuery]);
+
+  React.useEffect(() => {
+    setLogPage(1);
+  }, [roleFilter, actorFilter, logQuery, logs.length]);
+
+  const logTotalPages = Math.max(
+    1,
+    Math.ceil(filteredLogs.length / LOG_PAGE_SIZE)
+  );
+  const pagedLogs = React.useMemo(() => {
+    const start = (logPage - 1) * LOG_PAGE_SIZE;
+    return filteredLogs.slice(start, start + LOG_PAGE_SIZE);
+  }, [filteredLogs, logPage]);
 
   async function createToken(e: React.FormEvent) {
     e.preventDefault();
@@ -215,6 +242,69 @@ export function SettingsClient({
     return true;
   }
 
+  async function handleChangeOwnPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (selfPassNew.length < 8) {
+      showToast("Kata sandi baru minimal 8 karakter.", "error");
+      return;
+    }
+    if (selfPassNew !== selfPassConfirm) {
+      showToast("Konfirmasi kata sandi tidak cocok.", "error");
+      return;
+    }
+    setSavingSelfPass(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({
+        password: selfPassNew,
+      });
+      if (error) {
+        showToast(error.message || "Gagal memperbarui kata sandi.", "error");
+        return;
+      }
+      setSelfPassOpen(false);
+      setSelfPassNew("");
+      setSelfPassConfirm("");
+      showToast("Kata sandi akun Anda berhasil diperbarui.", "success");
+    } finally {
+      setSavingSelfPass(false);
+    }
+  }
+
+  async function handleAdminResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget || resetPassValue.length < 8) {
+      showToast("Kata sandi baru minimal 8 karakter.", "error");
+      return;
+    }
+    setSavingResetPass(true);
+    try {
+      const res = await fetch("/api/team/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: resetTarget.id,
+          new_password: resetPassValue,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal mereset kata sandi.", "error");
+        return;
+      }
+      setResetTarget(null);
+      setResetPassValue("");
+      showToast(
+        `Kata sandi untuk ${resetTarget.full_name || resetTarget.email} berhasil direset.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingResetPass(false);
+    }
+  }
+
   async function runStorageCleanup() {
     setCleaningStorage(true);
     try {
@@ -304,22 +394,36 @@ export function SettingsClient({
               </h2>
             </div>
 
-            {currentUser.role === "admin" && (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="primary"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setNewFullName("");
-                  setNewEmail("");
-                  setNewPassword("");
-                  setNewRole("recruiter");
-                  setAddMemberOpen(true);
+                  setSelfPassNew("");
+                  setSelfPassConfirm("");
+                  setSelfPassOpen(true);
                 }}
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>Tambah Anggota</span>
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>Ganti Kata Sandi</span>
               </Button>
-            )}
+              {currentUser.role === "admin" && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setNewFullName("");
+                    setNewEmail("");
+                    setNewPassword("");
+                    setNewRole("recruiter");
+                    setAddMemberOpen(true);
+                  }}
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Tambah Anggota</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-zinc-200">
@@ -378,17 +482,30 @@ export function SettingsClient({
                     </div>
 
                     {currentUser.role === "admin" && m.id !== currentUser.id && (
-                      <Button
-                        variant={
-                          m.is_active ? "destructive-outline" : "secondary"
-                        }
-                        size="sm"
-                        onClick={() =>
-                          updateMember(m.id, { is_active: !m.is_active })
-                        }
-                      >
-                        {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                      </Button>
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setResetPassValue("");
+                            setResetTarget(m);
+                          }}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>Reset Sandi</span>
+                        </Button>
+                        <Button
+                          variant={
+                            m.is_active ? "destructive-outline" : "secondary"
+                          }
+                          size="sm"
+                          onClick={() =>
+                            updateMember(m.id, { is_active: !m.is_active })
+                          }
+                        >
+                          {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -509,7 +626,7 @@ export function SettingsClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200">
-                  {filteredLogs.map((log) => (
+                  {pagedLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-zinc-50">
                       <td className="py-2.5 px-4 font-mono-num text-[11px] text-zinc-500 whitespace-nowrap">
                         {new Date(log.created_at).toLocaleString("id-ID", {
@@ -536,6 +653,14 @@ export function SettingsClient({
                   ))}
                 </tbody>
               </table>
+              <Pagination
+                page={logPage}
+                totalPages={logTotalPages}
+                totalItems={filteredLogs.length}
+                itemLabel="aktivitas"
+                onPageChange={setLogPage}
+                className="rounded-none border-x-0 border-b-0 border-t"
+              />
             </div>
           )}
         </section>
@@ -797,6 +922,127 @@ export function SettingsClient({
               <option value="recruiter">HR Staff</option>
               <option value="admin">HR Admin</option>
             </Select>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={selfPassOpen}
+        onClose={() => setSelfPassOpen(false)}
+        title="Ganti Kata Sandi Akun Saya"
+        subtitle={`Perbarui kata sandi login untuk ${currentUser.email}.`}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={savingSelfPass}
+              onClick={() => setSelfPassOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingSelfPass}
+              onClick={() => {
+                const form = document.getElementById(
+                  "self-pass-form"
+                ) as HTMLFormElement | null;
+                form?.requestSubmit();
+              }}
+            >
+              Simpan Kata Sandi
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="self-pass-form"
+          autoComplete="off"
+          onSubmit={handleChangeOwnPassword}
+          className="space-y-3.5"
+        >
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Kata Sandi Baru *
+            </label>
+            <PasswordInput
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={selfPassNew}
+              onChange={(e) => setSelfPassNew(e.target.value)}
+              placeholder="Minimal 8 karakter"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Ulangi Kata Sandi Baru *
+            </label>
+            <PasswordInput
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={selfPassConfirm}
+              onChange={(e) => setSelfPassConfirm(e.target.value)}
+              placeholder="Ketik ulang kata sandi baru"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        title="Reset Kata Sandi Anggota Tim"
+        subtitle={
+          resetTarget
+            ? `Tetapkan kata sandi baru untuk ${
+                resetTarget.full_name || resetTarget.email
+              }.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={savingResetPass}
+              onClick={() => setResetTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingResetPass}
+              onClick={() => {
+                const form = document.getElementById(
+                  "reset-member-pass-form"
+                ) as HTMLFormElement | null;
+                form?.requestSubmit();
+              }}
+            >
+              Reset Kata Sandi
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="reset-member-pass-form"
+          autoComplete="off"
+          onSubmit={handleAdminResetPassword}
+          className="space-y-3.5"
+        >
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Kata Sandi Baru *
+            </label>
+            <PasswordInput
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={resetPassValue}
+              onChange={(e) => setResetPassValue(e.target.value)}
+              placeholder="Minimal 8 karakter"
+            />
           </div>
         </form>
       </Modal>

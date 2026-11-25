@@ -208,7 +208,7 @@ export function ExtensionConnectCard({
 
     setBusy(false);
     showToast(
-      "Ekstensi belum terdeteksi di Chrome. Unduh file .zip, ekstrak, lalu muat di chrome://extensions.",
+      "Ekstensi belum terdeteksi di tab ini. Jika baru saja memasang di chrome://extensions, muat ulang halaman ini (F5) lalu klik Hubungkan lagi.",
       "info"
     );
   }
@@ -453,14 +453,22 @@ export function ExtensionConnectCard({
                 atas halaman Chrome tersebut, geser tombol{" "}
                 <strong>Developer mode</strong> hingga menyala biru. Setelah itu
                 klik tombol <strong>Load unpacked</strong> di pojok kiri atas,
-                lalu pilih folder{" "}
-                <strong className="font-mono-num">cv-reviewer-extension</strong>{" "}
-                (pastikan di dalam folder tersebut langsung terlihat file{" "}
-                <code className="font-mono-num">manifest.json</code>).
+                lalu <strong>pilih foldernya</strong> (
+                <strong className="font-mono-num">cv-reviewer-extension</strong>
+                ), bukan file{" "}
+                <code className="font-mono-num">manifest.json</code>. Jika hasil
+                Extract All membentuk folder ganda{" "}
+                <code className="font-mono-num">cv-reviewer-extension</code> di
+                dalam{" "}
+                <code className="font-mono-num">cv-reviewer-extension</code>,
+                klik folder bagian dalam lalu tekan{" "}
+                <strong>Select Folder</strong>.
               </li>
               <li>
                 <strong>Hubungkan &amp; Mulai Tarik Pelamar:</strong> Kembali ke
-                tab web ini lalu klik{" "}
+                tab web ini, muat ulang halaman sekali (tekan{" "}
+                <code className="font-mono-num">F5</code> bila tab sudah dibuka
+                sebelum memasang ekstensi), lalu klik{" "}
                 <strong>Hubungkan Ekstensi Chrome (1 Klik)</strong>. Setelah
                 status berubah menjadi <strong>Terhubung</strong>, buka daftar
                 pelamar di <strong>Glints</strong> atau{" "}

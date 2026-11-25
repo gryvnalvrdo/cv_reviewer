@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const PROTECTED_PREFIXES = [
   "/jobs",
   "/candidates",
+  "/interviews",
   "/import",
   "/panduan",
   "/settings",

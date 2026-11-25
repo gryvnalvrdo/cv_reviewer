@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Briefcase,
+  Calendar,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -27,6 +28,7 @@ const ROLE_LABEL: Record<Profile["role"], string> = {
 const NAV_ITEMS = [
   { href: "/jobs", label: "Lowongan", icon: Briefcase },
   { href: "/candidates", label: "Semua Pelamar", icon: Users },
+  { href: "/interviews", label: "Jadwal Interview", icon: Calendar },
   { href: "/import", label: "Tambah CV", icon: Upload },
   { href: "/settings", label: "Pengaturan", icon: Settings },
 ];

@@ -3,7 +3,7 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,12 +16,15 @@ import {
   Columns3,
   Copy,
   Download,
+  ExternalLink,
+  History,
   LayoutList,
   MapPin,
   MessageCircle,
   MoreHorizontal,
   Paperclip,
   Search,
+  Share2,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -31,14 +34,16 @@ import {
   Zap,
 } from "lucide-react";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
-import { PlatformBadge, StagePill } from "@/components/ui/Badge";
+import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { GuideDropdown } from "@/components/ui/GuideDropdown";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
-import { mergeCriteria } from "@/lib/constants";
+import { mergeCriteria, PLATFORM_META } from "@/lib/constants";
 import {
   buildCandidateMetaLine,
   extractCampusName,
@@ -91,6 +96,7 @@ const KanbanPipelineView = dynamic(
 );
 
 type DisplayMode = "list" | "kanban" | "focus";
+type CriteriaFitMode = "matched70" | "strict" | "all";
 type ScoreTier = "all" | "high" | "mid" | "low";
 type StagePreset =
   | "all"
@@ -105,42 +111,13 @@ function formatFitSummary(
   reasons: ScoredCandidate["reasons"]
 ): { allMatched: boolean; text: string } {
   if (reasons.length === 0) {
-    return { allMatched: true, text: "Belum ada syarat aktif" };
+    return { allMatched: true, text: "Belum ada syarat" };
   }
   const passedCount = reasons.filter((r) => r.passed).length;
-  if (passedCount === reasons.length) {
-    return { allMatched: true, text: `${passedCount}/${reasons.length} syarat` };
-  }
-  const firstFailed = reasons.find((r) => !r.passed)?.text || "";
-  const shortReason = firstFailed
-    .replace(/^✗\s*/, "")
-    .replace(/\[.*?\]\s*/, "")
-    .split(":")[0]
-    .trim();
   return {
-    allMatched: false,
-    text: `${passedCount}/${reasons.length} syarat${
-      shortReason ? ` · Kurang ${shortReason}` : ""
-    }`,
+    allMatched: passedCount === reasons.length,
+    text: `${passedCount}/${reasons.length} syarat`,
   };
-}
-
-function getPageNumbers(
-  current: number,
-  total: number
-): Array<number | "ellipsis"> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  const pages: Array<number | "ellipsis"> = [1];
-  const left = Math.max(2, current - 1);
-  const right = Math.min(total - 1, current + 1);
-
-  if (left > 2) pages.push("ellipsis");
-  for (let p = left; p <= right; p++) pages.push(p);
-  if (right < total - 1) pages.push("ellipsis");
-  pages.push(total);
-  return pages;
 }
 
 export function ScreeningWorkspace({
@@ -149,14 +126,20 @@ export function ScreeningWorkspace({
   initialPresets,
   initialCandidateId = null,
   allJobs = [],
+  crossJobByHash = {},
 }: {
   job: JobRecord;
   initialCandidates: CandidateRecord[];
   initialPresets: ScreeningPreset[];
   initialCandidateId?: string | null;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
+  crossJobByHash?: Record<
+    string,
+    Array<{ jobTitle: string; stage: CandidateStage }>
+  >;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { showToast } = useToast();
   const [candidates, setCandidates] =
     React.useState<CandidateRecord[]>(initialCandidates);
@@ -165,33 +148,86 @@ export function ScreeningWorkspace({
   const [criteria, setCriteria] = React.useState<ScreeningCriteria>(() =>
     mergeCriteria(job.criteria)
   );
-  const [savedCriteriaJson, setSavedCriteriaJson] = React.useState(() =>
+  const lastSavedCriteriaRef = React.useRef<string>(
     JSON.stringify(mergeCriteria(job.criteria))
   );
-  const hasUnsavedChanges = React.useMemo(
-    () => JSON.stringify(criteria) !== savedCriteriaJson,
-    [criteria, savedCriteriaJson]
-  );
+  const [criteriaSaveStatus, setCriteriaSaveStatus] = React.useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
 
-  const [displayMode, setDisplayMode] = React.useState<DisplayMode>("list");
+  const [displayMode, setDisplayMode] = React.useState<DisplayMode>(() => {
+    const m = searchParams.get("view");
+    return m === "kanban" || m === "focus" ? m : "list";
+  });
+  const [criteriaFitMode, setCriteriaFitMode] = React.useState<CriteriaFitMode>(
+    () => {
+      const f = searchParams.get("fit");
+      if (f === "matched70" || f === "strict" || f === "all") return f;
+      const initEval = rankAndFilterCandidates(
+        initialCandidates,
+        mergeCriteria(job.criteria),
+        { applyTopN: false }
+      );
+      if (initEval.activeMaxPoints > 0 && initEval.passedWeightedCount > 0) {
+        return "matched70";
+      }
+      return "all";
+    }
+  );
   const [showCriteria, setShowCriteria] = React.useState(false);
   const [showQuickGuide, setShowQuickGuide] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [actionsOpen, setActionsOpen] = React.useState(false);
   const actionsRef = React.useRef<HTMLDivElement | null>(null);
-  const [scoreTier, setScoreTier] = React.useState<ScoreTier>("all");
-  const [stagePreset, setStagePreset] = React.useState<StagePreset>("all");
-  const [quickCap, setQuickCap] = React.useState<0 | 10 | 25 | 50>(0);
+  const [scoreTier, setScoreTier] = React.useState<ScoreTier>(() => {
+    const t = searchParams.get("tier");
+    return t === "high" || t === "mid" || t === "low" ? t : "all";
+  });
+  const [stagePreset, setStagePreset] = React.useState<StagePreset>(() => {
+    const s = searchParams.get("stage");
+    return s === "new" ||
+      s === "shortlisted" ||
+      s === "interview" ||
+      s === "offer" ||
+      s === "rejected" ||
+      s === "talent_pool"
+      ? s
+      : "all";
+  });
+  const [quickCap, setQuickCap] = React.useState<0 | 10 | 25 | 50>(() => {
+    const cap = Number(searchParams.get("cap") || "0");
+    return cap === 10 || cap === 25 || cap === 50 ? cap : 0;
+  });
   const [pageSize, setPageSize] = React.useState<20 | 50 | 100>(20);
-  const [platformFilter, setPlatformFilter] = React.useState("all");
-  const [campusFilter, setCampusFilter] = React.useState("all");
-  const [onlyWithCv, setOnlyWithCv] = React.useState(false);
-  const [onlyInBudget, setOnlyInBudget] = React.useState(false);
-  const [quickQuery, setQuickQuery] = React.useState("");
+  const [platformFilter, setPlatformFilter] = React.useState(
+    () => searchParams.get("platform") || "all"
+  );
+  const [campusFilter, setCampusFilter] = React.useState(
+    () => searchParams.get("campus") || "all"
+  );
+  const [onlyWithCv, setOnlyWithCv] = React.useState(
+    () => searchParams.get("cv") === "1"
+  );
+  const [onlyInBudget, setOnlyInBudget] = React.useState(
+    () => searchParams.get("budget") === "1"
+  );
+  const [onlyUninvitedWa, setOnlyUninvitedWa] = React.useState(
+    () => searchParams.get("unwa") === "1"
+  );
+  const [quickQuery, setQuickQuery] = React.useState(
+    () => searchParams.get("q") || ""
+  );
   const [sortBy, setSortBy] = React.useState<
     "score" | "exp" | "salary" | "active"
-  >("score");
-  const [page, setPage] = React.useState(1);
+  >(() => {
+    const s = searchParams.get("sort");
+    return s === "exp" || s === "salary" || s === "active" ? s : "score";
+  });
+  const [page, setPage] = React.useState(() => {
+    const p = Number.parseInt(searchParams.get("page") || "1", 10);
+    return Number.isFinite(p) && p >= 1 ? p : 1;
+  });
+  const hasHydratedPageRef = React.useRef(false);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const [confirmRejectLow, setConfirmRejectLow] = React.useState(false);
@@ -206,7 +242,11 @@ export function ScreeningWorkspace({
       : null
   );
   const [compareOpen, setCompareOpen] = React.useState(false);
-  const [savingCriteria, setSavingCriteria] = React.useState(false);
+  const [shareModalOpen, setShareModalOpen] = React.useState(false);
+  const [shareDays, setShareDays] = React.useState<3 | 7 | 14>(7);
+  const [shareUrl, setShareUrl] = React.useState("");
+  const [generatingShare, setGeneratingShare] = React.useState(false);
+  const [copiedShare, setCopiedShare] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
 
@@ -235,13 +275,15 @@ export function ScreeningWorkspace({
     (sortBy !== "score" ? 1 : 0) +
     (displayMode === "list" && quickCap !== 0 ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
-    (onlyInBudget && criteria.max_salary_rp > 0 ? 1 : 0);
+    (onlyInBudget && criteria.max_salary_rp > 0 ? 1 : 0) +
+    (onlyUninvitedWa ? 1 : 0);
 
   const {
     allScored,
     filtered: baseFiltered,
     activeMaxPoints,
     passedWeightedCount,
+    perfect100Count,
   } = React.useMemo(
     () =>
       rankAndFilterCandidates(candidates, criteria, {
@@ -253,6 +295,16 @@ export function ScreeningWorkspace({
       }),
     [candidates, criteria, quickQuery, platformFilter]
   );
+
+  const criteriaFiltered = React.useMemo(() => {
+    if (activeMaxPoints > 0 && criteriaFitMode === "matched70") {
+      return baseFiltered.filter((c) => c.score >= 70);
+    }
+    if (activeMaxPoints > 0 && criteriaFitMode === "strict") {
+      return baseFiltered.filter((c) => c.allPassed);
+    }
+    return baseFiltered;
+  }, [baseFiltered, activeMaxPoints, criteriaFitMode]);
 
   const tierCounts = React.useMemo(() => {
     let high = 0;
@@ -272,7 +324,7 @@ export function ScreeningWorkspace({
 
   const stageCounts = React.useMemo(() => {
     const counts = {
-      all: allScored.length,
+      all: criteriaFiltered.length,
       new: 0,
       shortlisted: 0,
       interview: 0,
@@ -280,7 +332,7 @@ export function ScreeningWorkspace({
       rejected: 0,
       talentPool: 0,
     };
-    for (const c of allScored) {
+    for (const c of criteriaFiltered) {
       if (c.stage === "new") counts.new += 1;
       if (c.shortlisted) counts.shortlisted += 1;
       if (c.stage === "interview") counts.interview += 1;
@@ -289,7 +341,7 @@ export function ScreeningWorkspace({
       if (c.talent_pool) counts.talentPool += 1;
     }
     return counts;
-  }, [allScored]);
+  }, [criteriaFiltered]);
 
   const detectedCampuses = React.useMemo(() => {
     const counts = new Map<string, number>();
@@ -306,19 +358,24 @@ export function ScreeningWorkspace({
   }, [allScored]);
 
   const withCvCount = React.useMemo(
-    () => allScored.filter((c) => Boolean(c.cv_file_path)).length,
-    [allScored]
+    () => criteriaFiltered.filter((c) => Boolean(c.cv_file_path)).length,
+    [criteriaFiltered]
   );
 
   const inBudgetCount = React.useMemo(() => {
     if (!(criteria.max_salary_rp > 0)) return 0;
-    return allScored.filter(
+    return criteriaFiltered.filter(
       (c) => Number(c.gaji_rp || 0) === 0 || Number(c.gaji_rp) <= criteria.max_salary_rp
     ).length;
-  }, [allScored, criteria.max_salary_rp]);
+  }, [criteriaFiltered, criteria.max_salary_rp]);
+
+  const uninvitedWaCount = React.useMemo(
+    () => criteriaFiltered.filter((c) => !c.whatsapp_invited_at).length,
+    [criteriaFiltered]
+  );
 
   const filtered = React.useMemo(() => {
-    let list = baseFiltered;
+    let list = criteriaFiltered;
     if (scoreTier === "high") {
       list = list.filter((c) => c.score >= 80);
     } else if (scoreTier === "mid") {
@@ -349,6 +406,9 @@ export function ScreeningWorkspace({
         (c) => Number(c.gaji_rp || 0) === 0 || Number(c.gaji_rp) <= criteria.max_salary_rp
       );
     }
+    if (onlyUninvitedWa) {
+      list = list.filter((c) => !c.whatsapp_invited_at);
+    }
     if (campusFilter !== "all") {
       list = list.filter(
         (c) =>
@@ -378,11 +438,12 @@ export function ScreeningWorkspace({
     }
     return list;
   }, [
-    baseFiltered,
+    criteriaFiltered,
     scoreTier,
     stagePreset,
     onlyWithCv,
     onlyInBudget,
+    onlyUninvitedWa,
     campusFilter,
     criteria.max_salary_rp,
     sortBy,
@@ -392,12 +453,18 @@ export function ScreeningWorkspace({
   ]);
 
   React.useEffect(() => {
+    if (!hasHydratedPageRef.current) {
+      hasHydratedPageRef.current = true;
+      return;
+    }
     setPage(1);
   }, [
+    criteriaFitMode,
     platformFilter,
     campusFilter,
     onlyWithCv,
     onlyInBudget,
+    onlyUninvitedWa,
     quickQuery,
     scoreTier,
     stagePreset,
@@ -405,6 +472,46 @@ export function ScreeningWorkspace({
     pageSize,
     sortBy,
     criteria.top_n,
+  ]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (activeCandidateId) params.set("candidate", activeCandidateId);
+    if (displayMode !== "list") params.set("view", displayMode);
+    if (criteriaFitMode !== "all") params.set("fit", criteriaFitMode);
+    if (stagePreset !== "all") params.set("stage", stagePreset);
+    if (scoreTier !== "all") params.set("tier", scoreTier);
+    if (platformFilter !== "all") params.set("platform", platformFilter);
+    if (campusFilter !== "all") params.set("campus", campusFilter);
+    if (sortBy !== "score") params.set("sort", sortBy);
+    if (quickCap > 0) params.set("cap", String(quickCap));
+    if (onlyWithCv) params.set("cv", "1");
+    if (onlyInBudget) params.set("budget", "1");
+    if (onlyUninvitedWa) params.set("unwa", "1");
+    if (quickQuery.trim()) params.set("q", quickQuery.trim());
+    if (page > 1) params.set("page", String(page));
+
+    const qs = params.toString();
+    const targetUrl = qs
+      ? `${window.location.pathname}?${qs}`
+      : window.location.pathname;
+    window.history.replaceState(null, "", targetUrl);
+  }, [
+    activeCandidateId,
+    displayMode,
+    criteriaFitMode,
+    stagePreset,
+    scoreTier,
+    platformFilter,
+    campusFilter,
+    sortBy,
+    quickCap,
+    onlyWithCv,
+    onlyInBudget,
+    onlyUninvitedWa,
+    quickQuery,
+    page,
   ]);
 
   React.useEffect(() => {
@@ -422,6 +529,15 @@ export function ScreeningWorkspace({
   const highlightKeywords = React.useMemo(
     () => getActiveHighlightKeywords(criteria, quickQuery),
     [criteria, quickQuery]
+  );
+
+  const rowHighlightKeywords = React.useMemo(
+    () =>
+      quickQuery
+        .trim()
+        .split(/\s+/)
+        .filter((s) => s.length >= 2),
+    [quickQuery]
   );
 
   const starredCandidates = React.useMemo(
@@ -599,29 +715,61 @@ export function ScreeningWorkspace({
     }
   }
 
-  async function handleSaveCriteriaToJob() {
-    setSavingCriteria(true);
+  const saveCriteriaNow = React.useCallback(
+    async (targetCriteria: ScreeningCriteria) => {
+      const serialized = JSON.stringify(targetCriteria);
+      if (serialized === lastSavedCriteriaRef.current) return;
+      setCriteriaSaveStatus("saving");
+      try {
+        const res = await fetch(`/api/jobs/${job.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ criteria: targetCriteria }),
+        });
+        if (!res.ok) {
+          setCriteriaSaveStatus("error");
+          return;
+        }
+        lastSavedCriteriaRef.current = serialized;
+        setCriteriaSaveStatus("saved");
+      } catch {
+        setCriteriaSaveStatus("error");
+      }
+    },
+    [job.id]
+  );
+
+  React.useEffect(() => {
+    const serialized = JSON.stringify(criteria);
+    if (serialized === lastSavedCriteriaRef.current) return;
+    const timer = window.setTimeout(() => {
+      void saveCriteriaNow(criteria);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [criteria, saveCriteriaNow]);
+
+  async function handleGenerateShareLink() {
+    setGeneratingShare(true);
+    setShareUrl("");
     try {
-      const res = await fetch(`/api/jobs/${job.id}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/jobs/${job.id}/share-shortlist`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ criteria }),
+        body: JSON.stringify({
+          expires_days: shareDays,
+          candidate_ids: starredCandidates.map((c) => c.id),
+        }),
       });
-      if (!res.ok) {
-        const d = await res.json();
-        showToast(d.error || "Gagal menyimpan kriteria.", "error");
+      const data = await res.json();
+      if (!res.ok || !data.token) {
+        showToast(data.error || "Gagal membuat tautan review.", "error");
         return;
       }
-      setSavedCriteriaJson(JSON.stringify(criteria));
-      router.refresh();
-      showToast(
-        `Syarat screening tersimpan ke lowongan "${job.title}".`,
-        "success"
-      );
+      setShareUrl(`${window.location.origin}/share/${data.token}`);
     } catch {
-      showToast("Gagal menyimpan kriteria.", "error");
+      showToast("Gagal menghubungi server.", "error");
     } finally {
-      setSavingCriteria(false);
+      setGeneratingShare(false);
     }
   }
 
@@ -692,6 +840,7 @@ export function ScreeningWorkspace({
     setCampusFilter("all");
     setOnlyWithCv(false);
     setOnlyInBudget(false);
+    setOnlyUninvitedWa(false);
     setSortBy("score");
     setQuickQuery("");
   }
@@ -762,11 +911,10 @@ export function ScreeningWorkspace({
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>Kriteria</span>
-            {hasUnsavedChanges ? (
-              <span
-                title="Ada perubahan syarat yang belum disimpan"
-                className="h-2 w-2 rounded-full bg-amber-400"
-              />
+            {activeMaxPoints > 0 ? (
+              <span className="font-mono-num text-[11px] opacity-75">
+                · {passedWeightedCount} cocok
+              </span>
             ) : null}
           </Button>
 
@@ -809,19 +957,34 @@ export function ScreeningWorkspace({
                 </Link>
 
                 {starredCandidates.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCompareOpen(true);
-                      setActionsOpen(false);
-                    }}
-                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer"
-                  >
-                    <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />
-                    <span>
-                      Bandingkan Shortlist ({starredCandidates.length})
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompareOpen(true);
+                        setActionsOpen(false);
+                      }}
+                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer"
+                    >
+                      <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />
+                      <span>
+                        Bandingkan Shortlist ({starredCandidates.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShareUrl("");
+                        setCopiedShare(false);
+                        setShareModalOpen(true);
+                        setActionsOpen(false);
+                      }}
+                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-zinc-500" />
+                      <span>Bagikan Shortlist ke Manager</span>
+                    </button>
+                  </>
                 )}
 
                 <button
@@ -884,10 +1047,12 @@ export function ScreeningWorkspace({
           onChange={setCriteria}
           activeMaxPoints={activeMaxPoints}
           presets={presets}
-          onSaveToJob={handleSaveCriteriaToJob}
-          savingJobCriteria={savingCriteria}
+          saveStatus={criteriaSaveStatus}
+          onRetrySave={() => void saveCriteriaNow(criteria)}
           onSavePreset={handleSavePreset}
-          hasUnsavedChanges={hasUnsavedChanges}
+          totalCandidates={allScored.length}
+          matchedCount={passedWeightedCount}
+          strictCount={perfect100Count}
         />
       )}
 
@@ -929,6 +1094,60 @@ export function ScreeningWorkspace({
 
       {displayMode !== "focus" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+          <div className="px-3.5 py-2 border-b border-zinc-100 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            {activeMaxPoints > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-zinc-500 mr-1">
+                  Saringan Kriteria:
+                </span>
+                {(
+                  [
+                    ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
+                    ["strict", `Cocok 100% (${perfect100Count})`],
+                    ["all", `Semua (${allScored.length})`],
+                  ] as const
+                ).map(([fitKey, fitLabel]) => (
+                  <button
+                    key={fitKey}
+                    type="button"
+                    onClick={() => setCriteriaFitMode(fitKey)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                      criteriaFitMode === fitKey
+                        ? fitKey === "all"
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-emerald-700 text-white border-emerald-700"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    {fitLabel}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                <span>
+                  Belum ada kriteria aktif · menampilkan semua{" "}
+                  <strong className="font-mono-num text-zinc-800">
+                    {allScored.length}
+                  </strong>{" "}
+                  pelamar.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCriteria(true)}
+                  className="font-semibold text-zinc-900 underline cursor-pointer"
+                >
+                  Atur Kriteria
+                </button>
+              </div>
+            )}
+
+            <span className="text-[11px] text-zinc-500 font-mono-num">
+              Ditampilkan: <strong className="text-zinc-900">{filtered.length}</strong>{" "}
+              dari {allScored.length} pelamar
+            </span>
+          </div>
+
           <div className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1">
               {(
@@ -1142,6 +1361,18 @@ export function ScreeningWorkspace({
                       <span>Sesuai Budget Gaji ({inBudgetCount})</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setOnlyUninvitedWa((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      onlyUninvitedWa
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    <MessageCircle className="h-3 w-3" />
+                    <span>Belum Dihubungi WA ({uninvitedWaCount})</span>
+                  </button>
                 </div>
 
                 {activeFilterCount > 0 && (
@@ -1209,6 +1440,16 @@ export function ScreeningWorkspace({
                   <X className="h-3 w-3" />
                 </button>
               )}
+              {onlyUninvitedWa && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyUninvitedWa(false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>Belum Dihubungi WA</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={resetAllFilters}
@@ -1255,22 +1496,24 @@ export function ScreeningWorkspace({
           title="Tidak ada pelamar yang sesuai filter"
           description="Coba ubah filter skor, tahap, atau kosongkan kata kunci pencarian."
           actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setScoreTier("all");
-                setStagePreset("all");
-                setQuickCap(0);
-                setPlatformFilter("all");
-                setCampusFilter("all");
-                setOnlyWithCv(false);
-                setOnlyInBudget(false);
-                setQuickQuery("");
-              }}
-            >
-              Reset Filter Tampilan
-            </Button>
+            <>
+              {criteriaFitMode !== "all" && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setCriteriaFitMode("all")}
+                >
+                  Tampilkan Semua Pelamar ({allScored.length})
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={resetAllFilters}
+              >
+                Reset Filter Tampilan
+              </Button>
+            </>
           }
         />
       ) : displayMode === "focus" ? (
@@ -1377,7 +1620,7 @@ export function ScreeningWorkspace({
                       : 0;
                     return bMatch - aMatch;
                   })
-                  .slice(0, 3);
+                  .slice(0, 2);
 
                 const scoreBadgeCls =
                   c.score >= 75
@@ -1438,7 +1681,7 @@ export function ScreeningWorkspace({
                         <span className="text-sm font-semibold text-zinc-900 group-hover:underline truncate max-w-full">
                           {c.nama}
                         </span>
-                        <StagePill stage={c.stage} />
+                        {c.stage !== "new" && <StagePill stage={c.stage} />}
                         {c.cv_file_path ? (
                           <span
                             title="Ada lampiran CV PDF/DOCX"
@@ -1458,6 +1701,23 @@ export function ScreeningWorkspace({
                             <span>Sudah WA</span>
                           </span>
                         ) : null}
+                        {(crossJobByHash[c.dedup_hash] || []).length > 0 ? (
+                          <span
+                            title={(crossJobByHash[c.dedup_hash] || [])
+                              .map((h) => `${h.jobTitle} (${h.stage})`)
+                              .join(", ")}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                          >
+                            <History className="h-2.5 w-2.5" />
+                            <span>
+                              Pernah melamar:{" "}
+                              {crossJobByHash[c.dedup_hash][0].jobTitle}
+                              {crossJobByHash[c.dedup_hash].length > 1
+                                ? ` +${crossJobByHash[c.dedup_hash].length - 1}`
+                                : ""}
+                            </span>
+                          </span>
+                        ) : null}
                         {c.talent_pool ? (
                           <span
                             title="Masuk Talent Pool"
@@ -1466,55 +1726,54 @@ export function ScreeningWorkspace({
                             <Bookmark className="h-3.5 w-3.5" />
                           </span>
                         ) : null}
-                        {c.redFlags.slice(0, 2).map((rf) => (
+                        {c.redFlags.length > 0 && (
                           <span
-                            key={rf.code}
-                            title={rf.detail}
+                            title={c.redFlags.map((rf) => rf.detail).join(" · ")}
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-rose-50 text-rose-700 border border-rose-200"
                           >
                             <AlertTriangle className="h-2.5 w-2.5" />
-                            <span>{rf.label}</span>
+                            <span>
+                              {c.redFlags[0].label}
+                              {c.redFlags.length > 1
+                                ? ` +${c.redFlags.length - 1}`
+                                : ""}
+                            </span>
                           </span>
-                        ))}
+                        )}
                       </div>
 
-                      <div className="text-xs text-zinc-700 truncate">
+                      <div className="text-xs text-zinc-600 truncate">
                         <HighlightText
                           text={`${roleSummary} · ${eduSummary}`}
-                          keywords={highlightKeywords}
+                          keywords={rowHighlightKeywords}
                         />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
                         {metaLine ? (
                           <span>
                             <HighlightText
                               text={metaLine}
-                              keywords={highlightKeywords}
+                              keywords={rowHighlightKeywords}
                             />
                           </span>
                         ) : null}
-                        <PlatformBadge
-                          platform={c.source_platform}
-                          secondaryCount={(c.secondary_sources || []).length}
-                        />
-                        {shownSkills.map((skill, sIdx) => {
-                          const matched = highlightKeywords.some((kw) =>
-                            matchKeywordInText(skill, kw)
-                          );
-                          return (
-                            <span
-                              key={`${skill}-${sIdx}`}
-                              className={`px-1.5 py-0.5 rounded border text-[11px] ${
-                                matched
-                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200 font-medium"
-                                  : "bg-zinc-100 text-zinc-600 border-zinc-200"
-                              }`}
-                            >
-                              {skill}
-                            </span>
-                          );
-                        })}
+                        <span>
+                          ·{" "}
+                          {PLATFORM_META[c.source_platform]?.label ||
+                            c.source_platform}
+                          {(c.secondary_sources || []).length > 0
+                            ? ` +${c.secondary_sources.length}`
+                            : ""}
+                        </span>
+                        {shownSkills.map((skill, sIdx) => (
+                          <span
+                            key={`${skill}-${sIdx}`}
+                            className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px]"
+                          >
+                            {skill}
+                          </span>
+                        ))}
                         <span
                           className={`inline-flex items-center gap-1 ${
                             fitSummary.allMatched
@@ -1580,62 +1839,13 @@ export function ScreeningWorkspace({
             </div>
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs">
-              <span className="text-zinc-500">
-                Halaman{" "}
-                <strong className="font-mono-num text-zinc-900">{page}</strong>{" "}
-                dari{" "}
-                <strong className="font-mono-num text-zinc-900">
-                  {totalPages}
-                </strong>
-              </span>
-
-              <div className="flex flex-wrap items-center gap-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Sebelumnya
-                </Button>
-
-                {getPageNumbers(page, totalPages).map((item, idx) =>
-                  item === "ellipsis" ? (
-                    <span
-                      key={`e-${idx}`}
-                      className="px-1.5 text-zinc-400 font-mono-num"
-                    >
-                      ...
-                    </span>
-                  ) : (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => setPage(item)}
-                      className={`h-8 min-w-8 px-2 rounded-lg font-mono-num text-xs transition cursor-pointer ${
-                        page === item
-                          ? "bg-zinc-900 text-white font-semibold"
-                          : "bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
-                      }`}
-                    >
-                      {item}
-                    </button>
-                  )
-                )}
-
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Berikutnya
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            itemLabel="pelamar"
+            onPageChange={setPage}
+          />
         </div>
       )}
 
@@ -1775,6 +1985,107 @@ export function ScreeningWorkspace({
         onChangeStage={handleChangeStage}
         onExportStarred={() => handleExportExcel(starredCandidates)}
       />
+
+      <Modal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        title="Bagikan Daftar Shortlist ke Manager"
+        subtitle={`Kirim tautan aman read-only berisi ${starredCandidates.length} kandidat Shortlist tanpa perlu membuat akun login untuk Manager.`}
+        footer={
+          <Button variant="secondary" onClick={() => setShareModalOpen(false)}>
+            Tutup
+          </Button>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="space-y-1.5">
+            <label className="font-medium text-zinc-700 block">
+              Masa Berlaku Tautan
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {([3, 7, 14] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => {
+                    setShareDays(days);
+                    setShareUrl("");
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition ${
+                    shareDays === days
+                      ? "bg-zinc-900 text-white border-zinc-900"
+                      : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                  }`}
+                >
+                  {days} Hari
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Button
+            variant="primary"
+            size="md"
+            loading={generatingShare}
+            onClick={handleGenerateShareLink}
+          >
+            <Share2 className="h-4 w-4" />
+            <span>Buat Tautan Review ({starredCandidates.length} Kandidat)</span>
+          </Button>
+
+          {shareUrl ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-2.5">
+              <div className="font-semibold text-emerald-900">
+                Tautan siap dibagikan ke User / Manager:
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  compact
+                  readOnly
+                  value={shareUrl}
+                  className="font-mono-num bg-white"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setCopiedShare(true);
+                    showToast("Tautan shortlist disalin.", "success");
+                  }}
+                >
+                  {copiedShare ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedShare ? "Tersalin" : "Salin"}</span>
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a href={shareUrl} target="_blank" rel="noopener noreferrer">
+                  <Button variant="secondary" size="sm">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Pratinjau Halaman Manager</span>
+                  </Button>
+                </a>
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                    `Halo Bapak/Ibu, berikut daftar kandidat Shortlist untuk posisi ${job.title} (${starredCandidates.length} kandidat): ${shareUrl}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button variant="secondary" size="sm">
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>Kirim via WhatsApp</span>
+                  </Button>
+                </a>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
     </div>
   );
 }

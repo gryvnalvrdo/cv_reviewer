@@ -104,7 +104,7 @@ export const DEFAULT_WEIGHTS: ScreeningWeights = {
 };
 
 export const DEFAULT_CRITERIA: ScreeningCriteria = {
-  top_n: 20,
+  top_n: 0,
   max_salary_rp: 0,
   min_exp_years: 0,
   min_age: 0,

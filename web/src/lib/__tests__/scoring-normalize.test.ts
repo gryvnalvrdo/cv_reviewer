@@ -16,6 +16,15 @@ import {
 } from "../normalize";
 import { detectCandidateRedFlags } from "../redflags";
 import { mergeCriteria } from "../constants";
+import {
+  buildGoogleCalendarUrl,
+  formatInterviewScheduleNote,
+  parseInterviewScheduleNote,
+} from "../interview-schedule";
+import {
+  createShortlistShareToken,
+  verifyShortlistShareToken,
+} from "../share-token";
 import type { CandidateRecord } from "../types";
 
 function makeCandidate(overrides: Partial<CandidateRecord> = {}): CandidateRecord {
@@ -175,5 +184,46 @@ describe("normalization, red-flags & security", () => {
     assert.ok(codes.includes("job_hopper"));
     assert.ok(codes.includes("career_gap"));
     assert.ok(codes.includes("over_budget"));
+  });
+
+  it("parses interview schedules, builds calendar URLs, and verifies shortlist share tokens", () => {
+    const note = formatInterviewScheduleNote("2026-12-01", "10:30", "Google Meet");
+    const parsed = parseInterviewScheduleNote(note);
+    assert.ok(parsed);
+    assert.equal(parsed.date, "2026-12-01");
+    assert.equal(parsed.time, "10:30");
+    assert.equal(parsed.location, "Google Meet");
+    assert.equal(parsed.slotKey, "2026-12-01|10:30");
+
+    const calUrl = buildGoogleCalendarUrl({
+      candidateName: "Siti Rahma",
+      jobTitle: "Finance & Accounting",
+      date: "2026-12-01",
+      time: "10:30",
+      location: "Kantor Makassar",
+    });
+    assert.ok(calUrl.includes("calendar.google.com/calendar/render"));
+    assert.ok(calUrl.includes("ctz=Asia%2FMakassar"));
+
+    const token = createShortlistShareToken({
+      j: "11111111-1111-1111-1111-111111111111",
+      ids: ["22222222-2222-2222-2222-222222222222"],
+      exp: Date.now() + 60_000,
+      by: "Rina HR",
+    });
+    const ok = verifyShortlistShareToken(token);
+    assert.equal(ok.ok, true);
+
+    const tampered = verifyShortlistShareToken(`${token}x`);
+    assert.equal(tampered.ok, false);
+
+    const expiredToken = createShortlistShareToken({
+      j: "11111111-1111-1111-1111-111111111111",
+      ids: ["22222222-2222-2222-2222-222222222222"],
+      exp: Date.now() - 1_000,
+      by: "Rina HR",
+    });
+    const expired = verifyShortlistShareToken(expiredToken);
+    assert.equal(expired.ok, false);
   });
 });

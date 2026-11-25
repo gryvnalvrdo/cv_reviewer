@@ -7,6 +7,7 @@ import { PlatformBadge, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Select } from "@/components/ui/Input";
+import { Pagination } from "@/components/ui/Pagination";
 import { extractCleanEducation } from "@/lib/format";
 import type { CandidateRecord, JobRecord } from "@/lib/types";
 
@@ -160,7 +161,7 @@ export function GlobalCandidatesClient({
                     <th className="py-3 px-4">Platform</th>
                     <th className="py-3 px-4">Tahap</th>
                     <th className="py-3 px-4">Pendidikan &amp; Pengalaman</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    <th className="py-3 px-4 text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200 text-xs">
@@ -223,7 +224,7 @@ export function GlobalCandidatesClient({
                                 : "Belum diisi")}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-center">
                           {job ? (
                             <Link href={`/jobs/${job.slug}?candidate=${c.id}`}>
                               <Button variant="secondary" size="sm">
@@ -241,37 +242,13 @@ export function GlobalCandidatesClient({
             </div>
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs">
-              <span className="text-zinc-500">
-                Halaman{" "}
-                <strong className="font-mono-num text-zinc-900">{page}</strong>{" "}
-                dari{" "}
-                <strong className="font-mono-num text-zinc-900">
-                  {totalPages}
-                </strong>{" "}
-                ({filtered.length} pelamar)
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Sebelumnya
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Berikutnya
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            itemLabel="pelamar"
+            onPageChange={setPage}
+          />
         </div>
       )}
     </div>

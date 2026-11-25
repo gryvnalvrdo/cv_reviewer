@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
+  Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Plus,
   RotateCcw,
-  Save,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
@@ -31,20 +33,24 @@ export function CriteriaPanel({
   onChange,
   activeMaxPoints,
   presets,
-  onSaveToJob,
-  savingJobCriteria,
+  saveStatus = "idle",
+  onRetrySave,
   onSavePreset,
-  hasUnsavedChanges = false,
+  totalCandidates = 0,
+  matchedCount = 0,
+  strictCount = 0,
   defaultOpen = false,
 }: {
   criteria: ScreeningCriteria;
   onChange: (next: ScreeningCriteria) => void;
   activeMaxPoints: number;
   presets: ScreeningPreset[];
-  onSaveToJob: () => Promise<void>;
-  savingJobCriteria: boolean;
+  saveStatus?: "idle" | "saving" | "saved" | "error";
+  onRetrySave?: () => void;
   onSavePreset: (name: string) => Promise<void>;
-  hasUnsavedChanges?: boolean;
+  totalCandidates?: number;
+  matchedCount?: number;
+  strictCount?: number;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
@@ -134,6 +140,12 @@ export function CriteriaPanel({
           <span className="font-mono-num text-[11px] font-medium text-zinc-500">
             {activeMaxPoints} poin
           </span>
+          {activeMaxPoints > 0 && (
+            <span className="hidden md:inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono-num text-[11px] font-medium text-emerald-700">
+              {matchedCount} lolos ≥ 70% · {strictCount} cocok 100% dari{" "}
+              {totalCandidates}
+            </span>
+          )}
           {!open && (
             <div className="hidden sm:flex items-center gap-1.5 ml-1">
               {shownChips.length > 0 ? (
@@ -162,6 +174,29 @@ export function CriteriaPanel({
         </button>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {saveStatus === "saving" && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 font-medium">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              <span>Menyimpan...</span>
+            </span>
+          )}
+          {saveStatus === "saved" && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+              <Check className="h-3 w-3" />
+              <span>Tersimpan otomatis</span>
+            </span>
+          )}
+          {saveStatus === "error" && (
+            <button
+              type="button"
+              onClick={onRetrySave}
+              className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
+            >
+              <AlertCircle className="h-3 w-3" />
+              <span>Gagal menyimpan · Coba lagi</span>
+            </button>
+          )}
+
           <div className="w-44">
             <Select
               compact
@@ -182,19 +217,6 @@ export function CriteriaPanel({
               ))}
             </Select>
           </div>
-
-          {(open || hasUnsavedChanges) && (
-            <Button
-              variant={hasUnsavedChanges ? "primary" : "secondary"}
-              size="sm"
-              loading={savingJobCriteria}
-              onClick={onSaveToJob}
-              title="Simpan syarat dan bobot ini secara permanen untuk lowongan ini"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>Simpan Syarat Lowongan</span>
-            </Button>
-          )}
 
           <Button
             variant="secondary"

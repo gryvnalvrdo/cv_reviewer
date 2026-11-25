@@ -229,3 +229,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.tabs.query(
+    {
+      url: [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*",
+        "https://*.vercel.app/*",
+      ],
+    },
+    (tabs) => {
+      for (const tab of tabs || []) {
+        if (!tab.id) continue;
+        chrome.scripting
+          .executeScript({
+            target: { tabId: tab.id },
+            files: ["bridge.js"],
+          })
+          .catch(() => {});
+      }
+    }
+  );
+});

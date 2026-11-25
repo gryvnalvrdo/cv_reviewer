@@ -476,7 +476,7 @@ export function JobsBoardClient({
                     <th className="py-2.5 px-4">Skor</th>
                     <th className="py-2.5 px-4">Pendidikan & Pengalaman</th>
                     <th className="py-2.5 px-4">Tahap</th>
-                    <th className="py-2.5 px-4 text-right">Aksi</th>
+                    <th className="py-2.5 px-4 text-center">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200">
@@ -516,7 +516,7 @@ export function JobsBoardClient({
                       <td className="py-3 px-4">
                         <StagePill stage={cand.stage} />
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-center">
                         <Link
                           href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}
                         >

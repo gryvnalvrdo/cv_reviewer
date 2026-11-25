@@ -1,0 +1,150 @@
+export interface ParsedInterviewSchedule {
+  date: string;
+  time: string;
+  location: string;
+  startIso: string;
+  slotKey: string;
+}
+
+export function formatInterviewScheduleNote(
+  date: string,
+  time: string,
+  location: string
+): string {
+  return `[Jadwal Interview] Tanggal: ${date} · Jam: ${
+    time.trim() || "Fleksibel"
+  } · Lokasi: ${location.trim() || "Kantor"}`;
+}
+
+export function parseInterviewScheduleNote(
+  note: string
+): ParsedInterviewSchedule | null {
+  if (!note || !note.includes("[Jadwal Interview]")) return null;
+  const dateMatch = note.match(/Tanggal:\s*(\d{4}-\d{2}-\d{2})/i);
+  if (!dateMatch) return null;
+  const date = dateMatch[1];
+
+  const timeMatch = note.match(/Jam:\s*([^·\n]+)/i);
+  const rawTime = timeMatch ? timeMatch[1].trim() : "09:00";
+  const hhmmMatch = rawTime.match(/(\d{1,2})[:.](\d{2})/);
+  const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
+  const mm = hhmmMatch ? hhmmMatch[2] : "00";
+  const normalizedTime = hhmmMatch ? `${hh}:${mm}` : rawTime;
+
+  const locMatch = note.match(/Lokasi:\s*([^\n]+)/i);
+  const location = locMatch ? locMatch[1].trim() : "Kantor";
+
+  const startIso = `${date}T${hh}:${mm}:00+08:00`;
+  const slotKey = `${date}|${hh}:${mm}`;
+
+  return {
+    date,
+    time: normalizedTime,
+    location,
+    startIso,
+    slotKey,
+  };
+}
+
+function toCompactUtcStamp(isoWithOffset: string, addHours = 0): string {
+  const base = new Date(isoWithOffset);
+  if (Number.isNaN(base.getTime())) {
+    return "";
+  }
+  const shifted = new Date(base.getTime() + addHours * 3600_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${shifted.getUTCFullYear()}` +
+    `${pad(shifted.getUTCMonth() + 1)}` +
+    `${pad(shifted.getUTCDate())}T` +
+    `${pad(shifted.getUTCHours())}` +
+    `${pad(shifted.getUTCMinutes())}` +
+    `${pad(shifted.getUTCSeconds())}Z`
+  );
+}
+
+export function buildGoogleCalendarUrl(input: {
+  candidateName: string;
+  jobTitle: string;
+  date: string;
+  time: string;
+  location: string;
+  phone?: string;
+  email?: string;
+}): string {
+  const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
+  const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
+  const mm = hhmmMatch ? hhmmMatch[2] : "00";
+  const startIso = `${input.date}T${hh}:${mm}:00+08:00`;
+  const startStamp = toCompactUtcStamp(startIso, 0);
+  const endStamp = toCompactUtcStamp(startIso, 1);
+
+  const detailsParts = [
+    `Kandidat: ${input.candidateName}`,
+    `Posisi: ${input.jobTitle}`,
+  ];
+  if (input.phone) detailsParts.push(`WhatsApp: ${input.phone}`);
+  if (input.email) detailsParts.push(`Email: ${input.email}`);
+
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `Interview: ${input.candidateName} (${input.jobTitle})`,
+    dates: startStamp && endStamp ? `${startStamp}/${endStamp}` : `${input.date.replace(/-/g, "")}/${input.date.replace(/-/g, "")}`,
+    details: detailsParts.join("\n"),
+    location: input.location.trim() || "Google Meet / Kantor",
+    ctz: "Asia/Makassar",
+  });
+
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function buildIcsContent(input: {
+  candidateName: string;
+  jobTitle: string;
+  date: string;
+  time: string;
+  location: string;
+  phone?: string;
+  email?: string;
+}): string {
+  const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
+  const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
+  const mm = hhmmMatch ? hhmmMatch[2] : "00";
+  const startIso = `${input.date}T${hh}:${mm}:00+08:00`;
+  const dtStart = toCompactUtcStamp(startIso, 0);
+  const dtEnd = toCompactUtcStamp(startIso, 1);
+  const dtStamp = toCompactUtcStamp(new Date().toISOString(), 0);
+  const uid = `cvr-${input.date}-${hh}${mm}-${input.candidateName
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 16)}@cvreviewer.local`;
+
+  const desc = [
+    `Kandidat: ${input.candidateName}`,
+    `Posisi: ${input.jobTitle}`,
+    input.phone ? `WhatsApp: ${input.phone}` : "",
+    input.email ? `Email: ${input.email}` : "",
+  ]
+    .filter(Boolean)
+    .join("\\n");
+
+  const escapeIcs = (val: string) =>
+    val.replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;");
+
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID://CV Reviewer//Interview Scheduler//ID",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${uid}`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
+    `SUMMARY:${escapeIcs(`Interview: ${input.candidateName} (${input.jobTitle})`)}`,
+    `LOCATION:${escapeIcs(input.location.trim() || "Google Meet / Kantor")}`,
+    `DESCRIPTION:${desc}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+}
