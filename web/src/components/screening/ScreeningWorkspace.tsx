@@ -289,7 +289,7 @@ export function ScreeningWorkspace({
   });
   const hasHydratedPageRef = React.useRef(false);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
-  const [prevRejectStateById, setPrevRejectStateById] = React.useState<
+  const [prevStageByActionKey, setPrevStageByActionKey] = React.useState<
     Record<string, { stage: CandidateStage; shortlisted: boolean }>
   >({});
   const [bulkBusy, setBulkBusy] = React.useState(false);
@@ -898,33 +898,41 @@ export function ScreeningWorkspace({
     }
   }
 
-  async function handleToggleRowReject(candidate: ScoredCandidate) {
-    if (candidate.stage === "rejected") {
-      const saved = prevRejectStateById[candidate.id];
+  async function handleToggleRowStage(
+    candidate: ScoredCandidate,
+    targetStage: "interview" | "rejected"
+  ) {
+    const actionKey = `${candidate.id}:${targetStage}`;
+    if (candidate.stage === targetStage) {
+      const saved = prevStageByActionKey[actionKey];
       const restoreStage: CandidateStage =
-        saved && saved.stage !== "rejected" ? saved.stage : "new";
+        saved && saved.stage !== targetStage ? saved.stage : "new";
       const restoreShortlisted =
-        saved && saved.stage !== "rejected" ? saved.shortlisted : undefined;
-      setPrevRejectStateById((prev) => {
+        saved && saved.stage !== targetStage ? saved.shortlisted : undefined;
+      setPrevStageByActionKey((prev) => {
         const next = { ...prev };
-        delete next[candidate.id];
+        delete next[actionKey];
         return next;
       });
+      const toastMessage =
+        targetStage === "rejected"
+          ? `Penolakan dibatalkan, kembali ke ${STAGE_META[restoreStage].label}.`
+          : `Tahap Interview dibatalkan, kembali ke ${STAGE_META[restoreStage].label}.`;
       await handleChangeStage(candidate.id, restoreStage, {
         shortlisted: restoreShortlisted,
-        toastMessage: `Penolakan dibatalkan, kembali ke ${STAGE_META[restoreStage].label}.`,
+        toastMessage,
       });
       return;
     }
 
-    setPrevRejectStateById((prev) => ({
+    setPrevStageByActionKey((prev) => ({
       ...prev,
-      [candidate.id]: {
+      [actionKey]: {
         stage: candidate.stage,
         shortlisted: candidate.shortlisted,
       },
     }));
-    await handleChangeStage(candidate.id, "rejected");
+    await handleChangeStage(candidate.id, targetStage);
   }
 
   async function handleDeleteCurrentJob() {
@@ -2053,14 +2061,26 @@ export function ScreeningWorkspace({
                       ? "bg-amber-50 text-amber-800 border-amber-200"
                       : "bg-rose-50 text-rose-700 border-rose-200";
 
-                const prevRejectEntry = prevRejectStateById[c.id];
-                const restoreLabel =
+                const prevInterviewEntry =
+                  prevStageByActionKey[`${c.id}:interview`];
+                const interviewRestoreLabel =
+                  prevInterviewEntry &&
+                  prevInterviewEntry.stage !== "interview"
+                    ? STAGE_META[prevInterviewEntry.stage].label
+                    : STAGE_META.new.label;
+                const interviewTitle =
+                  c.stage === "interview"
+                    ? `Batalkan Interview (kembali ke ${interviewRestoreLabel})`
+                    : "Tandai Interview";
+
+                const prevRejectEntry = prevStageByActionKey[`${c.id}:rejected`];
+                const rejectRestoreLabel =
                   prevRejectEntry && prevRejectEntry.stage !== "rejected"
                     ? STAGE_META[prevRejectEntry.stage].label
                     : STAGE_META.new.label;
                 const rejectTitle =
                   c.stage === "rejected"
-                    ? `Batalkan penolakan (kembali ke ${restoreLabel})`
+                    ? `Batalkan penolakan (kembali ke ${rejectRestoreLabel})`
                     : "Tolak kandidat";
 
                 return (
@@ -2237,18 +2257,18 @@ export function ScreeningWorkspace({
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (c.stage !== "interview" && c.stage !== "offer") {
-                            void handleChangeStage(c.id, "interview");
-                          }
-                          setDrawerTabOverride("interview");
-                          setActiveCandidateId(c.id);
-                        }}
-                        title="Jadwalkan Interview & WA"
-                        aria-label={`Jadwalkan Interview ${c.nama}`}
+                        onClick={() =>
+                          void handleToggleRowStage(c, "interview")
+                        }
+                        title={interviewTitle}
+                        aria-label={
+                          c.stage === "interview"
+                            ? `Batalkan Interview ${c.nama}`
+                            : `Tandai Interview ${c.nama}`
+                        }
                         className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
                           c.stage === "interview"
-                            ? "bg-sky-50 text-sky-700"
+                            ? "bg-sky-50 text-sky-700 hover:bg-sky-100"
                             : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-sky-50 hover:text-sky-700"
                         }`}
                       >
@@ -2256,7 +2276,7 @@ export function ScreeningWorkspace({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleToggleRowReject(c)}
+                        onClick={() => void handleToggleRowStage(c, "rejected")}
                         title={rejectTitle}
                         aria-label={
                           c.stage === "rejected"
