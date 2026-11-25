@@ -3,7 +3,10 @@ import {
   type ScheduledInterviewItem,
   type UnscheduledInterviewCandidate,
 } from "@/components/interviews/InterviewsClient";
-import { parseInterviewScheduleNote } from "@/lib/interview-schedule";
+import {
+  isInterviewCancelledNote,
+  parseInterviewScheduleNote,
+} from "@/lib/interview-schedule";
 import { getCachedJobs } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
@@ -81,16 +84,21 @@ export default async function InterviewsPage() {
   }
 
   const latestByCand = new Map<string, ScheduledInterviewItem>();
+  const seenCands = new Set<string>();
   for (const noteRow of notesRes.data || []) {
     const candId = String(noteRow.candidate_id || "");
-    if (!candId || latestByCand.has(candId)) continue;
-    const parsed = parseInterviewScheduleNote(
-      String(noteRow.note || ""),
-      waSettings.timezone
-    );
+    if (!candId || seenCands.has(candId)) continue;
+    const rawNote = String(noteRow.note || "");
+    if (isInterviewCancelledNote(rawNote)) {
+      seenCands.add(candId);
+      continue;
+    }
+    const parsed = parseInterviewScheduleNote(rawNote, waSettings.timezone);
+    if (!parsed) continue;
+    seenCands.add(candId);
     const cand = candById.get(candId);
     const job = cand ? jobById.get(cand.job_id) : undefined;
-    if (!parsed || !cand || !job || cand.stage === "rejected") continue;
+    if (!cand || !job || cand.stage === "rejected") continue;
 
     latestByCand.set(candId, {
       id: String(noteRow.id),

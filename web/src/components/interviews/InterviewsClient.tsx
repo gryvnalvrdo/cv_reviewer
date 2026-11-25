@@ -14,6 +14,7 @@ import {
   MapPin,
   MessageCircle,
   Pencil,
+  XCircle,
 } from "lucide-react";
 import { PlatformBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +26,7 @@ import { cn } from "@/lib/cn";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
+  formatInterviewCancelledNote,
   formatInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
@@ -148,6 +150,14 @@ export function InterviewsClient({
     waSettings.default_location
   );
   const [savingSched, setSavingSched] = React.useState(false);
+
+  const [cancelTarget, setCancelTarget] =
+    React.useState<ScheduledInterviewItem | null>(null);
+  const [cancelReason, setCancelReason] = React.useState("");
+  const [cancelMode, setCancelMode] = React.useState<
+    "keep_interview" | "revert_shortlist"
+  >("revert_shortlist");
+  const [cancellingSched, setCancellingSched] = React.useState(false);
 
   React.useEffect(() => {
     setScheduledList(scheduled);
@@ -277,6 +287,83 @@ export function InterviewsClient({
       showToast("Gagal menghubungi server.", "error");
     } finally {
       setSavingSched(false);
+    }
+  }
+
+  async function handleConfirmCancelSchedule() {
+    if (!cancelTarget) return;
+    setCancellingSched(true);
+    try {
+      const noteText = formatInterviewCancelledNote(cancelReason);
+      const res = await fetch(
+        `/api/candidates/${cancelTarget.candidateId}/notes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: noteText }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(
+          data.error || "Gagal membatalkan jadwal interview.",
+          "error"
+        );
+        return;
+      }
+
+      if (cancelMode === "revert_shortlist") {
+        const patchRes = await fetch(
+          `/api/candidates/${cancelTarget.candidateId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ stage: "shortlisted", shortlisted: true }),
+          }
+        );
+        if (!patchRes.ok) {
+          showToast(
+            "Jadwal dibatalkan, namun gagal mengembalikan ke tahap Shortlist.",
+            "error"
+          );
+        }
+      }
+
+      setScheduledList((prev) =>
+        prev.filter((s) => s.candidateId !== cancelTarget.candidateId)
+      );
+
+      if (cancelMode === "keep_interview") {
+        setUnscheduledList((prev) => {
+          if (prev.some((c) => c.id === cancelTarget.candidateId)) return prev;
+          return [
+            {
+              id: cancelTarget.candidateId,
+              nama: cancelTarget.candidateName,
+              phone: cancelTarget.phone,
+              email: cancelTarget.email,
+              sourcePlatform: cancelTarget.sourcePlatform,
+              jobId: cancelTarget.jobId,
+              jobTitle: cancelTarget.jobTitle,
+              jobSlug: cancelTarget.jobSlug,
+              whatsappInvitedAt: cancelTarget.whatsappInvitedAt,
+            },
+            ...prev,
+          ];
+        });
+      }
+
+      showToast(
+        `Jadwal interview ${cancelTarget.candidateName} dibatalkan.`,
+        "success"
+      );
+      setCancelTarget(null);
+      setCancelReason("");
+      router.refresh();
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setCancellingSched(false);
     }
   }
 
@@ -412,6 +499,18 @@ export function InterviewsClient({
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           <span>Ubah Jam</span>
+                        </Button>
+                        <Button
+                          variant="destructive-outline"
+                          size="sm"
+                          onClick={() => {
+                            setCancelTarget(item);
+                            setCancelReason("");
+                            setCancelMode("revert_shortlist");
+                          }}
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>Batalkan</span>
                         </Button>
                         <a
                           href={gcalHref}
@@ -675,6 +774,99 @@ export function InterviewsClient({
             </div>
           )}
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancellingSched) setCancelTarget(null);
+        }}
+        title={
+          cancelTarget
+            ? `Batalkan Jadwal Interview: ${cancelTarget.candidateName}`
+            : "Batalkan Jadwal Interview"
+        }
+        subtitle={
+          cancelTarget
+            ? `Slot ${formatReadableDate(cancelTarget.date)} pukul ${cancelTarget.time} ${waSettings.timezone} · ${cancelTarget.jobTitle}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={cancellingSched}
+              onClick={() => setCancelTarget(null)}
+            >
+              Kembali
+            </Button>
+            <Button
+              variant="destructive"
+              loading={cancellingSched}
+              onClick={() => void handleConfirmCancelSchedule()}
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              <span>Ya, Batalkan Jadwal</span>
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-zinc-700">
+              Alasan pembatalan (opsional)
+            </label>
+            <Input
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Misal: Kandidat berhalangan, reschedule minggu depan"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-zinc-700">
+              Status tahap kandidat setelah dibatalkan
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setCancelMode("revert_shortlist")}
+                className={cn(
+                  "w-full text-left rounded-lg border p-3 transition cursor-pointer",
+                  cancelMode === "revert_shortlist"
+                    ? "border-zinc-900 bg-zinc-50"
+                    : "border-zinc-200 bg-white hover:bg-zinc-50"
+                )}
+              >
+                <div className="font-semibold text-zinc-900">
+                  Batalkan &amp; kembalikan ke tahap Shortlist
+                </div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">
+                  Kandidat keluar dari daftar Interview dan kembali ke Shortlist.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCancelMode("keep_interview")}
+                className={cn(
+                  "w-full text-left rounded-lg border p-3 transition cursor-pointer",
+                  cancelMode === "keep_interview"
+                    ? "border-zinc-900 bg-zinc-50"
+                    : "border-zinc-200 bg-white hover:bg-zinc-50"
+                )}
+              >
+                <div className="font-semibold text-zinc-900">
+                  Hapus tanggal saja (tetap di tahap Interview)
+                </div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">
+                  Kandidat masuk ke daftar Belum Ada Tanggal agar mudah
+                  dijadwalkan ulang.
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );

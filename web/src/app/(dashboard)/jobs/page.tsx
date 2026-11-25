@@ -5,7 +5,10 @@ import {
   type TopCandidatePreview,
 } from "@/components/jobs/JobsBoardClient";
 import { mergeCriteria } from "@/lib/constants";
-import { parseInterviewScheduleNote } from "@/lib/interview-schedule";
+import {
+  isInterviewCancelledNote,
+  parseInterviewScheduleNote,
+} from "@/lib/interview-schedule";
 import { evaluateCandidate } from "@/lib/scoring";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
@@ -52,16 +55,19 @@ export default async function JobsPage() {
   for (const row of notesRes.data || []) {
     const candId = String(row.candidate_id || "");
     if (!candId || seenScheduleCands.has(candId)) continue;
+    const rawNote = String(row.note || "");
+    if (isInterviewCancelledNote(rawNote)) {
+      seenScheduleCands.add(candId);
+      continue;
+    }
     const cand = candMap.get(candId);
     if (!cand || cand.stage === "rejected") continue;
     const job = jobMap.get(cand.job_id);
     if (!job) continue;
-    const parsed = parseInterviewScheduleNote(
-      String(row.note || ""),
-      waSettings.timezone
-    );
+    const parsed = parseInterviewScheduleNote(rawNote, waSettings.timezone);
+    if (!parsed) continue;
     seenScheduleCands.add(candId);
-    if (!parsed || parsed.date !== todayYmd) continue;
+    if (parsed.date !== todayYmd) continue;
     todayInterviews.push({
       candidateId: cand.id,
       candidateName: cand.nama,

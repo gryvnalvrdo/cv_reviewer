@@ -10,6 +10,11 @@ import {
 import type { CandidateRecord, JobRecord } from "../types";
 import { normalizeWaSettings, renderWaTemplate } from "../wa-templates";
 import { buildShortlistPrintHtml } from "../print-shortlist";
+import {
+  formatInterviewCancelledNote,
+  isInterviewCancelledNote,
+  parseInterviewScheduleNote,
+} from "../interview-schedule";
 
 function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
   return {
@@ -185,5 +190,15 @@ describe("feature helpers", () => {
     assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert.equal(html.includes("<script>alert(1)</script>"), false);
     assert.ok(html.includes("92%"));
+  });
+
+  it("formats and detects cancelled interview schedule notes", () => {
+    const withReason = formatInterviewCancelledNote("Kandidat sakit");
+    const noReason = formatInterviewCancelledNote();
+
+    assert.equal(isInterviewCancelledNote(withReason), true);
+    assert.equal(isInterviewCancelledNote(noReason), true);
+    assert.equal(parseInterviewScheduleNote(withReason, "WITA"), null);
+    assert.equal(parseInterviewScheduleNote(noReason, "WITA"), null);
   });
 });

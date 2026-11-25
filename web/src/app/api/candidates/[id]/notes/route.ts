@@ -93,6 +93,7 @@ export async function POST(
   });
 
   revalidatePath("/interviews");
+  revalidatePath("/jobs");
 
   return NextResponse.json(
     {

@@ -24,6 +24,7 @@ import {
   Star,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -37,7 +38,9 @@ import { cleanDisplayText } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
+  formatInterviewCancelledNote,
   formatInterviewScheduleNote,
+  isInterviewCancelledNote,
   parseInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
@@ -139,6 +142,10 @@ export function CandidateDrawer({
   const [waMessage, setWaMessage] = React.useState("");
   const [sendingWa, setSendingWa] = React.useState(false);
   const [savingSchedule, setSavingSchedule] = React.useState(false);
+  const [hasSavedSchedule, setHasSavedSchedule] = React.useState(false);
+  const [cancelScheduleOpen, setCancelScheduleOpen] = React.useState(false);
+  const [cancelScheduleReason, setCancelScheduleReason] = React.useState("");
+  const [cancellingSchedule, setCancellingSchedule] = React.useState(false);
   const [lastWaUrl, setLastWaUrl] = React.useState<string | null>(null);
   const [waPopupBlocked, setWaPopupBlocked] = React.useState(false);
 
@@ -193,6 +200,9 @@ export function CandidateDrawer({
     setLastWaUrl(null);
     setWaPopupBlocked(false);
     setInterviewDate("");
+    setHasSavedSchedule(false);
+    setCancelScheduleOpen(false);
+    setCancelScheduleReason("");
     setInterviewTime("10:00");
     setInterviewLocation(waSettings.default_location);
     setWaMessage(
@@ -212,11 +222,17 @@ export function CandidateDrawer({
         const fetchedNotes: CandidateNote[] = d.notes || [];
         setNotes(fetchedNotes);
         for (const item of fetchedNotes) {
+          const rawNote = String(item.note || "");
+          if (isInterviewCancelledNote(rawNote)) {
+            setHasSavedSchedule(false);
+            break;
+          }
           const parsed = parseInterviewScheduleNote(
-            String(item.note || ""),
+            rawNote,
             waSettings.timezone
           );
           if (parsed) {
+            setHasSavedSchedule(true);
             setInterviewDate(parsed.date);
             setInterviewTime(parsed.time);
             setInterviewLocation(parsed.location);
@@ -355,6 +371,8 @@ export function CandidateDrawer({
       const data = await res.json();
       if (res.ok && data.note) {
         setNotes((prev) => [data.note, ...prev]);
+        setHasSavedSchedule(true);
+        setCancelScheduleOpen(false);
         if (candidate.stage !== "interview") {
           await onChangeStage(candidate.id, "interview");
         }
@@ -369,6 +387,44 @@ export function CandidateDrawer({
       }
     } finally {
       setSavingSchedule(false);
+    }
+  }
+
+  async function handleCancelSchedule(revertToShortlist: boolean) {
+    if (!candidate) return;
+    setCancellingSchedule(true);
+    try {
+      const noteText = formatInterviewCancelledNote(cancelScheduleReason);
+      const res = await fetch(`/api/candidates/${candidate.id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: noteText }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.note) {
+        showToast(data.error || "Gagal membatalkan jadwal.", "error");
+        return;
+      }
+      setNotes((prev) => [data.note, ...prev]);
+      setHasSavedSchedule(false);
+      setInterviewDate("");
+      setCancelScheduleOpen(false);
+      setCancelScheduleReason("");
+      if (revertToShortlist) {
+        if (!candidate.shortlisted) {
+          await onToggleShortlist(candidate.id, true);
+        }
+        await onChangeStage(candidate.id, "shortlisted");
+      }
+      router.refresh();
+      showToast(
+        revertToShortlist
+          ? "Jadwal dibatalkan & kandidat dikembalikan ke Shortlist."
+          : "Jadwal interview dihapus dari agenda.",
+        "success"
+      );
+    } finally {
+      setCancellingSchedule(false);
     }
   }
 
@@ -420,9 +476,11 @@ export function CandidateDrawer({
         });
       }
       if (interviewDate && (waTemplate === "interview" || waTemplate === "test")) {
-        const noteText = `[Jadwal Interview] Tanggal: ${interviewDate} · Jam: ${
-          interviewTime || "Fleksibel"
-        } · Lokasi: ${interviewLocation || "Kantor"}`;
+        const noteText = formatInterviewScheduleNote(
+          interviewDate,
+          interviewTime,
+          interviewLocation
+        );
         const noteRes = await fetch(`/api/candidates/${candidate.id}/notes`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -431,6 +489,8 @@ export function CandidateDrawer({
         const noteData = await noteRes.json().catch(() => null);
         if (noteRes.ok && noteData?.note) {
           setNotes((prev) => [noteData.note, ...prev]);
+          setHasSavedSchedule(true);
+          setCancelScheduleOpen(false);
         }
       }
       if (blocked) {
@@ -1531,6 +1591,17 @@ export function CandidateDrawer({
                     <Calendar className="h-3.5 w-3.5" />
                     <span>Simpan Jadwal</span>
                   </Button>
+                  {hasSavedSchedule ? (
+                    <Button
+                      variant="destructive-outline"
+                      size="sm"
+                      disabled={savingSchedule || cancellingSchedule}
+                      onClick={() => setCancelScheduleOpen((v) => !v)}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Batalkan Jadwal</span>
+                    </Button>
+                  ) : null}
                   {interviewDate ? (
                     <>
                       <a
@@ -1612,6 +1683,47 @@ export function CandidateDrawer({
                   </span>
                 </Button>
               </div>
+
+              {cancelScheduleOpen ? (
+                <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 space-y-2.5 text-xs">
+                  <div className="font-semibold text-rose-900">
+                    Batalkan jadwal interview kandidat ini?
+                  </div>
+                  <Input
+                    compact
+                    value={cancelScheduleReason}
+                    onChange={(e) => setCancelScheduleReason(e.target.value)}
+                    placeholder="Alasan pembatalan (opsional, misal: reschedule minggu depan)"
+                    className="bg-white"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      loading={cancellingSchedule}
+                      onClick={() => void handleCancelSchedule(true)}
+                    >
+                      Kembalikan ke Shortlist
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={cancellingSchedule}
+                      onClick={() => void handleCancelSchedule(false)}
+                    >
+                      Hapus Tanggal Saja
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={cancellingSchedule}
+                      onClick={() => setCancelScheduleOpen(false)}
+                    >
+                      Tutup
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">

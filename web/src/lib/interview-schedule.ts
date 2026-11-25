@@ -18,6 +18,17 @@ export function formatInterviewScheduleNote(
   } · Lokasi: ${location.trim() || "Kantor"}`;
 }
 
+export function formatInterviewCancelledNote(reason?: string): string {
+  const clean = (reason || "").trim();
+  return clean
+    ? `[Jadwal Interview] Dibatalkan · Alasan: ${clean}`
+    : "[Jadwal Interview] Dibatalkan";
+}
+
+export function isInterviewCancelledNote(note: string): boolean {
+  return Boolean(note && /\[Jadwal Interview\]\s*Dibatalkan/i.test(note));
+}
+
 export function parseInterviewScheduleNote(
   note: string,
   timezone: TimezoneCode = "WITA"
