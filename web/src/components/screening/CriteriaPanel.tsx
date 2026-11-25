@@ -55,6 +55,7 @@ export function CriteriaPanel({
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
   const [tab, setTab] = React.useState<CriteriaTab>("basic");
+  const [showWeights, setShowWeights] = React.useState(false);
   const [presetName, setPresetName] = React.useState("");
 
   function updateField<K extends keyof ScreeningCriteria>(
@@ -135,7 +136,7 @@ export function CriteriaPanel({
             <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
           </span>
           <span className="text-xs font-semibold text-zinc-900">
-            Kriteria Penilaian
+            Syarat Lowongan
           </span>
           <span className="font-mono-num text-[11px] font-medium text-zinc-500">
             {activeMaxPoints} poin
@@ -239,9 +240,9 @@ export function CriteriaPanel({
             <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-1 gap-1">
               {(
                 [
-                  ["basic", "1. Syarat Dasar & Bobot"],
-                  ["keywords", "2. Kata Kunci & Logika"],
-                  ["custom", "3. Kualitas & Syarat Kustom"],
+                  ["basic", "1. Syarat Dasar"],
+                  ["keywords", "2. Kata Kunci"],
+                  ["custom", "3. Kualitas & Kustom"],
                   ["presets", "4. Top N & Preset"],
                 ] as const
               ).map(([key, label]) => (
@@ -260,15 +261,34 @@ export function CriteriaPanel({
               ))}
             </div>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onChange(mergeCriteria(DEFAULT_CRITERIA))}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Reset Kosong</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant={showWeights ? "primary" : "secondary"}
+                size="sm"
+                onClick={() => setShowWeights((v) => !v)}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>
+                  {showWeights ? "Sembunyikan Bobot" : "Atur Bobot Poin"}
+                </span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onChange(mergeCriteria(DEFAULT_CRITERIA))}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Kosong</span>
+              </Button>
+            </div>
           </div>
+
+          {!showWeights && (
+            <p className="text-[11px] text-zinc-500">
+              Isi syarat yang dibutuhkan saja. Sistem otomatis menghitung skor
+              kecocokan dengan bobot standar HR.
+            </p>
+          )}
 
           {tab === "basic" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -277,9 +297,11 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Pendidikan Minimal
                   </label>
-                  <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
-                    Ikut Bobot Jurusan
-                  </span>
+                  {showWeights && (
+                    <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
+                      Ikut Bobot Jurusan
+                    </span>
+                  )}
                 </div>
                 <Select
                   compact
@@ -301,10 +323,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Min. Pengalaman (Thn)
                   </label>
-                  <WeightInput
-                    value={criteria.weights.exp_years}
-                    onChange={(v) => updateWeight("exp_years", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.exp_years}
+                      onChange={(v) => updateWeight("exp_years", v)}
+                    />
+                  )}
                 </div>
                 <Input
                   compact
@@ -326,10 +350,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Gaji Maksimal (Rp)
                   </label>
-                  <WeightInput
-                    value={criteria.weights.salary}
-                    onChange={(v) => updateWeight("salary", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.salary}
+                      onChange={(v) => updateWeight("salary", v)}
+                    />
+                  )}
                 </div>
                 <Input
                   compact
@@ -349,10 +375,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Rentang Usia (Min &amp; Maks)
                   </label>
-                  <WeightInput
-                    value={criteria.weights.age}
-                    onChange={(v) => updateWeight("age", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.age}
+                      onChange={(v) => updateWeight("age", v)}
+                    />
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Input
@@ -384,10 +412,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Gender
                   </label>
-                  <WeightInput
-                    value={criteria.weights.gender}
-                    onChange={(v) => updateWeight("gender", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.gender}
+                      onChange={(v) => updateWeight("gender", v)}
+                    />
+                  )}
                 </div>
                 <Select
                   compact
@@ -405,9 +435,11 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Jarak Maks (km)
                   </label>
-                  <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
-                    Ikut Bobot Kota
-                  </span>
+                  {showWeights && (
+                    <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
+                      Ikut Bobot Kota
+                    </span>
+                  )}
                 </div>
                 <Input
                   compact
@@ -425,10 +457,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Tipe Pengalaman
                   </label>
-                  <WeightInput
-                    value={criteria.weights.exp_type}
-                    onChange={(v) => updateWeight("exp_type", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.exp_type}
+                      onChange={(v) => updateWeight("exp_type", v)}
+                    />
+                  )}
                 </div>
                 <Select
                   compact
@@ -451,10 +485,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-700">
                     Status Kerja Saat Ini
                   </label>
-                  <WeightInput
-                    value={criteria.weights.work_status}
-                    onChange={(v) => updateWeight("work_status", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.work_status}
+                      onChange={(v) => updateWeight("work_status", v)}
+                    />
+                  )}
                 </div>
                 <Select
                   compact
@@ -481,10 +517,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-800">
                     1. Jurusan Pendidikan
                   </label>
-                  <WeightInput
-                    value={criteria.weights.edu}
-                    onChange={(v) => updateWeight("edu", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.edu}
+                      onChange={(v) => updateWeight("edu", v)}
+                    />
+                  )}
                 </div>
                 <TagInput
                   values={criteria.edu_keywords}
@@ -498,10 +536,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-800">
                     2. Kota / Lokasi
                   </label>
-                  <WeightInput
-                    value={criteria.weights.location}
-                    onChange={(v) => updateWeight("location", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.location}
+                      onChange={(v) => updateWeight("location", v)}
+                    />
+                  )}
                 </div>
                 <TagInput
                   values={criteria.location_keywords}
@@ -530,10 +570,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-800">
                     3. Skill / Software (dukung &quot;/&quot; untuk OR)
                   </label>
-                  <WeightInput
-                    value={criteria.weights.skill}
-                    onChange={(v) => updateWeight("skill", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.skill}
+                      onChange={(v) => updateWeight("skill", v)}
+                    />
+                  )}
                 </div>
                 <TagInput
                   values={criteria.skill_keywords}
@@ -557,10 +599,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-800">
                     4. Pengalaman / Jabatan (abaikan nama PT)
                   </label>
-                  <WeightInput
-                    value={criteria.weights.work}
-                    onChange={(v) => updateWeight("work", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.work}
+                      onChange={(v) => updateWeight("work", v)}
+                    />
+                  )}
                 </div>
                 <TagInput
                   values={criteria.work_keywords}
@@ -584,10 +628,12 @@ export function CriteriaPanel({
                   <label className="text-xs font-semibold text-zinc-800">
                     5. Sertifikat / Pelatihan
                   </label>
-                  <WeightInput
-                    value={criteria.weights.cert}
-                    onChange={(v) => updateWeight("cert", v)}
-                  />
+                  {showWeights && (
+                    <WeightInput
+                      value={criteria.weights.cert}
+                      onChange={(v) => updateWeight("cert", v)}
+                    />
+                  )}
                 </div>
                 <TagInput
                   values={criteria.cert_keywords}
@@ -606,10 +652,12 @@ export function CriteriaPanel({
                     <label className="text-xs font-semibold text-zinc-700">
                       Keaktifan Pelamar
                     </label>
-                    <WeightInput
-                      value={criteria.weights.active}
-                      onChange={(v) => updateWeight("active", v)}
-                    />
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.active}
+                        onChange={(v) => updateWeight("active", v)}
+                      />
+                    )}
                   </div>
                   <Select
                     compact

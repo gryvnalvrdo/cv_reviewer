@@ -81,7 +81,11 @@ export function KanbanPipelineView({
       rejected: [],
     };
     for (const c of candidates) {
-      map[c.stage]?.push(c);
+      if (c.stage === "new" && c.shortlisted) {
+        map.shortlisted.push(c);
+      } else {
+        map[c.stage]?.push(c);
+      }
     }
     return map;
   }, [candidates]);
@@ -116,7 +120,7 @@ export function KanbanPipelineView({
               <div className="space-y-2">
                 {visible.map((c) => {
                   const scoreCls =
-                    c.score >= 75
+                    c.score >= 70
                       ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                       : c.score >= 50
                         ? "bg-amber-50 text-amber-800 border-amber-200"

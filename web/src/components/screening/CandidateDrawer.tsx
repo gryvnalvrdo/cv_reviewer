@@ -262,6 +262,10 @@ export function CandidateDrawer({
     }
   }, [candidate?.id]);
 
+  React.useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab, candidate?.id]);
+
   if (!candidate) return null;
 
   async function savePhone() {
@@ -750,7 +754,7 @@ export function CandidateDrawer({
   }
 
   const drawerScoreCls =
-    candidate.score >= 75
+    candidate.score >= 70
       ? "bg-emerald-50 text-emerald-700 border-emerald-200"
       : candidate.score >= 50
         ? "bg-amber-50 text-amber-800 border-amber-200"
