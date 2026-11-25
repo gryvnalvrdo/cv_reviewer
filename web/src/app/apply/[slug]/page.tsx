@@ -19,12 +19,15 @@ export async function generateMetadata({
   }
   const { data: job } = await admin
     .from("jobs")
-    .select("title")
-    .eq("public_slug", slug)
+    .select("title, status")
+    .eq("slug", slug)
     .maybeSingle();
 
   return {
-    title: job?.title ? `Lamar: ${job.title}` : "Form Lamaran",
+    title:
+      job?.title && job.status !== "draft"
+        ? `Lamar: ${job.title}`
+        : "Form Lamaran",
     description: "Formulir lamaran kerja resmi.",
     robots: { index: false, follow: false },
   };

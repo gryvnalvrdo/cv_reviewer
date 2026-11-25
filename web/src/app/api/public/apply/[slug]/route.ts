@@ -49,8 +49,7 @@ export async function POST(
     return NextResponse.json(
       {
         ok: false,
-        error:
-          "Portal lamaran belum dikonfigurasi penuh (SUPABASE_SERVICE_ROLE_KEY belum diisi di server).",
+        error: "Layanan penerimaan lamaran sedang tidak tersedia.",
       },
       { status: 503 }
     );
