@@ -125,6 +125,8 @@ export function ScreeningWorkspace({
   initialCandidates,
   initialPresets,
   initialCandidateId = null,
+  initialDrawerTab = "profile",
+  isAdmin = false,
   allJobs = [],
   crossJobByHash = {},
 }: {
@@ -132,6 +134,8 @@ export function ScreeningWorkspace({
   initialCandidates: CandidateRecord[];
   initialPresets: ScreeningPreset[];
   initialCandidateId?: string | null;
+  initialDrawerTab?: "profile" | "cv" | "interview" | "notes";
+  isAdmin?: boolean;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
   crossJobByHash?: Record<
     string,
@@ -232,6 +236,8 @@ export function ScreeningWorkspace({
   const [bulkBusy, setBulkBusy] = React.useState(false);
   const [confirmRejectLow, setConfirmRejectLow] = React.useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = React.useState(false);
+  const [confirmDeleteJob, setConfirmDeleteJob] = React.useState(false);
+  const [deletingJob, setDeletingJob] = React.useState(false);
 
   const [activeCandidateId, setActiveCandidateId] = React.useState<
     string | null
@@ -615,10 +621,37 @@ export function ScreeningWorkspace({
       });
       if (!res.ok) throw new Error();
       router.refresh();
-      showToast("Tahap kandidat diperbarui.", "success");
+      if (stage === "interview" && activeCandidateId !== id) {
+        showToast(
+          "Tahap diubah ke Interview. Atur tanggal & jam di menu Jadwal Interview.",
+          "success"
+        );
+      } else {
+        showToast("Tahap kandidat diperbarui.", "success");
+      }
     } catch {
       setCandidates(prev);
       showToast("Gagal memperbarui tahap kandidat.", "error");
+    }
+  }
+
+  async function handleDeleteCurrentJob() {
+    setDeletingJob(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus lowongan.", "error");
+        return;
+      }
+      showToast(`Lowongan "${job.title}" dihapus permanen.`, "success");
+      setConfirmDeleteJob(false);
+      router.push("/jobs");
+      router.refresh();
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingJob(false);
     }
   }
 
@@ -1031,6 +1064,23 @@ export function ScreeningWorkspace({
                       <span>
                         Tolak Skor &lt; 50% ({tierCounts.unrejectedLowIds.length})
                       </span>
+                    </button>
+                  </>
+                )}
+
+                {isAdmin && (
+                  <>
+                    <div className="my-1 border-t border-zinc-100" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteJob(true);
+                        setActionsOpen(false);
+                      }}
+                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus Lowongan Permanen</span>
                     </button>
                   </>
                 )}
@@ -1952,6 +2002,7 @@ export function ScreeningWorkspace({
       <CandidateDrawer
         candidate={activeCandidate}
         jobTitle={job.title}
+        initialTab={initialDrawerTab}
         allJobs={allJobs}
         onClose={() => setActiveCandidateId(null)}
         highlightKeywords={highlightKeywords}
@@ -2085,6 +2136,40 @@ export function ScreeningWorkspace({
             </div>
           ) : null}
         </div>
+      </Modal>
+
+      <Modal
+        open={confirmDeleteJob}
+        onClose={() => {
+          if (!deletingJob) setConfirmDeleteJob(false);
+        }}
+        title="Hapus Lowongan Permanen"
+        subtitle={`Seluruh data pelamar dan file CV pada lowongan "${job.title}" akan dihapus permanen.`}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={deletingJob}
+              onClick={() => setConfirmDeleteJob(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              loading={deletingJob}
+              onClick={handleDeleteCurrentJob}
+            >
+              Ya, Hapus Permanen
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-zinc-700 leading-relaxed">
+          Aksi ini tidak dapat dibatalkan dan hanya tersedia untuk{" "}
+          <strong>HR Admin</strong>. Jika posisi hanya sudah terisi, tutup
+          lowongan melalui halaman Daftar Lowongan dengan tombol{" "}
+          <strong>Tandai Terisi</strong>.
+        </p>
       </Modal>
     </div>
   );

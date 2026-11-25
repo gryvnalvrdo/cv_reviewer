@@ -394,123 +394,143 @@ export function SettingsClient({
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {currentUser.role === "admin" && (
               <Button
-                variant="secondary"
+                variant="primary"
                 size="sm"
                 onClick={() => {
-                  setSelfPassNew("");
-                  setSelfPassConfirm("");
-                  setSelfPassOpen(true);
+                  setNewFullName("");
+                  setNewEmail("");
+                  setNewPassword("");
+                  setNewRole("recruiter");
+                  setAddMemberOpen(true);
                 }}
               >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>Ganti Kata Sandi</span>
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>Tambah Anggota</span>
               </Button>
-              {currentUser.role === "admin" && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setNewFullName("");
-                    setNewEmail("");
-                    setNewPassword("");
-                    setNewRole("recruiter");
-                    setAddMemberOpen(true);
-                  }}
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>Tambah Anggota</span>
-                </Button>
-              )}
-            </div>
+            )}
           </div>
 
-          <div className="divide-y divide-zinc-200">
-            {team.map((m) => {
-              const display = m.full_name || m.email;
-              return (
-                <div
-                  key={m.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-8 w-8 rounded-full bg-zinc-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                      {getInitials(display) || "HR"}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-zinc-900 truncate">
-                          {display}
-                        </span>
-                        {m.id === currentUser.id ? (
-                          <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
-                            Anda
-                          </span>
-                        ) : null}
-                        {!m.is_active && (
-                          <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                            Nonaktif
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
+                  <th className="py-2.5 px-5">Anggota</th>
+                  <th className="py-2.5 px-4 w-44">Role</th>
+                  <th className="py-2.5 px-5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {team.map((m) => {
+                  const display = m.full_name || m.email;
+                  const roleLabel =
+                    m.role === "admin" ? "HR Admin" : "HR Staff";
+                  return (
+                    <tr key={m.id} className="hover:bg-zinc-50/60">
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="h-8 w-8 rounded-full bg-zinc-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                            {getInitials(display) || "HR"}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-zinc-900 truncate">
+                                {display}
+                              </span>
+                              {m.id === currentUser.id ? (
+                                <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                                  Anda
+                                </span>
+                              ) : null}
+                              {!m.is_active && (
+                                <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                                  Nonaktif
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 truncate">
+                              {m.email}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4">
+                        {currentUser.role === "admin" &&
+                        m.id !== currentUser.id ? (
+                          <div className="w-36">
+                            <Select
+                              compact
+                              aria-label={`Role untuk ${display}`}
+                              value={m.role}
+                              onChange={(e) =>
+                                updateMember(m.id, {
+                                  role: e.target.value as UserRole,
+                                })
+                              }
+                            >
+                              <option value="admin">HR Admin</option>
+                              <option value="recruiter">HR Staff</option>
+                            </Select>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700">
+                            {roleLabel}
                           </span>
                         )}
-                      </div>
-                      <div className="text-[11px] text-zinc-500 truncate">
-                        {m.email}
-                      </div>
-                    </div>
-                  </div>
+                      </td>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <div className="w-36">
-                      <Select
-                        compact
-                        aria-label={`Role untuk ${display}`}
-                        disabled={
-                          currentUser.role !== "admin" ||
-                          m.id === currentUser.id
-                        }
-                        value={m.role}
-                        onChange={(e) =>
-                          updateMember(m.id, {
-                            role: e.target.value as UserRole,
-                          })
-                        }
-                      >
-                        <option value="admin">HR Admin</option>
-                        <option value="recruiter">HR Staff</option>
-                      </Select>
-                    </div>
-
-                    {currentUser.role === "admin" && m.id !== currentUser.id && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setResetPassValue("");
-                            setResetTarget(m);
-                          }}
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          <span>Reset Sandi</span>
-                        </Button>
-                        <Button
-                          variant={
-                            m.is_active ? "destructive-outline" : "secondary"
-                          }
-                          size="sm"
-                          onClick={() =>
-                            updateMember(m.id, { is_active: !m.is_active })
-                          }
-                        >
-                          {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        {m.id === currentUser.id ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setSelfPassNew("");
+                              setSelfPassConfirm("");
+                              setSelfPassOpen(true);
+                            }}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            <span>Ganti Sandi</span>
+                          </Button>
+                        ) : currentUser.role === "admin" ? (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setResetPassValue("");
+                                setResetTarget(m);
+                              }}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              <span>Reset Sandi</span>
+                            </Button>
+                            <Button
+                              variant={
+                                m.is_active ? "destructive-outline" : "secondary"
+                              }
+                              size="sm"
+                              onClick={() =>
+                                updateMember(m.id, { is_active: !m.is_active })
+                              }
+                            >
+                              {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400">
+                            Anggota tim
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
       )}

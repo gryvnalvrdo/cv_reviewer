@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ScreeningWorkspace } from "@/components/screening/ScreeningWorkspace";
+import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobCandidates,
   getCachedJobs,
@@ -13,9 +14,13 @@ export default async function JobScreeningPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ candidate?: string }>;
+  searchParams: Promise<{ candidate?: string; tab?: string }>;
 }) {
-  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const [{ slug }, sp, session] = await Promise.all([
+    params,
+    searchParams,
+    getSessionProfile(),
+  ]);
   const supabase = await createClient();
 
   const jobs = await getCachedJobs();
@@ -58,12 +63,19 @@ export default async function JobScreeningPage({
     status: j.status,
   }));
 
+  const initialDrawerTab =
+    sp.tab === "cv" || sp.tab === "interview" || sp.tab === "notes"
+      ? sp.tab
+      : "profile";
+
   return (
     <ScreeningWorkspace
       job={job}
       initialCandidates={candidates}
       initialPresets={presets}
       initialCandidateId={sp.candidate || null}
+      initialDrawerTab={initialDrawerTab}
+      isAdmin={session.profile?.role === "admin"}
       allJobs={allJobs}
       crossJobByHash={crossJobByHash}
     />

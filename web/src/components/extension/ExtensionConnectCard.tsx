@@ -343,8 +343,8 @@ export function ExtensionConnectCard({
           ) : (
             <p className="text-xs text-zinc-600 leading-relaxed">
               Belum terpasang di laptop ini. Unduh 1 file{" "}
-              <code className="font-mono-num">.zip</code> (14 KB), ekstrak
-              menjadi 1 folder, lalu muat lewat{" "}
+              <code className="font-mono-num">.zip</code>, ekstrak menjadi 1
+              folder, lalu muat lewat{" "}
               <code className="font-mono-num">chrome://extensions</code>. Cukup
               sekali per laptop HR.
             </p>

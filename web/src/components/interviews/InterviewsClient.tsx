@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -11,13 +12,18 @@ import {
   Download,
   MapPin,
   MessageCircle,
+  Pencil,
 } from "lucide-react";
 import { PlatformBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Input } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/Toast";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
+  formatInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type { PlatformSource } from "@/lib/types";
@@ -43,7 +49,21 @@ export interface UnscheduledInterviewCandidate {
   id: string;
   nama: string;
   phone: string;
+  email: string;
   sourcePlatform: PlatformSource;
+  jobId: string;
+  jobTitle: string;
+  jobSlug: string;
+  whatsappInvitedAt: string | null;
+}
+
+interface ScheduleTarget {
+  candidateId: string;
+  candidateName: string;
+  phone: string;
+  email: string;
+  sourcePlatform: PlatformSource;
+  jobId: string;
   jobTitle: string;
   jobSlug: string;
   whatsappInvitedAt: string | null;
@@ -83,6 +103,14 @@ function formatReadableDate(dateStr: string): string {
   });
 }
 
+function getTomorrowYmd(): string {
+  const next = new Date(Date.now() + 86_400_000);
+  const y = next.getFullYear();
+  const m = String(next.getMonth() + 1).padStart(2, "0");
+  const d = String(next.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function InterviewsClient({
   scheduled,
   unscheduled,
@@ -90,7 +118,30 @@ export function InterviewsClient({
   scheduled: ScheduledInterviewItem[];
   unscheduled: UnscheduledInterviewCandidate[];
 }) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const [scheduledList, setScheduledList] =
+    React.useState<ScheduledInterviewItem[]>(scheduled);
+  const [unscheduledList, setUnscheduledList] =
+    React.useState<UnscheduledInterviewCandidate[]>(unscheduled);
   const [showPast, setShowPast] = React.useState(false);
+
+  const [scheduleTarget, setScheduleTarget] =
+    React.useState<ScheduleTarget | null>(null);
+  const [schedDate, setSchedDate] = React.useState("");
+  const [schedTime, setSchedTime] = React.useState("10:00");
+  const [schedLocation, setSchedLocation] = React.useState(
+    "Google Meet / Kantor"
+  );
+  const [savingSched, setSavingSched] = React.useState(false);
+
+  React.useEffect(() => {
+    setScheduledList(scheduled);
+  }, [scheduled]);
+
+  React.useEffect(() => {
+    setUnscheduledList(unscheduled);
+  }, [unscheduled]);
 
   const today = React.useMemo(() => {
     const now = new Date();
@@ -102,7 +153,7 @@ export function InterviewsClient({
 
   const conflictKeys = React.useMemo(() => {
     const counts = new Map<string, number>();
-    for (const s of scheduled) {
+    for (const s of scheduledList) {
       if (s.date >= today) {
         counts.set(s.slotKey, (counts.get(s.slotKey) || 0) + 1);
       }
@@ -112,23 +163,108 @@ export function InterviewsClient({
       if (count > 1) conflicted.add(k);
     }
     return conflicted;
-  }, [scheduled, today]);
+  }, [scheduledList, today]);
 
   const upcoming = React.useMemo(
     () =>
-      scheduled
+      scheduledList
         .filter((s) => s.date >= today)
         .sort((a, b) => a.slotKey.localeCompare(b.slotKey)),
-    [scheduled, today]
+    [scheduledList, today]
   );
 
   const past = React.useMemo(
     () =>
-      scheduled
+      scheduledList
         .filter((s) => s.date < today)
         .sort((a, b) => b.slotKey.localeCompare(a.slotKey)),
-    [scheduled, today]
+    [scheduledList, today]
   );
+
+  const conflictingWithDraft = React.useMemo(() => {
+    if (!scheduleTarget || !schedDate || !schedTime) return [];
+    const draftKey = `${schedDate}|${schedTime}`;
+    return scheduledList.filter(
+      (s) =>
+        s.candidateId !== scheduleTarget.candidateId &&
+        s.slotKey === draftKey
+    );
+  }, [scheduleTarget, schedDate, schedTime, scheduledList]);
+
+  function openScheduleModal(
+    target: ScheduleTarget,
+    existing?: { date: string; time: string; location: string }
+  ) {
+    setScheduleTarget(target);
+    setSchedDate(existing?.date || getTomorrowYmd());
+    setSchedTime(existing?.time || "10:00");
+    setSchedLocation(existing?.location || "Google Meet / Kantor");
+  }
+
+  async function handleSaveSchedule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!scheduleTarget || !schedDate || !schedTime) {
+      showToast("Isi tanggal dan jam interview terlebih dahulu.", "error");
+      return;
+    }
+
+    setSavingSched(true);
+    try {
+      const noteText = formatInterviewScheduleNote(
+        schedDate,
+        schedTime,
+        schedLocation
+      );
+      const res = await fetch(
+        `/api/candidates/${scheduleTarget.candidateId}/notes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: noteText }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.note) {
+        showToast(data.error || "Gagal menyimpan jadwal interview.", "error");
+        return;
+      }
+
+      const nextItem: ScheduledInterviewItem = {
+        id: String(data.note.id),
+        candidateId: scheduleTarget.candidateId,
+        candidateName: scheduleTarget.candidateName,
+        phone: scheduleTarget.phone,
+        email: scheduleTarget.email,
+        sourcePlatform: scheduleTarget.sourcePlatform,
+        jobId: scheduleTarget.jobId,
+        jobTitle: scheduleTarget.jobTitle,
+        jobSlug: scheduleTarget.jobSlug,
+        date: schedDate,
+        time: schedTime,
+        location: schedLocation.trim() || "Google Meet / Kantor",
+        slotKey: `${schedDate}|${schedTime}`,
+        whatsappInvitedAt: scheduleTarget.whatsappInvitedAt,
+      };
+
+      setScheduledList((prev) => [
+        nextItem,
+        ...prev.filter((s) => s.candidateId !== scheduleTarget.candidateId),
+      ]);
+      setUnscheduledList((prev) =>
+        prev.filter((c) => c.id !== scheduleTarget.candidateId)
+      );
+      showToast(
+        `Jadwal interview ${scheduleTarget.candidateName} berhasil disimpan.`,
+        "success"
+      );
+      setScheduleTarget(null);
+      router.refresh();
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingSched(false);
+    }
+  }
 
   return (
     <div className="w-full max-w-5xl mx-auto space-y-6">
@@ -154,7 +290,9 @@ export function InterviewsClient({
         </div>
       </div>
 
-      {upcoming.length === 0 && unscheduled.length === 0 && past.length === 0 ? (
+      {upcoming.length === 0 &&
+      unscheduledList.length === 0 &&
+      past.length === 0 ? (
         <EmptyState
           icon={<Calendar className="h-6 w-6" />}
           title="Belum ada jadwal interview"
@@ -243,6 +381,14 @@ export function InterviewsClient({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => openScheduleModal(item, item)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Ubah Jam</span>
+                        </Button>
                         <a
                           href={gcalHref}
                           target="_blank"
@@ -289,19 +435,19 @@ export function InterviewsClient({
             )}
           </section>
 
-          {unscheduled.length > 0 && (
+          {unscheduledList.length > 0 && (
             <section className="space-y-3">
               <div>
                 <h2 className="text-sm font-semibold text-zinc-900">
-                  Tahap Interview · Belum Ada Tanggal ({unscheduled.length})
+                  Tahap Interview · Belum Ada Tanggal ({unscheduledList.length})
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  Kandidat ini sudah berada di tahap Interview namun tanggal
-                  wawancaranya belum dicatat di tab Interview &amp; WA.
+                  Kandidat ini sudah berada di tahap Interview namun tanggal dan
+                  jam wawancaranya belum diatur.
                 </p>
               </div>
               <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
-                {unscheduled.map((cand) => (
+                {unscheduledList.map((cand) => (
                   <div
                     key={cand.id}
                     className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
@@ -315,12 +461,36 @@ export function InterviewsClient({
                       </span>
                       <PlatformBadge platform={cand.sourcePlatform} />
                     </div>
-                    <Link href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}>
-                      <Button variant="secondary" size="sm">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          openScheduleModal({
+                            candidateId: cand.id,
+                            candidateName: cand.nama,
+                            phone: cand.phone,
+                            email: cand.email,
+                            sourcePlatform: cand.sourcePlatform,
+                            jobId: cand.jobId,
+                            jobTitle: cand.jobTitle,
+                            jobSlug: cand.jobSlug,
+                            whatsappInvitedAt: cand.whatsappInvitedAt,
+                          })
+                        }
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
                         <span>Atur Jadwal</span>
-                        <ArrowUpRight className="h-3.5 w-3.5" />
                       </Button>
-                    </Link>
+                      <Link
+                        href={`/jobs/${cand.jobSlug}?candidate=${cand.id}&tab=interview`}
+                      >
+                        <Button variant="secondary" size="sm">
+                          <span>Buka Profil</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -369,6 +539,106 @@ export function InterviewsClient({
           )}
         </>
       )}
+
+      <Modal
+        open={Boolean(scheduleTarget)}
+        onClose={() => {
+          if (!savingSched) setScheduleTarget(null);
+        }}
+        title={
+          scheduleTarget
+            ? `Atur Jadwal Interview: ${scheduleTarget.candidateName}`
+            : "Atur Jadwal Interview"
+        }
+        subtitle={
+          scheduleTarget
+            ? `Posisi ${scheduleTarget.jobTitle} · Jadwal otomatis muncul di Agenda dan deteksi bentrok.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={savingSched}
+              onClick={() => setScheduleTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingSched}
+              onClick={() => {
+                const form = document.getElementById(
+                  "schedule-interview-modal-form"
+                ) as HTMLFormElement | null;
+                form?.requestSubmit();
+              }}
+            >
+              Simpan Jadwal
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="schedule-interview-modal-form"
+          onSubmit={handleSaveSchedule}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-zinc-700">
+                Tanggal Interview *
+              </label>
+              <Input
+                required
+                type="date"
+                value={schedDate}
+                onChange={(e) => setSchedDate(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-zinc-700">
+                Jam (WITA) *
+              </label>
+              <Input
+                required
+                type="time"
+                value={schedTime}
+                onChange={(e) => setSchedTime(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Lokasi / Link Meet
+            </label>
+            <Input
+              value={schedLocation}
+              onChange={(e) => setSchedLocation(e.target.value)}
+              placeholder="Google Meet / Kantor"
+            />
+          </div>
+
+          {conflictingWithDraft.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex items-start gap-2 text-amber-900">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+              <div>
+                <div className="font-semibold">Perhatian: Jam Bentrok</div>
+                <div>
+                  Slot {schedDate} pukul {schedTime} WITA sudah terisi oleh{" "}
+                  <strong>
+                    {conflictingWithDraft
+                      .map((c) => c.candidateName)
+                      .join(", ")}
+                  </strong>
+                  .
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
+      </Modal>
     </div>
   );
 }

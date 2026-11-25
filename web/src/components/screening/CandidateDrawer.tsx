@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bookmark,
+  Calendar,
   CalendarPlus,
   CheckCircle2,
   Copy,
@@ -36,6 +38,7 @@ import {
   buildGoogleCalendarUrl,
   buildIcsContent,
   formatInterviewScheduleNote,
+  parseInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type {
@@ -104,6 +107,7 @@ type DrawerTab = "profile" | "cv" | "interview" | "notes";
 export function CandidateDrawer({
   candidate,
   jobTitle,
+  initialTab = "profile",
   allJobs = [],
   onClose,
   highlightKeywords,
@@ -115,6 +119,7 @@ export function CandidateDrawer({
 }: {
   candidate: ScoredCandidate | null;
   jobTitle: string;
+  initialTab?: DrawerTab;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
   onClose: () => void;
   highlightKeywords: string[];
@@ -147,8 +152,10 @@ export function CandidateDrawer({
   onMovedJob?: (candidateId: string, targetJobTitle: string) => void;
   onDeleted?: (candidateId: string) => void;
 }) {
+  const router = useRouter();
   const { showToast } = useToast();
-  const [tab, setTab] = React.useState<DrawerTab>("profile");
+  const [tab, setTab] = React.useState<DrawerTab>(initialTab);
+  const [promptScheduleBanner, setPromptScheduleBanner] = React.useState(false);
   const [notes, setNotes] = React.useState<CandidateNote[]>([]);
   const [loadingNotes, setLoadingNotes] = React.useState(false);
   const [newNote, setNewNote] = React.useState("");
@@ -200,7 +207,8 @@ export function CandidateDrawer({
 
   React.useEffect(() => {
     if (!candidate) return;
-    setTab("profile");
+    setTab(initialTab);
+    setPromptScheduleBanner(false);
     setConfirmDelete(false);
     setNotes([]);
     setHistory([]);
@@ -233,7 +241,29 @@ export function CandidateDrawer({
     setLoadingNotes(true);
     fetch(`/api/candidates/${candidate.id}/notes`)
       .then((r) => r.json())
-      .then((d) => setNotes(d.notes || []))
+      .then((d) => {
+        const fetchedNotes: CandidateNote[] = d.notes || [];
+        setNotes(fetchedNotes);
+        for (const item of fetchedNotes) {
+          const parsed = parseInterviewScheduleNote(String(item.note || ""));
+          if (parsed) {
+            setInterviewDate(parsed.date);
+            setInterviewTime(parsed.time);
+            setInterviewLocation(parsed.location);
+            setWaMessage(
+              buildWaTemplateText(
+                "interview",
+                candidate.nama,
+                jobTitle,
+                parsed.date,
+                parsed.time,
+                parsed.location
+              )
+            );
+            break;
+          }
+        }
+      })
       .catch(() => {})
       .finally(() => setLoadingNotes(false));
 
@@ -333,14 +363,14 @@ export function CandidateDrawer({
 
   async function saveScheduleToNotes() {
     if (!candidate) return;
-    if (!interviewDate && !interviewTime.trim() && !interviewLocation.trim()) {
-      showToast("Isi tanggal atau lokasi jadwal terlebih dahulu.", "error");
+    if (!interviewDate) {
+      showToast("Pilih tanggal interview terlebih dahulu.", "error");
       return;
     }
     setSavingSchedule(true);
     try {
       const noteText = formatInterviewScheduleNote(
-        interviewDate || "Belum ditentukan",
+        interviewDate,
         interviewTime,
         interviewLocation
       );
@@ -352,7 +382,15 @@ export function CandidateDrawer({
       const data = await res.json();
       if (res.ok && data.note) {
         setNotes((prev) => [data.note, ...prev]);
-        showToast("Jadwal interview disimpan ke Catatan HR.", "success");
+        if (candidate.stage !== "interview") {
+          await onChangeStage(candidate.id, "interview");
+        }
+        setPromptScheduleBanner(false);
+        router.refresh();
+        showToast(
+          "Jadwal interview tersimpan & masuk ke Agenda Interview.",
+          "success"
+        );
       } else {
         showToast(data.error || "Gagal menyimpan jadwal.", "error");
       }
@@ -739,9 +777,14 @@ export function CandidateDrawer({
               compact
               aria-label="Ubah stage kandidat"
               value={candidate.stage}
-              onChange={(e) =>
-                onChangeStage(candidate.id, e.target.value as CandidateStage)
-              }
+              onChange={(e) => {
+                const nextStage = e.target.value as CandidateStage;
+                void onChangeStage(candidate.id, nextStage);
+                if (nextStage === "interview") {
+                  setTab("interview");
+                  setPromptScheduleBanner(true);
+                }
+              }}
             >
               <option value="new">Baru Masuk</option>
               <option value="shortlisted">Shortlisted</option>
@@ -1185,6 +1228,21 @@ export function CandidateDrawer({
 
         {tab === "interview" && (
           <div className="space-y-4">
+            {(promptScheduleBanner ||
+              (candidate.stage === "interview" && !interviewDate)) && (
+              <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-700 flex items-start gap-2">
+                <Calendar className="h-4 w-4 text-zinc-700 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-zinc-900">
+                    Kandidat berada di tahap Interview.
+                  </span>{" "}
+                  Isi <strong>Tanggal</strong> &amp; <strong>Jam</strong> di
+                  bawah lalu klik <strong>Simpan Jadwal</strong> (atau langsung{" "}
+                  <strong>Buka WA</strong>) agar tercatat di menu Jadwal
+                  Interview.
+                </div>
+              </div>
+            )}
             <div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
@@ -1381,7 +1439,8 @@ export function CandidateDrawer({
                     loading={savingSchedule}
                     onClick={saveScheduleToNotes}
                   >
-                    <span>Simpan Jadwal ke Catatan</span>
+                    <Calendar className="h-3.5 w-3.5" />
+                    <span>Simpan Jadwal</span>
                   </Button>
                   {interviewDate ? (
                     <>

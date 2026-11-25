@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
@@ -90,6 +91,8 @@ export async function POST(
     entity_id: id,
     summary: `Menambah catatan untuk ${cand?.nama || "kandidat"}`,
   });
+
+  revalidatePath("/interviews");
 
   return NextResponse.json(
     {

@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Star,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { JobFormModal } from "@/components/jobs/JobFormModal";
@@ -82,6 +83,8 @@ export function JobsBoardClient({
   const [closingJob, setClosingJob] = React.useState<JobRecord | null>(null);
   const [archivePool, setArchivePool] = React.useState(true);
   const [statusBusy, setStatusBusy] = React.useState(false);
+  const [deletingJob, setDeletingJob] = React.useState<JobRecord | null>(null);
+  const [deletingBusy, setDeletingBusy] = React.useState(false);
 
   React.useEffect(() => {
     setJobs(initialJobs);
@@ -163,6 +166,32 @@ export function JobsBoardClient({
       showToast("Gagal menghubungi server.", "error");
     } finally {
       setStatusBusy(false);
+    }
+  }
+
+  async function handleConfirmDeleteJob() {
+    if (!deletingJob) return;
+    setDeletingBusy(true);
+    try {
+      const res = await fetch(`/api/jobs/${deletingJob.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus lowongan.", "error");
+        return;
+      }
+      setJobs((prev) => prev.filter((j) => j.id !== deletingJob.id));
+      showToast(
+        `Lowongan "${deletingJob.title}" dihapus permanen.`,
+        "success"
+      );
+      setDeletingJob(null);
+      router.refresh();
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingBusy(false);
     }
   }
 
@@ -423,7 +452,7 @@ export function JobsBoardClient({
                         size="icon"
                         className="h-8 w-8"
                         aria-label={`Edit ${job.title}`}
-                        title="Edit info atau hapus lowongan"
+                        title="Edit info lowongan"
                         onClick={() => {
                           setEditingJob(job);
                           setModalOpen(true);
@@ -431,6 +460,18 @@ export function JobsBoardClient({
                       >
                         <Pencil className="h-3.5 w-3.5 text-zinc-500" />
                       </Button>
+                      {isAdmin && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
+                          aria-label={`Hapus ${job.title}`}
+                          title="Hapus lowongan permanen (khusus HR Admin)"
+                          onClick={() => setDeletingJob(job)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                       <Link href={`/jobs/${job.slug}`}>
                         <Button variant="primary" size="sm">
                           <span>Lihat Pelamar</span>
@@ -604,6 +645,48 @@ export function JobsBoardClient({
               sebagai cadangan bila suatu saat posisi serupa dibuka lagi.
             </span>
           </label>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deletingJob)}
+        onClose={() => {
+          if (!deletingBusy) setDeletingJob(null);
+        }}
+        title="Hapus Lowongan Permanen"
+        subtitle={
+          deletingJob
+            ? `Lowongan "${deletingJob.title}" beserta seluruh pelamar dan file CV terkait akan dihapus permanen.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={deletingBusy}
+              onClick={() => setDeletingJob(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              loading={deletingBusy}
+              onClick={handleConfirmDeleteJob}
+            >
+              Ya, Hapus Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-xs text-zinc-700 leading-relaxed">
+          <p>
+            Aksi ini tidak dapat dibatalkan dan hanya tersedia untuk{" "}
+            <strong>HR Admin</strong>.
+          </p>
+          <p className="text-zinc-500">
+            Jika posisi hanya sudah terisi dan Anda ingin menyimpan riwayat
+            pelamarnya, tutup lowongan dengan tombol <strong>Tandai Terisi</strong>.
+          </p>
         </div>
       </Modal>
     </div>

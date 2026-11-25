@@ -3,6 +3,7 @@ async function getConfig() {
     "cvr_base_url",
     "cvr_api_token",
     "cvr_user_name",
+    "cvr_jobs",
     "cvr_selected_job_id",
     "cvr_selected_job_title",
     "cvr_cached_keys",
@@ -11,6 +12,7 @@ async function getConfig() {
     baseUrl: (res.cvr_base_url || "http://localhost:3000").replace(/\/+$/, ""),
     apiToken: res.cvr_api_token || "",
     userName: res.cvr_user_name || "",
+    jobs: Array.isArray(res.cvr_jobs) ? res.cvr_jobs : [],
     jobId: res.cvr_selected_job_id || "",
     jobTitle: res.cvr_selected_job_title || "",
     cachedKeys: res.cvr_cached_keys || [],
@@ -162,6 +164,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         ok: true,
         connected: Boolean(cfg.apiToken),
         userName: cfg.userName,
+        jobs: cfg.jobs,
         jobId: cfg.jobId,
         jobTitle: cfg.jobTitle,
         baseUrl: cfg.baseUrl,
@@ -171,14 +174,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "CVR_SET_JOB") {
+    const jobId = String(msg.jobId || "").trim();
+    const jobTitle = String(msg.jobTitle || "").trim();
+    chrome.storage.local
+      .set({
+        cvr_selected_job_id: jobId,
+        cvr_selected_job_title: jobTitle,
+      })
+      .then(() => sendResponse({ ok: true, jobId, jobTitle }))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
   if (msg.type === "CVR_PUSH_CANDIDATES") {
     getConfig()
       .then(async (cfg) => {
-        if (!cfg.apiToken || !cfg.jobId) {
+        const targetJobId = String(msg.jobId || cfg.jobId || "").trim();
+        if (!cfg.apiToken || !targetJobId) {
           sendResponse({
             ok: false,
             error:
-              "Buka ikon CV Reviewer di kanan atas Chrome lalu masuk dengan akun HR dan pilih lowongan.",
+              "Pilih lowongan tujuan atau buka ikon CV Reviewer di kanan atas Chrome untuk masuk.",
           });
           return;
         }
@@ -195,7 +212,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             Authorization: `Bearer ${cfg.apiToken}`,
           },
           body: JSON.stringify({
-            job_id: cfg.jobId,
+            job_id: targetJobId,
             source_platform: msg.sourcePlatform || "glints",
             candidates,
           }),
@@ -211,10 +228,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
         const keySet = new Set(cfg.cachedKeys);
         for (const c of candidates) {
-          if (c.key) keySet.add(`${cfg.jobId}:${c.key}`);
+          if (c.key) keySet.add(`${targetJobId}:${c.key}`);
         }
         await chrome.storage.local.set({
-          cvr_cached_keys: Array.from(keySet).slice(-3000),
+          cvr_cached_keys: Array.from(keySet).slice(-10000),
         });
 
         sendResponse({
