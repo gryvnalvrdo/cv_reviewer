@@ -112,6 +112,13 @@ export async function DELETE(
     .eq("id", id)
     .maybeSingle();
 
+  if (!existingJob) {
+    return NextResponse.json(
+      { ok: false, error: "Lowongan tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
   const { data: cvRows } = await supabase
     .from("candidates")
     .select("cv_file_path")
@@ -132,12 +139,26 @@ export async function DELETE(
     }
   }
 
-  const { error: dbErr } = await supabase.from("jobs").delete().eq("id", id);
+  const { data: deletedRows, error: dbErr } = await supabase
+    .from("jobs")
+    .delete()
+    .eq("id", id)
+    .select("id");
 
   if (dbErr) {
     return NextResponse.json(
       { ok: false, error: dbErr.message },
       { status: 500 }
+    );
+  }
+
+  if (!deletedRows || deletedRows.length === 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Gagal menghapus lowongan. Pastikan akun Anda memiliki izin HR Admin.",
+      },
+      { status: 403 }
     );
   }
 
@@ -147,7 +168,7 @@ export async function DELETE(
     action: "delete_job",
     entity_type: "job",
     entity_id: id,
-    summary: `Menghapus lowongan: ${existingJob?.title || id}`,
+    summary: `Menghapus lowongan: ${existingJob.title || id}`,
   });
 
   return NextResponse.json({ ok: true });

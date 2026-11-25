@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   CheckCircle2,
+  ChevronDown,
   Download,
+  HelpCircle,
   Loader2,
   Plug,
   Puzzle,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { cn } from "@/lib/cn";
 
 export interface ExtensionTokenSummary {
   id: string;
@@ -29,18 +31,17 @@ export function ExtensionConnectCard({
   onTokenCreated,
   showGuideLink = true,
   showSettingsLink = false,
-  onOpenGuide,
 }: {
   onTokenCreated?: (token: ExtensionTokenSummary) => void;
   showGuideLink?: boolean;
   showSettingsLink?: boolean;
-  onOpenGuide?: () => void;
 }) {
   const { showToast } = useToast();
   const [status, setStatus] = React.useState<BridgeStatus>("checking");
   const [extUserName, setExtUserName] = React.useState("");
   const [selectedJobTitle, setSelectedJobTitle] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [guideOpen, setGuideOpen] = React.useState(false);
 
   const checkExtension = React.useCallback(() => {
     if (typeof window === "undefined") return;
@@ -212,6 +213,24 @@ export function ExtensionConnectCard({
     showToast("Koneksi ekstensi Chrome diputuskan.", "info");
   }
 
+  const guideToggle = showGuideLink ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-expanded={guideOpen}
+      onClick={() => setGuideOpen((v) => !v)}
+    >
+      <HelpCircle className="h-3.5 w-3.5" />
+      <span>Cara Pasang &amp; Pakai</span>
+      <ChevronDown
+        className={cn(
+          "h-3.5 w-3.5 transition-transform duration-150",
+          guideOpen && "rotate-180"
+        )}
+      />
+    </Button>
+  ) : null;
+
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-3">
       <div className="flex items-start justify-between gap-2">
@@ -263,20 +282,7 @@ export function ExtensionConnectCard({
               <Unplug className="h-3.5 w-3.5" />
               <span>Putuskan</span>
             </Button>
-            {showGuideLink &&
-              (onOpenGuide ? (
-                <Button variant="ghost" size="sm" onClick={onOpenGuide}>
-                  <span>Panduan</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              ) : (
-                <Link href="/import?tab=guide">
-                  <Button variant="ghost" size="sm">
-                    <span>Panduan</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </Link>
-              ))}
+            {guideToggle}
           </div>
         </div>
       )}
@@ -298,18 +304,7 @@ export function ExtensionConnectCard({
               <Plug className="h-3.5 w-3.5" />
               <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
             </Button>
-            {showGuideLink &&
-              (onOpenGuide ? (
-                <Button variant="ghost" size="sm" onClick={onOpenGuide}>
-                  <span>Cara Pakai</span>
-                </Button>
-              ) : (
-                <Link href="/import?tab=guide">
-                  <Button variant="ghost" size="sm">
-                    <span>Cara Pakai</span>
-                  </Button>
-                </Link>
-              ))}
+            {guideToggle}
           </div>
         </div>
       )}
@@ -348,21 +343,50 @@ export function ExtensionConnectCard({
                 </Button>
               </Link>
             )}
-            {showGuideLink &&
-              (onOpenGuide ? (
-                <Button variant="ghost" size="sm" onClick={onOpenGuide}>
-                  <span>Cara Pasang</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
-              ) : (
-                <Link href="/import?tab=guide">
-                  <Button variant="ghost" size="sm">
-                    <span>Cara Pasang</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Button>
-                </Link>
-              ))}
+            {guideToggle}
           </div>
+        </div>
+      )}
+
+      {showGuideLink && guideOpen && (
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2.5 text-xs text-zinc-700 leading-relaxed">
+          <div className="font-semibold text-zinc-900">
+            Langkah Pasang &amp; Pakai di Glints atau JobStreet Employer
+          </div>
+          <ol className="list-decimal pl-5 space-y-1.5">
+            <li>
+              Klik <strong>Unduh Ekstensi (.zip)</strong>, klik kanan file
+              hasil unduhan, lalu pilih <strong>Extract All</strong>.
+            </li>
+            <li>
+              Buka <code className="font-mono-num">chrome://extensions</code> di
+              Chrome, aktifkan <strong>Developer mode</strong> di pojok kanan
+              atas, klik <strong>Load unpacked</strong>, lalu pilih folder hasil
+              ekstrak (cukup sekali per laptop HR).
+            </li>
+            <li>
+              Kembali ke halaman ini lalu klik{" "}
+              <strong>Hubungkan Ekstensi Chrome (1 Klik)</strong>.
+            </li>
+            <li>
+              Buka daftar pelamar di Glints atau JobStreet Employer, pilih
+              lowongan tujuan di popup ekstensi, lalu klik{" "}
+              <strong>Mulai Ambil &amp; Kirim ke Web</strong>.
+            </li>
+          </ol>
+          {status !== "missing" && (
+            <div className="pt-1">
+              <a
+                href="/downloads/cv-reviewer-extension.zip"
+                download="cv-reviewer-extension.zip"
+              >
+                <Button variant="secondary" size="sm">
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Unduh Ekstensi (.zip)</span>
+                </Button>
+              </a>
+            </div>
+          )}
         </div>
       )}
     </div>

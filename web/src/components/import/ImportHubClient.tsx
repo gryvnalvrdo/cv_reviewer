@@ -16,8 +16,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
-import { GuidePanel } from "@/components/import/GuidePanel";
 import { Button } from "@/components/ui/Button";
+import { GuideDropdown } from "@/components/ui/GuideDropdown";
 import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import type { JobRecord, PlatformSource } from "@/lib/types";
@@ -29,10 +29,9 @@ interface QueueItem {
   message: string;
 }
 
-type ImportTab = "files" | "extension" | "link" | "guide";
+type ImportTab = "files" | "extension" | "link";
 
 function resolveTab(raw?: string): ImportTab {
-  if (raw === "guide") return "guide";
   if (raw === "json" || raw === "extension") return "extension";
   if (raw === "link") return "link";
   return "files";
@@ -305,7 +304,6 @@ export function ImportHubClient({
             ["files", "Upload PDF / DOCX"],
             ["extension", "Glints & JobStreet"],
             ["link", "Link Form Medsos"],
-            ["guide", "Panduan Singkat"],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -468,16 +466,31 @@ export function ImportHubClient({
               )}
             </div>
           )}
+
+          <GuideDropdown title="Panduan Upload CV PDF / DOCX">
+            <ol className="list-decimal pl-5 space-y-1.5">
+              <li>
+                Pilih <strong>Lowongan Tujuan</strong> di pojok kanan atas dan{" "}
+                <strong>Asal CV</strong> (LinkedIn DM, Facebook Messenger,
+                WhatsApp, Email, atau Upload Manual).
+              </li>
+              <li>
+                Seret hingga 50 file PDF/DOCX sekaligus. Sistem membaca bagian
+                Summary, Education, Experience, dan Skills baik bahasa
+                Indonesia maupun Inggris.
+              </li>
+              <li>
+                Pelamar dengan email atau nomor telepon yang sama otomatis
+                digabungkan agar tidak ganda di dalam lowongan.
+              </li>
+            </ol>
+          </GuideDropdown>
         </div>
       )}
 
       {tab === "extension" && (
         <div className="space-y-4">
-          <ExtensionConnectCard
-            showGuideLink
-            showSettingsLink={false}
-            onOpenGuide={() => setTab("guide")}
-          />
+          <ExtensionConnectCard showGuideLink showSettingsLink={false} />
 
           <div className="rounded-xl border border-zinc-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -620,11 +633,25 @@ export function ImportHubClient({
               {sampleCaption}
             </pre>
           </div>
-        </div>
-      )}
 
-      {tab === "guide" && (
-        <GuidePanel onSwitchToUpload={() => setTab("files")} />
+          <GuideDropdown title="Panduan Link Form vs CV lewat DM / Chat">
+            <div className="space-y-2">
+              <p>
+                <strong>Opsi A (Paling Rapi):</strong> Tempel link formulir di
+                postingan Facebook, LinkedIn, atau broadcast WhatsApp. Pelamar
+                mengisi biodata, menjawab pertanyaan screening, dan mengunggah
+                CV PDF sendiri langsung ke lowongan{" "}
+                <strong>{selectedJob?.title || "tujuan"}</strong>.
+              </p>
+              <p>
+                <strong>Opsi B (CV via DM / Chat):</strong> Jika pelamar
+                terlanjur mengirim file CV melalui Messenger, LinkedIn DM, atau
+                WhatsApp, unduh filenya lalu seret ke tab{" "}
+                <strong>Upload PDF / DOCX</strong> di halaman ini.
+              </p>
+            </div>
+          </GuideDropdown>
+        </div>
       )}
     </div>
   );

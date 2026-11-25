@@ -83,6 +83,10 @@ export function JobsBoardClient({
   const [archivePool, setArchivePool] = React.useState(true);
   const [statusBusy, setStatusBusy] = React.useState(false);
 
+  React.useEffect(() => {
+    setJobs(initialJobs);
+  }, [initialJobs]);
+
   const filteredJobs = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return jobs.filter((job) => {

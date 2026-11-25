@@ -5,9 +5,21 @@ import { createAdminClient } from "./admin";
 import type { Profile, UserRole } from "../types";
 
 const PROFILE_TTL_MS = 30_000;
-const profileCache = new Map<string, { profile: Profile; expiresAt: number }>();
+const PROFILE_STORE_KEY = Symbol.for("cv_reviewer.profile_cache");
+
+function getProfileCache(): Map<string, { profile: Profile; expiresAt: number }> {
+  const g = globalThis as Record<
+    symbol,
+    Map<string, { profile: Profile; expiresAt: number }> | undefined
+  >;
+  if (!g[PROFILE_STORE_KEY]) {
+    g[PROFILE_STORE_KEY] = new Map();
+  }
+  return g[PROFILE_STORE_KEY]!;
+}
 
 export function invalidateProfileCache(userId?: string) {
+  const profileCache = getProfileCache();
   if (userId) {
     profileCache.delete(userId);
   } else {
@@ -42,6 +54,7 @@ export const getSessionProfile = cache(async (): Promise<{
     return { profile: null, error: "Sesi login tidak valid atau telah berakhir." };
   }
 
+  const profileCache = getProfileCache();
   const cached = profileCache.get(sub);
   if (cached && cached.expiresAt > Date.now()) {
     if (!cached.profile.is_active) {
@@ -93,6 +106,7 @@ export const getAuthenticatedProfile = cache(async (): Promise<{
     return { profile: null, error: "Sesi login tidak valid atau telah berakhir." };
   }
 
+  const profileCache = getProfileCache();
   const cached = profileCache.get(user.id);
   if (cached && cached.expiresAt > Date.now()) {
     if (!cached.profile.is_active) {

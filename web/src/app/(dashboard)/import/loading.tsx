@@ -15,7 +15,7 @@ export default function ImportLoading() {
       </div>
 
       <div className="border-b border-zinc-200 pb-2.5 flex flex-wrap gap-2">
-        {Array.from({ length: 4 }).map((_, i) => (
+        {Array.from({ length: 3 }).map((_, i) => (
           <Skeleton key={i} className="h-6 w-28" />
         ))}
       </div>

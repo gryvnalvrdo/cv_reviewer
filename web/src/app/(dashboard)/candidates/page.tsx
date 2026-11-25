@@ -11,7 +11,7 @@ export default async function CandidatesPage() {
 
   const [candidates, jobs] = await Promise.all([
     getCachedGlobalCandidates(supabase),
-    getCachedJobs(supabase),
+    getCachedJobs(),
   ]);
 
   const lightJobs: Pick<JobRecord, "id" | "slug" | "title">[] = jobs

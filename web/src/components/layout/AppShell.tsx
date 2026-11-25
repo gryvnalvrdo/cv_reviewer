@@ -65,11 +65,7 @@ export function AppShell({
 
   function isNavActive(href: string) {
     if (href === "/import") {
-      return (
-        pathname === "/import" ||
-        pathname.startsWith("/import/") ||
-        pathname.startsWith("/panduan")
-      );
+      return pathname === "/import" || pathname.startsWith("/import/");
     }
     if (href === "/jobs") {
       return pathname === "/jobs";

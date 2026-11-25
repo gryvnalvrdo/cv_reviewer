@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Bookmark,
   Check,
   CheckCircle2,
@@ -33,6 +34,7 @@ import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
 import { PlatformBadge, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { GuideDropdown } from "@/components/ui/GuideDropdown";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
@@ -173,6 +175,7 @@ export function ScreeningWorkspace({
 
   const [displayMode, setDisplayMode] = React.useState<DisplayMode>("list");
   const [showCriteria, setShowCriteria] = React.useState(false);
+  const [showQuickGuide, setShowQuickGuide] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [actionsOpen, setActionsOpen] = React.useState(false);
   const actionsRef = React.useRef<HTMLDivElement | null>(null);
@@ -835,6 +838,20 @@ export function ScreeningWorkspace({
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowQuickGuide((v) => !v);
+                    setActionsOpen(false);
+                  }}
+                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
+                  <span>
+                    {showQuickGuide ? "Tutup Panduan Singkat" : "Panduan Singkat"}
+                  </span>
+                </button>
+
                 {tierCounts.unrejectedLowIds.length > 0 && (
                   <>
                     <div className="my-1 border-t border-zinc-100" />
@@ -871,6 +888,42 @@ export function ScreeningWorkspace({
           onSavePreset={handleSavePreset}
           hasUnsavedChanges={hasUnsavedChanges}
         />
+      )}
+
+      {showQuickGuide && (
+        <GuideDropdown
+          title="Panduan Singkat Pemasukan CV & Screening Cepat"
+          open={showQuickGuide}
+          onToggle={setShowQuickGuide}
+        >
+          <ul className="list-disc pl-5 space-y-1.5">
+            <li>
+              <strong>Tarik Pelamar:</strong> Gunakan Ekstensi Chrome untuk
+              Glints/JobStreet, bagikan Link Form ke Facebook/LinkedIn/WA, atau
+              seret PDF/DOCX di halaman{" "}
+              <Link
+                href={`/import?job=${job.id}`}
+                className="underline font-medium text-zinc-900"
+              >
+                Tambah CV
+              </Link>
+              .
+            </li>
+            <li>
+              <strong>Screening Cepat:</strong> Gunakan filter{" "}
+              <strong>Kampus</strong>, <strong>Ada File CV</strong>, atau mode{" "}
+              <strong>Fokus</strong> dengan shortcut keyboard{" "}
+              <code className="font-mono-num">S</code> Shortlist,{" "}
+              <code className="font-mono-num">I</code> Interview,{" "}
+              <code className="font-mono-num">R</code> Tolak.
+            </li>
+            <li>
+              <strong>Undangan WhatsApp:</strong> Buka profil pelamar lalu pilih
+              tab <strong>Interview &amp; WA</strong> untuk template pesan
+              otomatis serta pencatatan jadwal.
+            </li>
+          </ul>
+        </GuideDropdown>
       )}
 
       {displayMode !== "focus" && (
@@ -1179,11 +1232,19 @@ export function ScreeningWorkspace({
                   Upload / Impor CV Sekarang
                 </Button>
               </Link>
-              <Link href="/panduan">
-                <Button variant="ghost" size="sm">
-                  <span>Buka Panduan HR</span>
-                </Button>
-              </Link>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={showQuickGuide}
+                onClick={() => setShowQuickGuide((v) => !v)}
+              >
+                <span>Panduan Singkat</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                    showQuickGuide ? "rotate-180" : ""
+                  }`}
+                />
+              </Button>
             </>
           }
         />

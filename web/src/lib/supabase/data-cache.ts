@@ -1,15 +1,40 @@
+import { cache } from "react";
+import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "./server";
 import type {
   CandidateRecord,
   JobRecord,
   ScreeningPreset,
 } from "../types";
 
-const DATA_TTL_MS = 45_000;
+const DATA_TTL_MS = 30_000;
 
 interface CacheEntry<T> {
   value: T;
   expiresAt: number;
+}
+
+interface WorkspaceCacheStore {
+  jobStatsCandidates: CacheEntry<CandidateRecord[]> | null;
+  presets: CacheEntry<ScreeningPreset[]> | null;
+  globalCandidates: CacheEntry<CandidateRecord[]> | null;
+  jobCandidates: Map<string, CacheEntry<CandidateRecord[]>>;
+}
+
+const STORE_KEY = Symbol.for("cv_reviewer.workspace_cache");
+
+function getCacheStore(): WorkspaceCacheStore {
+  const g = globalThis as Record<symbol, WorkspaceCacheStore | undefined>;
+  if (!g[STORE_KEY]) {
+    g[STORE_KEY] = {
+      jobStatsCandidates: null,
+      presets: null,
+      globalCandidates: null,
+      jobCandidates: new Map(),
+    };
+  }
+  return g[STORE_KEY]!;
 }
 
 const JOB_STATS_SELECT =
@@ -21,51 +46,46 @@ const JOB_CANDIDATES_SELECT =
 const GLOBAL_CANDIDATES_SELECT =
   "id, job_id, source_platform, secondary_sources, stage, shortlisted, talent_pool, talent_tags, nama, email, lokasi, pendidikan, tabel_pendidikan, pengalaman_raw, pengalaman_tahun, skill_kriteria, applied_at";
 
-let jobsCache: CacheEntry<JobRecord[]> | null = null;
-let jobStatsCandidatesCache: CacheEntry<CandidateRecord[]> | null = null;
-let presetsCache: CacheEntry<ScreeningPreset[]> | null = null;
-let globalCandidatesCache: CacheEntry<CandidateRecord[]> | null = null;
-const jobCandidatesCache = new Map<string, CacheEntry<CandidateRecord[]>>();
-
 export function invalidateWorkspaceCache(jobId?: string) {
-  jobsCache = null;
-  jobStatsCandidatesCache = null;
-  globalCandidatesCache = null;
+  const store = getCacheStore();
+  store.jobStatsCandidates = null;
+  store.globalCandidates = null;
   if (jobId) {
-    jobCandidatesCache.delete(jobId);
+    store.jobCandidates.delete(jobId);
   } else {
-    jobCandidatesCache.clear();
-    presetsCache = null;
+    store.jobCandidates.clear();
+    store.presets = null;
   }
+  try {
+    revalidatePath("/", "layout");
+  } catch {}
 }
 
-export async function getCachedJobs(
-  supabase: SupabaseClient
-): Promise<JobRecord[]> {
-  if (jobsCache && jobsCache.expiresAt > Date.now()) {
-    return jobsCache.value;
-  }
+export const getCachedJobs = cache(async (): Promise<JobRecord[]> => {
+  const supabase = await createClient();
   const { data } = await supabase
     .from("jobs")
     .select("*")
     .order("created_at", { ascending: false });
-  const rows = (data || []) as JobRecord[];
-  jobsCache = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
-  return rows;
-}
+  return (data || []) as JobRecord[];
+});
 
 export async function getCachedJobStatsCandidates(
   supabase: SupabaseClient
 ): Promise<CandidateRecord[]> {
+  const store = getCacheStore();
   if (
-    jobStatsCandidatesCache &&
-    jobStatsCandidatesCache.expiresAt > Date.now()
+    store.jobStatsCandidates &&
+    store.jobStatsCandidates.expiresAt > Date.now()
   ) {
-    return jobStatsCandidatesCache.value;
+    return store.jobStatsCandidates.value;
   }
   const { data } = await supabase.from("candidates").select(JOB_STATS_SELECT);
   const rows = (data || []) as CandidateRecord[];
-  jobStatsCandidatesCache = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
+  store.jobStatsCandidates = {
+    value: rows,
+    expiresAt: Date.now() + DATA_TTL_MS,
+  };
   return rows;
 }
 
@@ -73,7 +93,8 @@ export async function getCachedJobCandidates(
   supabase: SupabaseClient,
   jobId: string
 ): Promise<CandidateRecord[]> {
-  const existing = jobCandidatesCache.get(jobId);
+  const store = getCacheStore();
+  const existing = store.jobCandidates.get(jobId);
   if (existing && existing.expiresAt > Date.now()) {
     return existing.value;
   }
@@ -83,7 +104,7 @@ export async function getCachedJobCandidates(
     .eq("job_id", jobId)
     .order("applied_at", { ascending: false });
   const rows = (data || []) as CandidateRecord[];
-  jobCandidatesCache.set(jobId, {
+  store.jobCandidates.set(jobId, {
     value: rows,
     expiresAt: Date.now() + DATA_TTL_MS,
   });
@@ -93,26 +114,25 @@ export async function getCachedJobCandidates(
 export async function getCachedPresets(
   supabase: SupabaseClient
 ): Promise<ScreeningPreset[]> {
-  if (presetsCache && presetsCache.expiresAt > Date.now()) {
-    return presetsCache.value;
+  const store = getCacheStore();
+  if (store.presets && store.presets.expiresAt > Date.now()) {
+    return store.presets.value;
   }
   const { data } = await supabase
     .from("screening_presets")
     .select("id, name, criteria, created_at")
     .order("created_at", { ascending: true });
   const rows = (data || []) as ScreeningPreset[];
-  presetsCache = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
+  store.presets = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
   return rows;
 }
 
 export async function getCachedGlobalCandidates(
   supabase: SupabaseClient
 ): Promise<CandidateRecord[]> {
-  if (
-    globalCandidatesCache &&
-    globalCandidatesCache.expiresAt > Date.now()
-  ) {
-    return globalCandidatesCache.value;
+  const store = getCacheStore();
+  if (store.globalCandidates && store.globalCandidates.expiresAt > Date.now()) {
+    return store.globalCandidates.value;
   }
   const { data } = await supabase
     .from("candidates")
@@ -120,6 +140,9 @@ export async function getCachedGlobalCandidates(
     .order("applied_at", { ascending: false })
     .limit(400);
   const rows = (data || []) as CandidateRecord[];
-  globalCandidatesCache = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
+  store.globalCandidates = {
+    value: rows,
+    expiresAt: Date.now() + DATA_TTL_MS,
+  };
   return rows;
 }

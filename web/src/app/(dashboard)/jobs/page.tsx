@@ -20,7 +20,7 @@ export default async function JobsPage() {
   const supabase = await createClient();
 
   const [jobs, candidates, session] = await Promise.all([
-    getCachedJobs(supabase),
+    getCachedJobs(),
     getCachedJobStatsCandidates(supabase),
     getSessionProfile(),
   ]);

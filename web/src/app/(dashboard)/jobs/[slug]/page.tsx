@@ -17,7 +17,7 @@ export default async function JobScreeningPage({
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const supabase = await createClient();
 
-  const jobs = await getCachedJobs(supabase);
+  const jobs = await getCachedJobs();
   const job = jobs.find((j) => j.slug === slug);
 
   if (!job) {
