@@ -465,7 +465,7 @@ export function JobsBoardClient({
           </h2>
 
           <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-            <div className="inline-flex rounded-lg bg-zinc-200/70 p-0.5 text-xs font-medium">
+            <div className="grid grid-cols-4 sm:inline-flex w-full sm:w-auto rounded-lg bg-zinc-200/70 p-0.5 text-xs font-medium">
               {(
                 [
                   ["active", "Aktif"],
@@ -478,7 +478,7 @@ export function JobsBoardClient({
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1.5 rounded-md transition cursor-pointer ${
+                  className={`px-2 py-1.5 sm:px-2.5 rounded-md transition cursor-pointer text-center ${
                     statusFilter === st
                       ? "bg-white text-zinc-900 shadow-2xs"
                       : "text-zinc-600 hover:text-zinc-900"
@@ -684,8 +684,15 @@ export function JobsBoardClient({
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      <Link href={`/jobs/${job.slug}`}>
-                        <Button variant="primary" size="sm">
+                      <Link
+                        href={`/jobs/${job.slug}`}
+                        className="w-full sm:w-auto"
+                      >
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="w-full sm:w-auto"
+                        >
                           <span>Lihat Pelamar</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Button>

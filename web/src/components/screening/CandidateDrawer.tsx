@@ -791,8 +791,8 @@ export function CandidateDrawer({
         </div>
       }
       headerExtra={
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-36">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <div className="col-span-2 sm:w-36">
             <Select
               compact
               aria-label="Ubah stage kandidat"
@@ -824,6 +824,7 @@ export function CandidateDrawer({
           <Button
             variant={candidate.shortlisted ? "accent-star" : "secondary"}
             size="sm"
+            className="w-full sm:w-auto"
             onClick={() =>
               onToggleShortlist(candidate.id, !candidate.shortlisted)
             }
@@ -840,6 +841,7 @@ export function CandidateDrawer({
           <Button
             variant={candidate.talent_pool ? "primary" : "secondary"}
             size="sm"
+            className="w-full sm:w-auto"
             onClick={toggleTalentPool}
           >
             <Bookmark className="h-3.5 w-3.5" />
@@ -850,26 +852,27 @@ export function CandidateDrawer({
         </div>
       }
       tabsBar={
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-0.5 sm:gap-1">
           {(
             [
-              ["profile", "Profil"],
-              ["cv", "Dokumen CV"],
-              ["interview", "Interview & WA"],
-              ["notes", `Catatan (${notes.length})`],
+              ["profile", "Profil", "Profil"],
+              ["cv", "CV", "Dokumen CV"],
+              ["interview", "Interview", "Interview & WA"],
+              ["notes", `Catatan (${notes.length})`, `Catatan (${notes.length})`],
             ] as const
-          ).map(([k, lbl]) => (
+          ).map(([k, mobileLbl, desktopLbl]) => (
             <button
               key={k}
               type="button"
               onClick={() => setTab(k)}
-              className={`px-3 py-2 text-xs transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
+              className={`px-1 sm:px-3 py-2 text-[11px] sm:text-xs text-center transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
                 tab === k
                   ? "border-zinc-900 text-zinc-950 font-semibold"
                   : "border-transparent text-zinc-500 hover:text-zinc-900"
               }`}
             >
-              {lbl}
+              <span className="sm:hidden">{mobileLbl}</span>
+              <span className="hidden sm:inline">{desktopLbl}</span>
             </button>
           ))}
         </div>

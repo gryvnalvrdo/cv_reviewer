@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowUp,
   Briefcase,
   Calendar,
   LogOut,
@@ -26,31 +27,11 @@ const ROLE_LABEL: Record<Profile["role"], string> = {
 };
 
 const NAV_ITEMS = [
-  { href: "/jobs", label: "Lowongan", shortLabel: "Lowongan", icon: Briefcase },
-  {
-    href: "/candidates",
-    label: "Semua Pelamar",
-    shortLabel: "Pelamar",
-    icon: Users,
-  },
-  {
-    href: "/interviews",
-    label: "Jadwal Interview",
-    shortLabel: "Interview",
-    icon: Calendar,
-  },
-  {
-    href: "/import",
-    label: "Tambah CV",
-    shortLabel: "Tambah CV",
-    icon: Upload,
-  },
-  {
-    href: "/settings",
-    label: "Pengaturan",
-    shortLabel: "Pengaturan",
-    icon: Settings,
-  },
+  { href: "/jobs", label: "Lowongan", icon: Briefcase },
+  { href: "/candidates", label: "Semua Pelamar", icon: Users },
+  { href: "/interviews", label: "Jadwal Interview", icon: Calendar },
+  { href: "/import", label: "Tambah CV", icon: Upload },
+  { href: "/settings", label: "Pengaturan", icon: Settings },
 ];
 
 function getInitials(name: string): string {
@@ -76,6 +57,16 @@ export function AppShell({
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
+  const [showBackTop, setShowBackTop] = React.useState(false);
+
+  React.useEffect(() => {
+    const onScroll = () => {
+      setShowBackTop(window.scrollY > 320);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   React.useEffect(() => {
     if (!mobileOpen) return;
@@ -339,39 +330,21 @@ export function AppShell({
         </div>
       )}
 
-      <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3.5 pt-4 pb-24 sm:px-7 sm:py-6 lg:pb-6">
+      <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-4 py-4 sm:px-7 sm:py-6">
         {children}
       </main>
 
-      <nav
-        aria-label="Navigasi utama mobile"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xs border-t border-zinc-200 pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="grid grid-cols-5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = isNavActive(item.href, false);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 min-h-[56px] px-1 text-[10px] transition",
-                  active
-                    ? "text-zinc-950 font-semibold"
-                    : "text-zinc-500 font-medium hover:text-zinc-900"
-                )}
-              >
-                {active && (
-                  <span className="absolute top-0 h-0.5 w-8 rounded-full bg-zinc-900" />
-                )}
-                <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
-                <span className="truncate max-w-full">{item.shortLabel}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+      {showBackTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="Kembali ke atas"
+          title="Kembali ke atas"
+          className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-30 h-11 w-11 rounded-full bg-zinc-900 text-white shadow-lg border border-zinc-800 hover:bg-zinc-800 active:scale-95 transition flex items-center justify-center cursor-pointer"
+        >
+          <ArrowUp className="h-4 w-4" strokeWidth={2} />
+        </button>
+      )}
     </div>
   );
 }

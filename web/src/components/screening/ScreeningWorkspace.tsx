@@ -1089,8 +1089,8 @@ export function ScreeningWorkspace({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex rounded-lg bg-zinc-200/70 p-0.5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0">
+          <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-lg bg-zinc-200/70 p-0.5">
             {(
               [
                 ["list", "Daftar", LayoutList],
@@ -1102,7 +1102,7 @@ export function ScreeningWorkspace({
                 key={mode}
                 type="button"
                 onClick={() => setDisplayMode(mode)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
                   displayMode === mode
                     ? "bg-white text-zinc-900 shadow-2xs"
                     : "text-zinc-600 hover:text-zinc-900"
@@ -1114,32 +1114,35 @@ export function ScreeningWorkspace({
             ))}
           </div>
 
-          <Button
-            variant={showCriteria ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => setShowCriteria((v) => !v)}
-          >
-            <ListChecks className="h-3.5 w-3.5" />
-            <span>Syarat Loker</span>
-            {activeMaxPoints > 0 ? (
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  showCriteria ? "bg-emerald-400" : "bg-emerald-500"
-                }`}
-              />
-            ) : null}
-          </Button>
-
-          <div className="relative" ref={actionsRef}>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             <Button
-              variant="secondary"
+              variant={showCriteria ? "primary" : "secondary"}
               size="sm"
-              onClick={() => setActionsOpen((v) => !v)}
+              className="w-full sm:w-auto"
+              onClick={() => setShowCriteria((v) => !v)}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
-              <span>Aksi</span>
-              <ChevronDown className="h-3.5 w-3.5" />
+              <ListChecks className="h-3.5 w-3.5" />
+              <span>Syarat Loker</span>
+              {activeMaxPoints > 0 ? (
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    showCriteria ? "bg-emerald-400" : "bg-emerald-500"
+                  }`}
+                />
+              ) : null}
             </Button>
+
+            <div className="relative w-full sm:w-auto" ref={actionsRef}>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full sm:w-auto"
+                onClick={() => setActionsOpen((v) => !v)}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+                <span>Aksi</span>
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
 
             {actionsOpen && (
               <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
@@ -1276,6 +1279,7 @@ export function ScreeningWorkspace({
                 )}
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -1424,8 +1428,8 @@ export function ScreeningWorkspace({
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-zinc-100 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             {activeMaxPoints > 0 ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
-                <span className="text-[11px] font-medium text-zinc-500 mr-1 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-zinc-500 mr-0.5 shrink-0">
                   Saringan Skor:
                 </span>
                 {(
@@ -1439,7 +1443,7 @@ export function ScreeningWorkspace({
                     key={fitKey}
                     type="button"
                     onClick={() => setCriteriaFitMode(fitKey)}
-                    className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                    className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
                       criteriaFitMode === fitKey
                         ? fitKey === "all"
                           ? "bg-zinc-900 text-white border-zinc-900"
@@ -1501,7 +1505,7 @@ export function ScreeningWorkspace({
           </div>
 
           <div className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   ["all", `Semua Tahap (${stageCounts.all})`],
@@ -1526,7 +1530,7 @@ export function ScreeningWorkspace({
                     key={key}
                     type="button"
                     onClick={() => setStagePreset(key)}
-                    className={`shrink-0 px-2.5 py-1.5 text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 py-1.5 text-[11px] sm:text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
                       active
                         ? "bg-zinc-900 text-white font-semibold"
                         : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
@@ -1941,9 +1945,9 @@ export function ScreeningWorkspace({
       ) : (
         <div className="space-y-3">
           <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
-              <div className="flex items-center gap-3">
-                <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-zinc-700">
+            <div className="px-3.5 sm:px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-600">
+              <div className="flex items-center justify-between sm:justify-start gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-zinc-700 whitespace-nowrap">
                   <input
                     type="checkbox"
                     aria-label="Pilih semua di halaman ini"
@@ -1964,17 +1968,17 @@ export function ScreeningWorkspace({
                   />
                   <span>Pilih halaman ini</span>
                 </label>
-                <span className="text-zinc-400">·</span>
-                <span>
-                  Menampilkan{" "}
+                <span className="hidden sm:inline text-zinc-400">·</span>
+                <span className="whitespace-nowrap">
+                  <span className="hidden sm:inline">Menampilkan </span>
                   <strong className="font-mono-num text-zinc-900">
                     {startIdx} sampai {endIdx}
                   </strong>{" "}
                   dari{" "}
                   <strong className="font-mono-num text-zinc-900">
                     {filtered.length}
-                  </strong>{" "}
-                  kandidat
+                  </strong>
+                  <span className="hidden sm:inline"> kandidat</span>
                 </span>
               </div>
 
@@ -2267,7 +2271,7 @@ export function ScreeningWorkspace({
       )}
 
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-[72px] lg:bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs w-[94vw] sm:w-auto max-w-[95vw]">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-zinc-900 text-white shadow-xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs w-[94vw] sm:w-auto max-w-[95vw]">
           {confirmBulkDelete ? (
             <>
               <span className="font-semibold text-rose-300">

@@ -308,31 +308,32 @@ export function ImportHubClient({
         </div>
       </div>
 
-      <div className="border-b border-zinc-200 flex overflow-x-auto no-scrollbar gap-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+      <div className="border-b border-zinc-200 grid grid-cols-3 sm:flex gap-1">
         {(
           [
-            ["files", "Upload PDF / DOCX"],
-            ["extension", "Glints & JobStreet"],
-            ["link", "Link Form Medsos"],
+            ["files", "Upload CV", "Upload PDF / DOCX"],
+            ["extension", "Glints / JobSt", "Glints & JobStreet"],
+            ["link", "Link Form", "Link Form Medsos"],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, mobileLabel, desktopLabel]) => (
           <button
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`px-3.5 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
+            className={`px-1.5 sm:px-3.5 py-2.5 text-[11px] sm:text-xs text-center transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
               tab === key
                 ? "border-zinc-900 text-zinc-950 font-semibold"
                 : "border-transparent text-zinc-500 hover:text-zinc-900"
             }`}
           >
-            {label}
+            <span className="sm:hidden">{mobileLabel}</span>
+            <span className="hidden sm:inline">{desktopLabel}</span>
           </button>
         ))}
       </div>
 
       {tab === "files" && (
-        <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+        <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-zinc-600">
               File CV yang ditarik langsung diproses dan masuk ke{" "}
@@ -341,7 +342,7 @@ export function ImportHubClient({
               </strong>
               .
             </div>
-            <div className="flex items-center gap-2 min-w-[220px]">
+            <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[220px]">
               <span className="text-xs font-medium text-zinc-500 shrink-0">
                 Asal CV:
               </span>

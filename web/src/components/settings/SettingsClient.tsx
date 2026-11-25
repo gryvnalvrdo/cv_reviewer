@@ -508,7 +508,7 @@ export function SettingsClient({
         </p>
       </div>
 
-      <div className="border-b border-zinc-200 flex overflow-x-auto no-scrollbar gap-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-1 sm:border-b sm:border-zinc-200">
         {tabs
           .filter((t) => !t.adminOnly || currentUser.role === "admin")
           .map((t) => {
@@ -519,14 +519,14 @@ export function SettingsClient({
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs transition cursor-pointer rounded-lg sm:rounded-none border sm:border-0 sm:border-b-2 sm:-mb-px whitespace-nowrap ${
                   active
-                    ? "border-zinc-900 text-zinc-950 font-semibold"
-                    : "border-transparent text-zinc-500 hover:text-zinc-900"
+                    ? "bg-zinc-900 text-white border-zinc-900 sm:bg-transparent sm:border-zinc-900 sm:text-zinc-950 font-semibold"
+                    : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 sm:bg-transparent sm:border-transparent sm:text-zinc-500 sm:hover:text-zinc-900"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{t.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t.label}</span>
               </button>
             );
           })}

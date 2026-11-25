@@ -82,7 +82,7 @@ export function Drawer({
         </div>
 
         {tabsBar ? (
-          <div className="px-4 sm:px-5 border-b border-zinc-200 bg-white shrink-0 overflow-x-auto no-scrollbar">
+          <div className="px-3.5 sm:px-5 border-b border-zinc-200 bg-white shrink-0">
             {tabsBar}
           </div>
         ) : null}

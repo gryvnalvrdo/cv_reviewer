@@ -219,12 +219,53 @@ export function AnalyticsClient({
           </section>
 
           <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
               <h2 className="text-sm font-semibold text-zinc-900">
                 Performa per Sumber Platform
               </h2>
             </div>
-            <div className="overflow-x-auto custom-scroll">
+            <div className="md:hidden divide-y divide-zinc-200">
+              {report.byPlatform.map((row) => (
+                <div key={row.platform} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-900">
+                      {row.label}
+                    </span>
+                    {bestPlatform?.platform === row.platform ? (
+                      <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                        Kualitas Terbaik
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 text-center">
+                    <div>
+                      <div className="font-mono-num font-bold text-zinc-900">
+                        {row.total}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Pelamar</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-emerald-700">
+                        {row.matched70} ({row.matchedRate}%)
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Lolos ≥ 70%</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-zinc-900">
+                        {row.avgScore}%
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Rata Skor</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-600 font-mono-num">
+                    <span>Shortlist: {row.shortlisted}</span>
+                    <span>Interview: {row.interview}</span>
+                    <span>Offer: {row.offer}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto custom-scroll">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
@@ -276,12 +317,61 @@ export function AnalyticsClient({
           </section>
 
           <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
               <h2 className="text-sm font-semibold text-zinc-900">
                 Konversi per Lowongan Kerja ({report.byJob.length})
               </h2>
             </div>
-            <div className="overflow-x-auto custom-scroll">
+            <div className="md:hidden divide-y divide-zinc-200">
+              {report.byJob.map((row) => (
+                <div key={row.jobId} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-900 truncate">
+                      {row.title}
+                    </span>
+                    <JobStatusBadge status={row.status} />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 text-center">
+                    <div>
+                      <div className="font-mono-num font-bold text-zinc-900">
+                        {row.total}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Pelamar</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-emerald-700">
+                        {row.matched70} ({row.matchedRate}%)
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Lolos ≥ 70%</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-zinc-900">
+                        {row.interview}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">Interview</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="font-mono-num text-[11px] text-zinc-500">
+                      Respons WA:{" "}
+                      {row.avgResponseHours !== null
+                        ? row.avgResponseHours < 24
+                          ? `${row.avgResponseHours} jam`
+                          : `${(row.avgResponseHours / 24).toFixed(1)} hr`
+                        : "-"}
+                    </span>
+                    <Link
+                      href={`/jobs/${row.slug}`}
+                      className="inline-flex items-center gap-1 font-medium text-zinc-900 hover:underline"
+                    >
+                      <span>Buka Screening</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto custom-scroll">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
