@@ -58,6 +58,16 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
   const [showBackTop, setShowBackTop] = React.useState(false);
+  const [bulkBarOpen, setBulkBarOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const syncBulk = () => {
+      setBulkBarOpen(document.documentElement.dataset.cvrBulkBar === "open");
+    };
+    syncBulk();
+    window.addEventListener("cvr-bulk-bar-change", syncBulk);
+    return () => window.removeEventListener("cvr-bulk-bar-change", syncBulk);
+  }, []);
 
   React.useEffect(() => {
     const onScroll = () => {
@@ -340,7 +350,10 @@ export function AppShell({
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="Kembali ke atas"
           title="Kembali ke atas"
-          className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-30 h-11 w-11 rounded-full bg-zinc-900 text-white shadow-lg border border-zinc-800 hover:bg-zinc-800 active:scale-95 transition flex items-center justify-center cursor-pointer"
+          className={cn(
+            "fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-30 h-11 w-11 rounded-full bg-zinc-900 text-white shadow-lg border border-zinc-800 hover:bg-zinc-800 active:scale-95 transition items-center justify-center cursor-pointer",
+            bulkBarOpen ? "hidden sm:flex" : "flex"
+          )}
         >
           <ArrowUp className="h-4 w-4" strokeWidth={2} />
         </button>

@@ -563,6 +563,16 @@ export function ScreeningWorkspace({
     if (selectedIds.size === 0) {
       setConfirmBulkDelete(false);
     }
+    if (selectedIds.size > 0) {
+      document.documentElement.dataset.cvrBulkBar = "open";
+    } else {
+      delete document.documentElement.dataset.cvrBulkBar;
+    }
+    window.dispatchEvent(new Event("cvr-bulk-bar-change"));
+    return () => {
+      delete document.documentElement.dataset.cvrBulkBar;
+      window.dispatchEvent(new Event("cvr-bulk-bar-change"));
+    };
   }, [selectedIds.size]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));

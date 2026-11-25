@@ -4,7 +4,9 @@ import * as React from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  ExternalLink,
   MessageCircle,
   SkipForward,
 } from "lucide-react";
@@ -12,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { cn } from "@/lib/cn";
 import { formatInterviewScheduleNote } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
@@ -81,6 +84,11 @@ export function BatchWaModal({
   const [phoneDraft, setPhoneDraft] = React.useState("");
   const [messageDraft, setMessageDraft] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [queueOpen, setQueueOpen] = React.useState(false);
+  const [fallbackWa, setFallbackWa] = React.useState<{
+    name: string;
+    url: string;
+  } | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -92,6 +100,8 @@ export function BatchWaModal({
     setActiveIndex(0);
     setTemplateKey("interview");
     setLocationText(waSettings.default_location);
+    setQueueOpen(false);
+    setFallbackWa(null);
   }, [open, candidates, waSettings.default_location]);
 
   const activeCandidate = candidates[activeIndex] || null;
@@ -161,6 +171,9 @@ export function BatchWaModal({
     const popup = window.open(waUrl, "_blank");
     if (popup) {
       popup.opener = null;
+      setFallbackWa(null);
+    } else {
+      setFallbackWa({ name: activeCandidate.nama, url: waUrl });
     }
 
     setBusy(true);
@@ -218,7 +231,7 @@ export function BatchWaModal({
 
       if (!popup) {
         showToast(
-          "Popup diblokir browser. Izinkan popup untuk membuka tab WhatsApp otomatis.",
+          "Popup diblokir browser. Klik tombol Buka WhatsApp Manual di dalam panel.",
           "info"
         );
       } else {
@@ -265,7 +278,7 @@ export function BatchWaModal({
       <div className="space-y-4 text-xs">
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-lg bg-zinc-200/70 p-0.5 text-[11px] font-medium gap-0.5 w-full sm:w-auto">
               {(
                 [
                   ["interview", "Undangan Interview"],
@@ -278,18 +291,19 @@ export function BatchWaModal({
                   key={key}
                   type="button"
                   onClick={() => setTemplateKey(key)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                  className={cn(
+                    "px-2.5 py-1.5 sm:py-1 rounded-md transition cursor-pointer text-center",
                     templateKey === key
-                      ? "bg-zinc-900 text-white border-zinc-900"
-                      : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                  }`}
+                      ? "bg-white text-zinc-900 shadow-2xs"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  )}
                 >
                   {label}
                 </button>
               ))}
             </div>
 
-            <div className="inline-flex rounded-lg bg-zinc-200/70 p-0.5 text-[11px] font-medium">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-lg bg-zinc-200/70 p-0.5 text-[11px] font-medium w-full sm:w-auto">
               {(
                 [
                   ["app", "Aplikasi WA / HP"],
@@ -300,11 +314,12 @@ export function BatchWaModal({
                   key={modeKey}
                   type="button"
                   onClick={() => setWaMode(modeKey)}
-                  className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                  className={cn(
+                    "px-2 py-1.5 sm:py-1 rounded-md transition cursor-pointer text-center",
                     waMode === modeKey
                       ? "bg-white text-zinc-900 shadow-2xs"
                       : "text-zinc-600 hover:text-zinc-900"
-                  }`}
+                  )}
                 >
                   {modeLabel}
                 </button>
@@ -366,11 +381,31 @@ export function BatchWaModal({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white overflow-hidden">
-            <div className="px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase text-zinc-500">
+          <div className="order-2 lg:order-1 lg:col-span-5 rounded-xl border border-zinc-200 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setQueueOpen((v) => !v)}
+              className="lg:hidden w-full px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between text-[11px] font-semibold uppercase text-zinc-600 cursor-pointer"
+            >
+              <span>
+                Daftar Antrean ({candidates.length}) · {sentCount} terkirim
+              </span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform duration-150",
+                  queueOpen && "rotate-180"
+                )}
+              />
+            </button>
+            <div className="hidden lg:block px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase text-zinc-500">
               Daftar Antrean ({candidates.length})
             </div>
-            <div className="max-h-72 overflow-y-auto divide-y divide-zinc-200">
+            <div
+              className={cn(
+                "max-h-60 lg:max-h-72 overflow-y-auto divide-y divide-zinc-200",
+                !queueOpen && "hidden lg:block"
+              )}
+            >
               {candidates.map((c, idx) => {
                 const st = statuses[c.id] || "pending";
                 const slot = computeSlotTime(startTime, idx, slotInterval);
@@ -380,7 +415,10 @@ export function BatchWaModal({
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setActiveIndex(idx)}
+                    onClick={() => {
+                      setActiveIndex(idx);
+                      setQueueOpen(false);
+                    }}
                     className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition ${
                       active ? "bg-zinc-100" : "hover:bg-zinc-50"
                     }`}
@@ -421,7 +459,7 @@ export function BatchWaModal({
             </div>
           </div>
 
-          <div className="lg:col-span-7 rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
+          <div className="order-1 lg:order-2 lg:col-span-7 rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
             {activeCandidate ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -441,6 +479,25 @@ export function BatchWaModal({
                     </span>
                   )}
                 </div>
+
+                {fallbackWa ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-amber-900">
+                      Popup diblokir untuk {fallbackWa.name}.
+                    </span>
+                    <a
+                      href={fallbackWa.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setFallbackWa(null)}
+                    >
+                      <Button variant="secondary" size="sm">
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Buka WhatsApp Sekarang</span>
+                      </Button>
+                    </a>
+                  </div>
+                ) : null}
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-zinc-600">

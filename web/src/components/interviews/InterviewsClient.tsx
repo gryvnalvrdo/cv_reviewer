@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Calendar,
   CalendarPlus,
+  ChevronDown,
   Clock,
   Download,
   MapPin,
@@ -20,6 +21,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { cn } from "@/lib/cn";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
@@ -523,15 +525,24 @@ export function InterviewsClient({
 
           {past.length > 0 && (
             <section className="space-y-2">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowPast((v) => !v)}
-                className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 underline cursor-pointer"
+                className="text-zinc-600 hover:text-zinc-900"
               >
-                {showPast
-                  ? `Sembunyikan Riwayat Selesai (${past.length})`
-                  : `Lihat Riwayat Interview Sebelumnya (${past.length})`}
-              </button>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-150",
+                    showPast && "rotate-180"
+                  )}
+                />
+                <span>
+                  {showPast
+                    ? `Sembunyikan Riwayat Selesai (${past.length})`
+                    : `Lihat Riwayat Interview Sebelumnya (${past.length})`}
+                </span>
+              </Button>
               {showPast && (
                 <div className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
                   {past.map((item) => (

@@ -37,7 +37,7 @@ export function CompareModal({
       maxWidthClass="max-w-7xl"
       headerActions={
         candidates.length > 0 ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {onPrintShortlist ? (
               <Button variant="secondary" size="sm" onClick={onPrintShortlist}>
                 <Printer className="h-3.5 w-3.5" />
@@ -57,12 +57,18 @@ export function CompareModal({
           Belum ada kandidat yang ditandai bintang shortlist.
         </div>
       ) : (
-        <div className="flex items-stretch gap-4 overflow-x-auto custom-scroll pb-2 min-h-[65vh]">
-          {candidates.map((c, idx) => (
-            <div
-              key={c.id}
-              className="w-[320px] shrink-0 rounded-xl border border-zinc-200 bg-zinc-50 flex flex-col overflow-hidden"
-            >
+        <>
+          {candidates.length > 1 ? (
+            <p className="sm:hidden text-[11px] text-zinc-500 mb-2">
+              Geser ke samping untuk membandingkan {candidates.length} kandidat.
+            </p>
+          ) : null}
+          <div className="flex items-stretch gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory custom-scroll pb-2 min-h-[55vh] sm:min-h-[65vh]">
+            {candidates.map((c, idx) => (
+              <div
+                key={c.id}
+                className="w-[82vw] max-w-[320px] sm:w-[320px] shrink-0 snap-start rounded-xl border border-zinc-200 bg-zinc-50 flex flex-col overflow-hidden"
+              >
               <div className="p-3.5 bg-white border-b border-zinc-200 space-y-2 shrink-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -167,7 +173,8 @@ export function CompareModal({
               </div>
             </div>
           ))}
-        </div>
+          </div>
+        </>
       )}
     </Modal>
   );

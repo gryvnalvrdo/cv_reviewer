@@ -11,6 +11,7 @@ import {
   ExternalLink,
   HelpCircle,
   Loader2,
+  Monitor,
   Plug,
   Puzzle,
   RefreshCw,
@@ -60,6 +61,7 @@ export function ExtensionConnectCard({
   const [busy, setBusy] = React.useState(false);
   const [guideOpen, setGuideOpen] = React.useState(false);
   const [copiedExtUrl, setCopiedExtUrl] = React.useState(false);
+  const [isMobileDevice, setIsMobileDevice] = React.useState(false);
 
   const storeUrl = (
     process.env.NEXT_PUBLIC_CHROME_EXTENSION_STORE_URL || ""
@@ -102,6 +104,13 @@ export function ExtensionConnectCard({
   }, []);
 
   React.useEffect(() => {
+    const mobile =
+      typeof navigator !== "undefined" &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (mobile) {
+      setIsMobileDevice(true);
+      return;
+    }
     checkExtension();
   }, [checkExtension]);
 
@@ -286,121 +295,147 @@ export function ExtensionConnectCard({
         )}
       </div>
 
-      {status === "checking" && (
-        <div className="flex items-center gap-2 text-xs text-zinc-500 py-1">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span>Memeriksa ekstensi Chrome di browser Anda...</span>
-        </div>
-      )}
-
-      {status === "connected" && (
+      {isMobileDevice ? (
         <div className="space-y-3">
           <p className="text-xs text-zinc-600 leading-relaxed">
-            Chrome Extension sudah tersambung
-            {extUserName ? ` sebagai ${extUserName}` : ""}.
-            {selectedJobTitle
-              ? ` Target lowongan aktif saat ini: ${selectedJobTitle}.`
-              : " Buka halaman pelamar Glints/JobStreet untuk langsung mengirim data ke web."}
+            Ekstensi Chrome hanya berjalan di browser laptop atau PC (Chrome atau
+            Edge). Dari HP, Anda tetap bisa menambahkan pelamar lewat tab Upload
+            PDF / DOCX atau membagikan Link Form Medsos.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
-              onClick={handleOneClickConnect}
-              loading={busy}
+              onClick={() => {
+                setIsMobileDevice(false);
+                checkExtension();
+              }}
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Hubungkan Ulang</span>
-            </Button>
-            <Button
-              variant="destructive-outline"
-              size="sm"
-              onClick={handleDisconnect}
-            >
-              <Unplug className="h-3.5 w-3.5" />
-              <span>Putuskan</span>
+              <Monitor className="h-3.5 w-3.5" />
+              <span>Lihat opsi untuk laptop/PC</span>
             </Button>
             {guideToggle}
           </div>
         </div>
-      )}
-
-      {status === "disconnected" && (
-        <div className="space-y-3">
-          <p className="text-xs text-zinc-600 leading-relaxed">
-            Ekstensi Chrome sudah terpasang di browser ini. Klik satu tombol di
-            bawah agar Glints &amp; JobStreet langsung tersambung tanpa mengisi
-            kunci atau mengetik ulang kata sandi.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy}
-              onClick={handleOneClickConnect}
-            >
-              <Plug className="h-3.5 w-3.5" />
-              <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
-            </Button>
-            {guideToggle}
-          </div>
-        </div>
-      )}
-
-      {status === "missing" && (
-        <div className="space-y-3">
-          {storeUrl ? (
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Pasang ekstensi Chrome <strong>CV Reviewer</strong> sekali saja di
-              laptop HR lewat Chrome Web Store, lalu klik hubungkan.
-            </p>
-          ) : (
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Belum terpasang di laptop ini. Unduh 1 file{" "}
-              <code className="font-mono-num">.zip</code>, ekstrak menjadi 1
-              folder, lalu muat lewat{" "}
-              <code className="font-mono-num">chrome://extensions</code>. Cukup
-              sekali per laptop HR.
-            </p>
+      ) : (
+        <>
+          {status === "checking" && (
+            <div className="flex items-center gap-2 text-xs text-zinc-500 py-1">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Memeriksa ekstensi Chrome di browser Anda...</span>
+            </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy}
-              onClick={handleConnectWhenMissing}
-            >
-              <Plug className="h-3.5 w-3.5" />
-              <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
-            </Button>
-            {storeUrl ? (
-              <a href={storeUrl} target="_blank" rel="noopener noreferrer">
-                <Button variant="secondary" size="sm">
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Pasang di Chrome (1 Klik)</span>
+
+          {status === "connected" && (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Chrome Extension sudah tersambung
+                {extUserName ? ` sebagai ${extUserName}` : ""}.
+                {selectedJobTitle
+                  ? ` Target lowongan aktif saat ini: ${selectedJobTitle}.`
+                  : " Buka halaman pelamar Glints/JobStreet untuk langsung mengirim data ke web."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleOneClickConnect}
+                  loading={busy}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Hubungkan Ulang</span>
                 </Button>
-              </a>
-            ) : (
-              <a
-                href="/downloads/cv-reviewer-extension.zip"
-                download="cv-reviewer-extension.zip"
-              >
-                <Button variant="secondary" size="sm">
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Unduh Ekstensi (.zip)</span>
+                <Button
+                  variant="destructive-outline"
+                  size="sm"
+                  onClick={handleDisconnect}
+                >
+                  <Unplug className="h-3.5 w-3.5" />
+                  <span>Putuskan</span>
                 </Button>
-              </a>
-            )}
-            {showSettingsLink && (
-              <Link href="/settings?tab=tokens">
-                <Button variant="ghost" size="sm">
-                  <span>Perangkat</span>
+                {guideToggle}
+              </div>
+            </div>
+          )}
+
+          {status === "disconnected" && (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Ekstensi Chrome sudah terpasang di browser ini. Klik satu tombol di
+                bawah agar Glints &amp; JobStreet langsung tersambung tanpa mengisi
+                kunci atau mengetik ulang kata sandi.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={busy}
+                  onClick={handleOneClickConnect}
+                >
+                  <Plug className="h-3.5 w-3.5" />
+                  <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
                 </Button>
-              </Link>
-            )}
-            {guideToggle}
-          </div>
-        </div>
+                {guideToggle}
+              </div>
+            </div>
+          )}
+
+          {status === "missing" && (
+            <div className="space-y-3">
+              {storeUrl ? (
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Pasang ekstensi Chrome <strong>CV Reviewer</strong> sekali saja di
+                  laptop HR lewat Chrome Web Store, lalu klik hubungkan.
+                </p>
+              ) : (
+                <p className="text-xs text-zinc-600 leading-relaxed">
+                  Belum terpasang di laptop ini. Unduh 1 file{" "}
+                  <code className="font-mono-num">.zip</code>, ekstrak menjadi 1
+                  folder, lalu muat lewat{" "}
+                  <code className="font-mono-num">chrome://extensions</code>. Cukup
+                  sekali per laptop HR.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={busy}
+                  onClick={handleConnectWhenMissing}
+                >
+                  <Plug className="h-3.5 w-3.5" />
+                  <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
+                </Button>
+                {storeUrl ? (
+                  <a href={storeUrl} target="_blank" rel="noopener noreferrer">
+                    <Button variant="secondary" size="sm">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Pasang di Chrome (1 Klik)</span>
+                    </Button>
+                  </a>
+                ) : (
+                  <a
+                    href="/downloads/cv-reviewer-extension.zip"
+                    download="cv-reviewer-extension.zip"
+                  >
+                    <Button variant="secondary" size="sm">
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Unduh Ekstensi (.zip)</span>
+                    </Button>
+                  </a>
+                )}
+                {showSettingsLink && (
+                  <Link href="/settings?tab=tokens">
+                    <Button variant="ghost" size="sm">
+                      <span>Perangkat</span>
+                    </Button>
+                  </Link>
+                )}
+                {guideToggle}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {showGuideLink && guideOpen && (
