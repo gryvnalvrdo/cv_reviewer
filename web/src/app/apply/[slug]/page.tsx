@@ -1,7 +1,34 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PublicApplyForm } from "@/components/apply/PublicApplyForm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ScreeningQuestion } from "@/lib/types";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const admin = createAdminClient();
+  if (!admin) {
+    return {
+      title: "Form Lamaran",
+      robots: { index: false, follow: false },
+    };
+  }
+  const { data: job } = await admin
+    .from("jobs")
+    .select("title")
+    .eq("public_slug", slug)
+    .maybeSingle();
+
+  return {
+    title: job?.title ? `Lamar: ${job.title}` : "Form Lamaran",
+    description: "Formulir lamaran kerja resmi.",
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function PublicApplyPage({
   params,
@@ -19,12 +46,11 @@ export default async function PublicApplyPage({
       <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl border border-amber-200 bg-white p-6 text-center space-y-2">
           <h1 className="text-base font-bold text-zinc-900">
-            Portal Lamaran Belum Siap
+            Formulir Lamaran Belum Tersedia
           </h1>
           <p className="text-xs text-zinc-600">
-            Admin HR perlu menambahkan{" "}
-            <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> di
-            konfigurasi server untuk mengaktifkan form lamaran publik.
+            Layanan penerimaan lamaran sedang belum aktif. Silakan hubungi tim
+            rekrutmen terkait untuk informasi lebih lanjut.
           </p>
         </div>
       </div>

@@ -632,6 +632,10 @@ export function ScreeningWorkspace({
       ai_summary?: string;
       sertifikat?: string;
       organisasi?: string;
+      tabel_pengalaman?: string;
+      tabel_pendidikan?: string;
+      preferensi_kerja?: string;
+      informasi_tambahan?: string;
     }
   ) {
     setCandidates((list) =>

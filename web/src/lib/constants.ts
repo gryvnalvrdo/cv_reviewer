@@ -35,7 +35,7 @@ export const PLATFORM_META: Record<
     className: "bg-emerald-50 text-emerald-700 border-emerald-200",
   },
   apply_link: {
-    label: "Apply Link",
+    label: "Form Lamaran",
     className: "bg-teal-50 text-teal-700 border-teal-200",
   },
   manual_upload: {

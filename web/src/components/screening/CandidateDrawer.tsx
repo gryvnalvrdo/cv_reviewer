@@ -34,6 +34,7 @@ import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { PLATFORM_META, REJECT_REASONS } from "@/lib/constants";
+import { localizeScrapedTerms } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
@@ -108,6 +109,10 @@ export function CandidateDrawer({
       ai_summary?: string;
       sertifikat?: string;
       organisasi?: string;
+      tabel_pengalaman?: string;
+      tabel_pendidikan?: string;
+      preferensi_kerja?: string;
+      informasi_tambahan?: string;
     }
   ) => void;
   onMovedJob?: (candidateId: string, targetJobTitle: string) => void;
@@ -166,6 +171,7 @@ export function CandidateDrawer({
   const [movingJob, setMovingJob] = React.useState(false);
   const [uploadingCv, setUploadingCv] = React.useState(false);
   const [reparsingCv, setReparsingCv] = React.useState(false);
+  const [translatingProfile, setTranslatingProfile] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deletingCandidate, setDeletingCandidate] = React.useState(false);
   const [rejectPromptOpen, setRejectPromptOpen] = React.useState(false);
@@ -754,6 +760,32 @@ export function CandidateDrawer({
     }
   }
 
+  async function handleTranslateProfile() {
+    if (!candidate) return;
+    setTranslatingProfile(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/translate`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal menerjemahkan profil.", "error");
+        return;
+      }
+      if (data.patch) {
+        onUpdateCandidate(candidate.id, data.patch);
+      }
+      showToast(
+        "Teks profil kandidat berhasil diterjemahkan ke Bahasa Indonesia.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setTranslatingProfile(false);
+    }
+  }
+
   async function handleDeleteCandidate() {
     if (!candidate) return;
     setDeletingCandidate(true);
@@ -807,9 +839,13 @@ export function CandidateDrawer({
               : ""}
           </span>
           {candidate.usia ? <span>· {candidate.usia} thn</span> : null}
-          {candidate.gender ? <span>· {candidate.gender}</span> : null}
+          {candidate.gender ? (
+            <span>· {localizeScrapedTerms(candidate.gender)}</span>
+          ) : null}
           {candidate.lokasi ? <span>· {candidate.lokasi}</span> : null}
-          {candidate.gaji_raw ? <span>· Gaji: {candidate.gaji_raw}</span> : null}
+          {candidate.gaji_raw ? (
+            <span>· Gaji: {localizeScrapedTerms(candidate.gaji_raw)}</span>
+          ) : null}
         </div>
       }
       headerExtra={
@@ -1189,6 +1225,8 @@ export function CandidateDrawer({
             <ProfileSectionsView
               candidate={candidate}
               highlightKeywords={highlightKeywords}
+              onTranslateProfile={handleTranslateProfile}
+              translatingProfile={translatingProfile}
             />
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">

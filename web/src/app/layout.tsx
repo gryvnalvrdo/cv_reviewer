@@ -17,6 +17,7 @@ export const metadata: Metadata = {
   title: "CV Reviewer · Portal Screening Kandidat HR",
   description:
     "Platform internal tim HR untuk mengumpulkan, menyaring, memberi skor berbobot, dan berkolaborasi menilai kandidat dari Glints, JobStreet, LinkedIn, Facebook, dan Email.",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

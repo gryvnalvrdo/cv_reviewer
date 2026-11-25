@@ -9,15 +9,18 @@ import {
   ClipboardCheck,
   Compass,
   GraduationCap,
+  Languages,
   User,
   Users,
   Wrench,
 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { cn } from "@/lib/cn";
-import { cleanDisplayText } from "@/lib/format";
+import { cleanDisplayText, localizeScrapedTerms } from "@/lib/format";
 import {
   cleanAboutText,
+  hasEnglishProfileContent,
   parseDescriptionLines,
   parseHrQaItems,
   parseSkillChips,
@@ -223,9 +226,13 @@ function TimelineSectionCard({
 export function ProfileSectionsView({
   candidate,
   highlightKeywords,
+  onTranslateProfile,
+  translatingProfile = false,
 }: {
   candidate: ScoredCandidate;
   highlightKeywords: string[];
+  onTranslateProfile?: () => Promise<void>;
+  translatingProfile?: boolean;
 }) {
   const hrQaItems = React.useMemo(
     () => parseHrQaItems(candidate.informasi_tambahan),
@@ -250,9 +257,24 @@ export function ProfileSectionsView({
   const eduSource = cleanDisplayText(
     candidate.pendidikan || candidate.tabel_pendidikan
   );
-  const totalExpBadge =
+  const totalExpBadge = localizeScrapedTerms(
     (candidate.pengalaman_raw || "").trim() ||
-    (candidate.pengalaman_tahun ? `${candidate.pengalaman_tahun} thn` : "");
+      (candidate.pengalaman_tahun ? `${candidate.pengalaman_tahun} thn` : "")
+  );
+
+  const showTranslatePrompt =
+    Boolean(onTranslateProfile) &&
+    hasEnglishProfileContent([
+      candidate.tentang_saya,
+      candidate.pengalaman_kerja,
+      candidate.tabel_pengalaman,
+      candidate.pendidikan,
+      candidate.tabel_pendidikan,
+      candidate.sertifikat,
+      candidate.organisasi,
+      candidate.informasi_tambahan,
+      candidate.ai_summary,
+    ]);
 
   const quickFacts = [
     {
@@ -271,11 +293,14 @@ export function ProfileSectionsView({
     },
     {
       label: "Ekspektasi Gaji",
-      value: (candidate.gaji_raw || "").trim(),
+      value: localizeScrapedTerms((candidate.gaji_raw || "").trim()),
     },
     {
       label: "Usia & Gender",
-      value: [candidate.usia ? `${candidate.usia} thn` : "", candidate.gender]
+      value: [
+        candidate.usia ? `${candidate.usia} thn` : "",
+        localizeScrapedTerms(candidate.gender || ""),
+      ]
         .filter(Boolean)
         .join(" · "),
     },
@@ -283,6 +308,24 @@ export function ProfileSectionsView({
 
   return (
     <div className="space-y-4">
+      {showTranslatePrompt && (
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-zinc-700 min-w-0">
+            <Languages className="h-3.5 w-3.5 text-zinc-700 shrink-0" />
+            <span>Terdeteksi teks profil berbahasa Inggris.</span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={translatingProfile}
+            onClick={onTranslateProfile}
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span>Terjemahkan ke Indonesia</span>
+          </Button>
+        </div>
+      )}
+
       {quickFacts.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {quickFacts.map((fact) => (

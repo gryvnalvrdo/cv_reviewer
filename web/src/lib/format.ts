@@ -1,5 +1,56 @@
 import type { CandidateRecord } from "./types";
 
+const SCRAPED_TERM_RULES: Array<[RegExp, string]> = [
+  [/\bJanuary\b/gi, "Januari"],
+  [/\bFebruary\b/gi, "Februari"],
+  [/\bMarch\b/gi, "Maret"],
+  [/\bMay(?=['’]\d{2}|\s+\d{4}|\s*[-\u2013\u2014]|\s+s\.d\.)/gi, "Mei"],
+  [/\bJune\b/gi, "Juni"],
+  [/\bJuly\b/gi, "Juli"],
+  [/\bAugust\b/gi, "Agustus"],
+  [/\bAug\b/gi, "Agt"],
+  [/\bOctober\b/gi, "Oktober"],
+  [/\bOct\b/gi, "Okt"],
+  [/\bDecember\b/gi, "Desember"],
+  [/\bDec\b/gi, "Des"],
+  [/\bPresent\b/gi, "Sekarang"],
+  [/(\d+)\s*(?:years?|yrs?)\b/gi, "$1 thn"],
+  [/(\d+)\s*(?:months?|mos?)\b/gi, "$1 bln"],
+  [/(\d+)\s*(?:weeks?|wks?)\b/gi, "$1 mgg"],
+  [/(\d+)\s*days?\b/gi, "$1 hari"],
+  [/(\d+)\s*(?:hours?|hrs?)\b/gi, "$1 jam"],
+  [/\bActive\s+(.+?)\s+ago\b/gi, "Aktif $1 lalu"],
+  [/\bJust now\b/gi, "Baru saja"],
+  [/\bYesterday\b/gi, "Kemarin"],
+  [/\bLess than a year\b/gi, "Kurang dari 1 tahun"],
+  [/\bFresh Graduate\b/gi, "Lulusan Baru"],
+  [/\bFull[- ]?time\b/gi, "Penuh Waktu"],
+  [/\bPart[- ]?time\b/gi, "Paruh Waktu"],
+  [/\bInternships?\b/gi, "Magang"],
+  [/\bIntern\b/gi, "Magang"],
+  [/\bContract\b/gi, "Kontrak"],
+  [/\bVolunteer\b/gi, "Relawan"],
+  [/\bBachelor(?:'s)?(?:\s+Degree)?(?:\s+of)?\b/gi, "S1"],
+  [/\bMaster(?:'s)?(?:\s+Degree)?(?:\s+of)?\b/gi, "S2"],
+  [/\bDoctoral(?:\s+Degree)?\b/gi, "S3"],
+  [/\bAssociate(?:'s)?(?:\s+Degree)?\b/gi, "D3"],
+  [/\bVocational High School\b/gi, "SMK"],
+  [/\bSenior High School\b/gi, "SMA"],
+  [/\bHigh School(?:\s+Diploma)?\b/gi, "SMA/SMK"],
+  [/\b(SMA\/SMK|SMK|SMA|D3|D4|S1|S2|S3)\s+in\b/gi, "$1 bidang"],
+  [/\bMale\b/gi, "Laki-laki"],
+  [/\bFemale\b/gi, "Perempuan"],
+];
+
+export function localizeScrapedTerms(text: string): string {
+  if (!text) return "";
+  let out = text;
+  for (const [pattern, replacement] of SCRAPED_TERM_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
 export function cleanDisplayText(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw
@@ -36,8 +87,10 @@ export function extractCleanRole(
         !/^\d{4}\s*[-/]\s*(\d{4}|sekarang|present|kini)/i.test(ln)
     );
 
-  const firstRole = (lines[0] || "").replace(/\s*\.{2,}$/, "").trim();
-  const exp = (c.pengalaman_raw || "").trim();
+  const firstRole = localizeScrapedTerms(
+    (lines[0] || "").replace(/\s*\.{2,}$/, "").trim()
+  );
+  const exp = localizeScrapedTerms((c.pengalaman_raw || "").trim());
   if (firstRole && exp && !firstRole.toLowerCase().includes(exp.toLowerCase())) {
     return `${firstRole} · ${exp}`;
   }
@@ -50,7 +103,7 @@ export function extractCleanEducation(
   const cleaned = cleanDisplayText(c.tabel_pendidikan || c.pendidikan);
   const first = cleaned
     .split("\n")
-    .map((s) => s.replace(/\s*\.{2,}$/, "").trim())
+    .map((s) => localizeScrapedTerms(s.replace(/\s*\.{2,}$/, "").trim()))
     .find(Boolean);
   return (first || "Pendidikan belum diisi").slice(0, 160);
 }
@@ -71,8 +124,8 @@ export function buildCandidateMetaLine(
   return [
     cityText,
     c.usia ? `${c.usia} thn` : "",
-    (c.gaji_raw || "").trim(),
-    (c.terakhir_aktif || "").trim(),
+    localizeScrapedTerms((c.gaji_raw || "").trim()),
+    localizeScrapedTerms((c.terakhir_aktif || "").trim()),
   ]
     .filter(Boolean)
     .join(" · ");

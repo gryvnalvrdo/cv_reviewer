@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ShieldAlert } from "lucide-react";
 import {
   ShareReviewClient,
@@ -20,6 +21,11 @@ import type {
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Ringkasan Kandidat Shortlist",
+  robots: { index: false, follow: false },
+};
 
 export default async function PublicShortlistSharePage({
   params,

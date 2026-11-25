@@ -1,4 +1,6 @@
-import { cleanDisplayText } from "./format";
+import { cleanDisplayText, localizeScrapedTerms } from "./format";
+
+export { localizeScrapedTerms };
 
 export interface TimelineEntry {
   title: string;
@@ -42,13 +44,27 @@ const INLINE_TIMELINE_RE = new RegExp(
 );
 
 const CURRENT_KEYWORD_RE = /\b(?:Sekarang|Present|Saat ini|Kini)\b/i;
-const DURATION_TEXT_RE = /\b\d+\s*(?:thn|tahun|bln|bulan|yr|yrs|mo|mos)\b/i;
-const BULLET_PREFIX_RE = /^(?:[•\-*°◦▪▸►]\s+|◦\s*)/;
-const NUMBERED_PREFIX_RE = /^(\d{1,2})[.)]\s+(.+)$/;
+const DURATION_TEXT_RE = /\b\d+\s*(?:thn|tahun|bln|bulan|yr|yrs|years?|mo|mos|months?)\b/i;
+const BULLET_PREFIX_RE = /^(?:[•*°◦▪▸►]\s*|-(?:\s+|\s*(?=[A-Za-z])))/;
+const NUMBERED_PREFIX_RE = /^(\d{1,2})[.)]\s*(?=[^\d\s])(.+)$/;
 const WORK_BADGE_RE =
-  /^(?:magang|intern|internship|freelance|kontrak|contract|paruh waktu|part[- ]?time|full[- ]?time|penuh waktu|sukarelawan|volunteer)$/i;
+  /^(?:magang|intern|internship|freelance|kontrak|contract|paruh waktu|part[- ]?time|full[- ]?time|penuh waktu|sukarelawan|relawan|volunteer)$/i;
 const NOISE_LINE_RE =
   /^(?:selengkapnya|lihat semua|view all|lihat|link pendukung|portofolio\/situs web)$/i;
+
+const ENGLISH_PROFILE_TOKEN_RE =
+  /\b(?:the|and|with|for|from|that|this|have|has|was|were|are|assisted|prepared|managed|responsible|worked|graduated|monthly|statements|entries|including|across|under|during|between|through|ensure|ensuring|maintain|maintaining|developed|supported|duties|responsibilities|achievements)\b/gi;
+
+export function hasEnglishProfileContent(
+  fields: Array<string | null | undefined>
+): boolean {
+  const joined = fields.filter(Boolean).join("\n");
+  if (!joined) return false;
+  const matches = joined.match(ENGLISH_PROFILE_TOKEN_RE);
+  if (!matches || matches.length < 4) return false;
+  const unique = new Set(matches.map((m) => m.toLowerCase()));
+  return unique.size >= 3;
+}
 
 const MONTH_INDEX_MAP: Record<string, number> = {
   jan: 0,
@@ -152,17 +168,23 @@ function normalizePeriodAndDuration(rawLine: string): {
     periodRaw = segments.join(" · ").trim();
   }
 
-  const period = periodRaw
-    .replace(/\s*[-\u2013\u2014]\s*/g, " s.d. ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+  const period = localizeScrapedTerms(
+    periodRaw
+      .replace(/\s*[-\u2013\u2014]\s*/g, " s.d. ")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+  );
   const isCurrent = CURRENT_KEYWORD_RE.test(period);
 
   if (!duration) {
     duration = computeAutoDuration(period);
   }
 
-  return { period, duration, isCurrent };
+  return {
+    period,
+    duration: localizeScrapedTerms(duration),
+    isCurrent,
+  };
 }
 
 function splitSubtitleAndBadge(rawSubtitle: string): {
@@ -175,12 +197,12 @@ function splitSubtitleAndBadge(rawSubtitle: string): {
     if (WORK_BADGE_RE.test(last)) {
       parts.pop();
       return {
-        subtitle: parts.join(" · ").trim(),
-        badge: last,
+        subtitle: localizeScrapedTerms(parts.join(" · ").trim()),
+        badge: localizeScrapedTerms(last),
       };
     }
   }
-  return { subtitle: rawSubtitle.trim(), badge: "" };
+  return { subtitle: localizeScrapedTerms(rawSubtitle.trim()), badge: "" };
 }
 
 function isBulletOrNumbered(line: string): boolean {
@@ -216,7 +238,9 @@ export function parseTimelineEntries(raw: string | null | undefined): TimelineEn
         !isBulletOrNumbered(lines[candidateTitleIdx]) &&
         lines[candidateTitleIdx].length <= 140;
 
-      const title = hasDistinctTitle ? lines[candidateTitleIdx] : "";
+      const title = hasDistinctTitle
+        ? localizeScrapedTerms(lines[candidateTitleIdx])
+        : "";
       const { period, duration, isCurrent } = normalizePeriodAndDuration(
         lines[dateIdx]
       );
@@ -270,11 +294,11 @@ export function parseTimelineEntries(raw: string | null | undefined): TimelineEn
     if (!m) continue;
     const { period, duration, isCurrent } = normalizePeriodAndDuration(m[3]);
     inlineEntries.push({
-      title: m[1].trim(),
+      title: localizeScrapedTerms(m[1].trim()),
       period,
       duration,
       isCurrent,
-      subtitle: m[2].trim(),
+      subtitle: localizeScrapedTerms(m[2].trim()),
       badge: "",
       descriptionLines: [],
     });
@@ -441,8 +465,24 @@ export function parseSkillChips(
   return result;
 }
 
-const PREF_GROUP_HEADING_RE =
-  /^(?:Minat|Preferensi Lokasi Kerja|Lokasi Kerja|Ekspektasi Gaji|Gaji yang Diharapkan|Tipe Pekerjaan|Status Pekerjaan|Ketersediaan)$/i;
+const PREF_GROUP_HEADING_MAP: Record<string, string> = {
+  minat: "Minat",
+  interests: "Minat",
+  "preferensi lokasi kerja": "Preferensi Lokasi Kerja",
+  "preferred work location": "Preferensi Lokasi Kerja",
+  "lokasi kerja": "Lokasi Kerja",
+  "work location": "Lokasi Kerja",
+  "ekspektasi gaji": "Ekspektasi Gaji",
+  "gaji yang diharapkan": "Gaji yang Diharapkan",
+  "expected salary": "Ekspektasi Gaji",
+  "tipe pekerjaan": "Tipe Pekerjaan",
+  "job type": "Tipe Pekerjaan",
+  "work type": "Tipe Pekerjaan",
+  "status pekerjaan": "Status Pekerjaan",
+  "employment status": "Status Pekerjaan",
+  ketersediaan: "Ketersediaan",
+  availability: "Ketersediaan",
+};
 
 export function parseWorkPreferences(
   raw: string | null | undefined
@@ -459,8 +499,9 @@ export function parseWorkPreferences(
   let activeGroup: WorkPreferenceGroup | null = null;
 
   for (const line of lines) {
-    if (PREF_GROUP_HEADING_RE.test(line)) {
-      activeGroup = { label: line, items: [] };
+    const mappedHeading = PREF_GROUP_HEADING_MAP[line.toLowerCase()];
+    if (mappedHeading) {
+      activeGroup = { label: mappedHeading, items: [] };
       groups.push(activeGroup);
       continue;
     }
@@ -468,7 +509,7 @@ export function parseWorkPreferences(
       activeGroup = { label: "Preferensi", items: [] };
       groups.push(activeGroup);
     }
-    activeGroup.items.push(line);
+    activeGroup.items.push(localizeScrapedTerms(line));
   }
 
   return groups.filter((g) => g.items.length > 0);

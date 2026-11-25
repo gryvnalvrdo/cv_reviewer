@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   cleanAboutText,
+  hasEnglishProfileContent,
+  localizeScrapedTerms,
   parseDescriptionLines,
   parseHrQaItems,
   parseSkillChips,
@@ -162,5 +164,86 @@ Lihat
 
   it("falls back to empty timeline when text has no date lines", () => {
     assert.deepEqual(parseTimelineEntries("Rp 4 jt"), []);
+  });
+
+  it("parses hyphen bullets with or without leading space without breaking negative numbers", () => {
+    const blocks = parseDescriptionLines([
+      "-Membantu proses administrasi dan pengarsipan dokumen nasabah",
+      "- Melayani nasabah dalam transaksi sederhana di bawah supervisi",
+      "-Menginput data ke sistem perbankan",
+      "-5% selisih rekonsiliasi berhasil ditekan",
+    ]);
+
+    assert.deepEqual(blocks, [
+      {
+        type: "bullet",
+        text: "Membantu proses administrasi dan pengarsipan dokumen nasabah",
+      },
+      {
+        type: "bullet",
+        text: "Melayani nasabah dalam transaksi sederhana di bawah supervisi",
+      },
+      {
+        type: "bullet",
+        text: "Menginput data ke sistem perbankan",
+      },
+      {
+        type: "paragraph",
+        text: "-5% selisih rekonsiliasi berhasil ditekan",
+      },
+    ]);
+  });
+
+  it("localizes English scraped metadata, headings, and detects English profile prose", () => {
+    assert.equal(
+      localizeScrapedTerms("Bachelor in Accounting · Active 2 days ago · Male"),
+      "S1 bidang Accounting · Aktif 2 hari lalu · Laki-laki"
+    );
+    assert.equal(
+      localizeScrapedTerms("Master of Finance · Full-time · Intern · Just now"),
+      "S2 Finance · Penuh Waktu · Magang · Baru saja"
+    );
+
+    const timeline = parseTimelineEntries(`
+Finance Staff
+May'24 - Present · 1 yr 2 mos
+PT Maju Jaya · Intern
+-Prepared monthly financial reports
+`);
+    assert.equal(timeline.length, 1);
+    assert.equal(timeline[0].period, "Mei'24 s.d. Sekarang");
+    assert.equal(timeline[0].duration, "1 thn 2 bln");
+    assert.equal(timeline[0].isCurrent, true);
+    assert.equal(timeline[0].badge, "Magang");
+
+    const prefs = parseWorkPreferences(`
+Interests
+Accounting
+Expected Salary
+Rp 5.000.000
+Job Type
+Full-time
+Availability
+Immediately
+`);
+    assert.deepEqual(prefs, [
+      { label: "Minat", items: ["Accounting"] },
+      { label: "Ekspektasi Gaji", items: ["Rp 5.000.000"] },
+      { label: "Tipe Pekerjaan", items: ["Penuh Waktu"] },
+      { label: "Ketersediaan", items: ["Immediately"] },
+    ]);
+
+    assert.equal(
+      hasEnglishProfileContent([
+        "Prepared monthly financial statements and assisted the finance team with bank reconciliation.",
+      ]),
+      true
+    );
+    assert.equal(
+      hasEnglishProfileContent([
+        "Mengelola laporan keuangan harian menggunakan Microsoft Excel, SAP, dan Kledo.",
+      ]),
+      false
+    );
   });
 });
