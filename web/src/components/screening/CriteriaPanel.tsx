@@ -4,13 +4,12 @@ import * as React from "react";
 import {
   AlertCircle,
   Check,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -36,10 +35,8 @@ export function CriteriaPanel({
   saveStatus = "idle",
   onRetrySave,
   onSavePreset,
-  totalCandidates = 0,
-  matchedCount = 0,
-  strictCount = 0,
-  defaultOpen = false,
+  onDeletePreset,
+  onClose,
 }: {
   criteria: ScreeningCriteria;
   onChange: (next: ScreeningCriteria) => void;
@@ -48,15 +45,16 @@ export function CriteriaPanel({
   saveStatus?: "idle" | "saving" | "saved" | "error";
   onRetrySave?: () => void;
   onSavePreset: (name: string) => Promise<void>;
-  totalCandidates?: number;
-  matchedCount?: number;
-  strictCount?: number;
-  defaultOpen?: boolean;
+  onDeletePreset?: (id: string, name: string) => Promise<void>;
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = React.useState(defaultOpen);
   const [tab, setTab] = React.useState<CriteriaTab>("basic");
   const [showWeights, setShowWeights] = React.useState(false);
   const [presetName, setPresetName] = React.useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(
+    null
+  );
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   function updateField<K extends keyof ScreeningCriteria>(
     key: K,
@@ -89,92 +87,21 @@ export function CriteriaPanel({
     });
   }
 
-  const compactChips: string[] = [];
-  if (criteria.min_education_level !== "Semua") {
-    compactChips.push(`Min. ${criteria.min_education_level}`);
-  }
-  if (criteria.location_keywords.length > 0) {
-    compactChips.push(
-      criteria.location_keywords.length === 1
-        ? criteria.location_keywords[0]
-        : `${criteria.location_keywords.length} Lokasi`
-    );
-  }
-  if (criteria.skill_keywords.length > 0) {
-    compactChips.push(`${criteria.skill_keywords.length} Skill`);
-  }
-  if (criteria.edu_keywords.length > 0) {
-    compactChips.push(`${criteria.edu_keywords.length} Jurusan`);
-  }
-  if (criteria.work_keywords.length > 0) {
-    compactChips.push(`${criteria.work_keywords.length} Jabatan`);
-  }
-  if (criteria.min_exp_years > 0) {
-    compactChips.push(`Min. ${criteria.min_exp_years} thn`);
-  }
-  if (criteria.max_salary_rp > 0) {
-    compactChips.push(
-      `Gaji <= Rp ${(criteria.max_salary_rp / 1e6).toFixed(1)} Jt`
-    );
-  }
-  if (criteria.top_n > 0) {
-    compactChips.push(`Top ${criteria.top_n}`);
-  }
-
-  const shownChips = compactChips.slice(0, 3);
-  const hiddenCount = Math.max(0, compactChips.length - 3);
-
   return (
     <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
       <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 bg-white">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="flex flex-wrap items-center gap-2 text-left cursor-pointer min-w-0"
-        >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="h-7 w-7 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 flex items-center justify-center shrink-0">
             <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
           </span>
           <span className="text-xs font-semibold text-zinc-900">
             Syarat Lowongan
           </span>
-          <span className="font-mono-num text-[11px] font-medium text-zinc-500">
-            {activeMaxPoints} poin
-          </span>
-          {activeMaxPoints > 0 && (
-            <span className="hidden md:inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono-num text-[11px] font-medium text-emerald-700">
-              {matchedCount} lolos ≥ 70% · {strictCount} cocok 100% dari{" "}
-              {totalCandidates}
+          {showWeights && (
+            <span className="font-mono-num text-[11px] font-medium text-zinc-500">
+              {activeMaxPoints} poin
             </span>
           )}
-          {!open && (
-            <div className="hidden sm:flex items-center gap-1.5 ml-1">
-              {shownChips.length > 0 ? (
-                <>
-                  {shownChips.map((ch) => (
-                    <span
-                      key={ch}
-                      className="text-[11px] rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-zinc-700 whitespace-nowrap"
-                    >
-                      {ch}
-                    </span>
-                  ))}
-                  {hiddenCount > 0 && (
-                    <span className="text-[11px] text-zinc-500 px-1 whitespace-nowrap">
-                      +{hiddenCount} lainnya
-                    </span>
-                  )}
-                </>
-              ) : (
-                <span className="text-[11px] text-zinc-400">
-                  Belum ada syarat aktif
-                </span>
-              )}
-            </div>
-          )}
-        </button>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {saveStatus === "saving" && (
             <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 font-medium">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -197,15 +124,17 @@ export function CriteriaPanel({
               <span>Gagal menyimpan · Coba lagi</span>
             </button>
           )}
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="w-44">
             <Select
               compact
               aria-label="Muat preset lowongan"
-              defaultValue=""
+              value=""
               onChange={(e) => {
                 const p = presets.find((x) => x.id === e.target.value);
-                if (p) onChange(mergeCriteria(p.criteria));
+                if (p) onChange({ ...mergeCriteria(p.criteria), top_n: 0 });
               }}
             >
               <option value="" disabled>
@@ -219,69 +148,62 @@ export function CriteriaPanel({
             </Select>
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setOpen((v) => !v)}
-          >
-            <span>{open ? "Tutup Kriteria" : "Atur Kriteria"}</span>
-            {open ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </Button>
+          {onClose ? (
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              <X className="h-3.5 w-3.5" />
+              <span>Tutup</span>
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      {open ? (
-        <div className="border-t border-zinc-200 bg-zinc-50/70 p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-1 gap-1">
-              {(
-                [
-                  ["basic", "1. Syarat Dasar"],
-                  ["keywords", "2. Kata Kunci"],
-                  ["custom", "3. Kualitas & Kustom"],
-                  ["presets", "4. Top N & Preset"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(key)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
-                    tab === key
-                      ? "bg-white text-zinc-900 shadow-2xs"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                variant={showWeights ? "primary" : "secondary"}
-                size="sm"
-                onClick={() => setShowWeights((v) => !v)}
+      <div className="border-t border-zinc-200 bg-zinc-50/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-1 gap-1">
+            {(
+              [
+                ["basic", "1. Syarat Dasar"],
+                ["keywords", "2. Kata Kunci"],
+                ["custom", "3. Kualitas & Kustom"],
+                ["presets", "4. Preset"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                  tab === key
+                    ? "bg-white text-zinc-900 shadow-2xs"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>
-                  {showWeights ? "Sembunyikan Bobot" : "Atur Bobot Poin"}
-                </span>
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onChange(mergeCriteria(DEFAULT_CRITERIA))}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Kosong</span>
-              </Button>
-            </div>
+                {label}
+              </button>
+            ))}
           </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant={showWeights ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setShowWeights((v) => !v)}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>
+                {showWeights ? "Sembunyikan Bobot" : "Atur Bobot Poin"}
+              </span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onChange(mergeCriteria(DEFAULT_CRITERIA))}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Kosong</span>
+            </Button>
+          </div>
+        </div>
 
           {!showWeights && (
             <p className="text-[11px] text-zinc-500">
@@ -824,37 +746,12 @@ export function CriteriaPanel({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
                 <div className="text-xs font-semibold text-zinc-800">
-                  Batas Tampilan Kandidat Terbaik (Top N)
+                  Simpan Kriteria Saat Ini Sebagai Preset
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[10, 20, 50, 0].map((n) => (
-                    <Button
-                      key={n}
-                      variant={criteria.top_n === n ? "primary" : "secondary"}
-                      size="sm"
-                      onClick={() => updateField("top_n", n)}
-                    >
-                      {n === 0 ? "Semua" : `Top ${n}`}
-                    </Button>
-                  ))}
-                  <div className="w-20 ml-2">
-                    <Input
-                      compact
-                      type="number"
-                      min={0}
-                      value={criteria.top_n}
-                      onChange={(e) =>
-                        updateField("top_n", Number(e.target.value) || 0)
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-800">
-                  Simpan Kriteria Saat Ini Sebagai Preset Global
-                </div>
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  Simpan susunan syarat ini agar mudah dipakai kembali di lowongan
+                  serupa.
+                </p>
                 <div className="flex items-center gap-2">
                   <Input
                     compact
@@ -875,10 +772,83 @@ export function CriteriaPanel({
                   </Button>
                 </div>
               </div>
+
+              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                <div className="text-xs font-semibold text-zinc-800">
+                  Daftar Preset Tersimpan ({presets.length})
+                </div>
+                {presets.length === 0 ? (
+                  <p className="text-xs text-zinc-400">
+                    Belum ada preset kriteria yang tersimpan.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-lg max-h-48 overflow-y-auto">
+                    {presets.map((p) => (
+                      <div
+                        key={p.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-white"
+                      >
+                        <span className="font-medium text-zinc-800 truncate">
+                          {p.name}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              onChange({ ...mergeCriteria(p.criteria), top_n: 0 })
+                            }
+                          >
+                            Muat
+                          </Button>
+                          {onDeletePreset ? (
+                            confirmDeleteId === p.id ? (
+                              <>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  loading={deletingId === p.id}
+                                  onClick={async () => {
+                                    setDeletingId(p.id);
+                                    try {
+                                      await onDeletePreset(p.id, p.name);
+                                      setConfirmDeleteId(null);
+                                    } finally {
+                                      setDeletingId(null);
+                                    }
+                                  }}
+                                >
+                                  Ya
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={deletingId === p.id}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Batal
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Hapus preset ${p.name}`}
+                                onClick={() => setConfirmDeleteId(p.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                              </Button>
+                            )
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
-        </div>
-      ) : null}
+      </div>
     </section>
   );
 }

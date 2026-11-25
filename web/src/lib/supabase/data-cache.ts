@@ -7,6 +7,11 @@ import type {
   JobRecord,
   ScreeningPreset,
 } from "../types";
+import {
+  normalizeWaSettings,
+  WA_SETTINGS_PRESET_NAME,
+  type WorkspaceWaSettings,
+} from "../wa-templates";
 
 const DATA_TTL_MS = 30_000;
 
@@ -16,8 +21,10 @@ interface CacheEntry<T> {
 }
 
 interface WorkspaceCacheStore {
+  jobs: CacheEntry<JobRecord[]> | null;
   jobStatsCandidates: CacheEntry<CandidateRecord[]> | null;
   presets: CacheEntry<ScreeningPreset[]> | null;
+  waSettings: CacheEntry<WorkspaceWaSettings> | null;
   globalCandidates: CacheEntry<CandidateRecord[]> | null;
   jobCandidates: Map<string, CacheEntry<CandidateRecord[]>>;
 }
@@ -28,8 +35,10 @@ function getCacheStore(): WorkspaceCacheStore {
   const g = globalThis as Record<symbol, WorkspaceCacheStore | undefined>;
   if (!g[STORE_KEY]) {
     g[STORE_KEY] = {
+      jobs: null,
       jobStatsCandidates: null,
       presets: null,
+      waSettings: null,
       globalCandidates: null,
       jobCandidates: new Map(),
     };
@@ -48,6 +57,7 @@ const GLOBAL_CANDIDATES_SELECT =
 
 export function invalidateWorkspaceCache(jobId?: string) {
   const store = getCacheStore();
+  store.jobs = null;
   store.jobStatsCandidates = null;
   store.globalCandidates = null;
   if (jobId) {
@@ -55,6 +65,7 @@ export function invalidateWorkspaceCache(jobId?: string) {
   } else {
     store.jobCandidates.clear();
     store.presets = null;
+    store.waSettings = null;
   }
   try {
     revalidatePath("/", "layout");
@@ -62,13 +73,42 @@ export function invalidateWorkspaceCache(jobId?: string) {
 }
 
 export const getCachedJobs = cache(async (): Promise<JobRecord[]> => {
+  const store = getCacheStore();
+  if (store.jobs && store.jobs.expiresAt > Date.now()) {
+    return store.jobs.value;
+  }
   const supabase = await createClient();
   const { data } = await supabase
     .from("jobs")
     .select("*")
     .order("created_at", { ascending: false });
-  return (data || []) as JobRecord[];
+  const rows = (data || []) as JobRecord[];
+  store.jobs = {
+    value: rows,
+    expiresAt: Date.now() + DATA_TTL_MS,
+  };
+  return rows;
 });
+
+export async function getCachedWaSettings(
+  supabase: SupabaseClient
+): Promise<WorkspaceWaSettings> {
+  const store = getCacheStore();
+  if (store.waSettings && store.waSettings.expiresAt > Date.now()) {
+    return store.waSettings.value;
+  }
+  const { data } = await supabase
+    .from("screening_presets")
+    .select("criteria")
+    .eq("name", WA_SETTINGS_PRESET_NAME)
+    .maybeSingle();
+  const value = normalizeWaSettings(data?.criteria);
+  store.waSettings = {
+    value,
+    expiresAt: Date.now() + DATA_TTL_MS,
+  };
+  return value;
+}
 
 export async function getCachedJobStatsCandidates(
   supabase: SupabaseClient

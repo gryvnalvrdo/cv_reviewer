@@ -288,13 +288,13 @@ export function JobsBoardClient({
         {newKpiHref ? (
           <Link
             href={newKpiHref}
-            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-zinc-50 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900 transition-colors duration-150 group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Perlu Ditinjau</span>
-              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-zinc-900">
+              <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 group-hover:bg-zinc-900 group-hover:text-white transition-colors">
                 <span>Buka</span>
-                <ArrowRight className="h-3 w-3" />
+                <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
               </span>
             </div>
             <div className="font-mono-num text-2xl font-bold text-zinc-900 mt-1">
@@ -314,13 +314,13 @@ export function JobsBoardClient({
         {matchKpiHref ? (
           <Link
             href={matchKpiHref}
-            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-zinc-50 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-emerald-50/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 transition-colors duration-150 group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Skor Cocok ≥ 70%</span>
-              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
                 <span>Buka</span>
-                <ArrowRight className="h-3 w-3" />
+                <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
               </span>
             </div>
             <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
@@ -340,13 +340,13 @@ export function JobsBoardClient({
         {shortlistKpiHref ? (
           <Link
             href={shortlistKpiHref}
-            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-amber-50/60 transition group block"
+            className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 transition-colors duration-150 group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
               <span>Ditandai Shortlist</span>
-              <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 group-hover:text-amber-700">
+              <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 group-hover:bg-amber-600 group-hover:text-white transition-colors">
                 <span>Buka</span>
-                <ArrowRight className="h-3 w-3" />
+                <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
               </span>
             </div>
             <div className="font-mono-num text-2xl font-bold text-amber-700 mt-1">

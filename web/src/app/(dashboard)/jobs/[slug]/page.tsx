@@ -34,10 +34,12 @@ export default async function JobScreeningPage({
   const [candidates, presets, otherRes, waSettings] = await Promise.all([
     getCachedJobCandidates(supabase, job.id),
     getCachedPresets(supabase),
-    supabase
-      .from("candidates")
-      .select("dedup_hash, job_id, stage")
-      .neq("job_id", job.id),
+    jobs.length > 1
+      ? supabase
+          .from("candidates")
+          .select("dedup_hash, job_id, stage")
+          .neq("job_id", job.id)
+      : Promise.resolve({ data: [] }),
     getWorkspaceWaSettings(supabase),
   ]);
 

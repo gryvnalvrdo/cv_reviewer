@@ -117,7 +117,6 @@ const BatchWaModal = dynamic(
 
 type DisplayMode = "list" | "kanban" | "focus";
 type CriteriaFitMode = "matched70" | "strict" | "all";
-type ScoreTier = "all" | "high" | "mid" | "low";
 type StagePreset =
   | "all"
   | "new"
@@ -206,10 +205,6 @@ export function ScreeningWorkspace({
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [actionsOpen, setActionsOpen] = React.useState(false);
   const actionsRef = React.useRef<HTMLDivElement | null>(null);
-  const [scoreTier, setScoreTier] = React.useState<ScoreTier>(() => {
-    const t = searchParams.get("tier");
-    return t === "high" || t === "mid" || t === "low" ? t : "all";
-  });
   const [stagePreset, setStagePreset] = React.useState<StagePreset>(() => {
     const s = searchParams.get("stage");
     return s === "new" ||
@@ -309,7 +304,6 @@ export function ScreeningWorkspace({
   }, [actionsOpen]);
 
   const activeFilterCount =
-    (scoreTier !== "all" ? 1 : 0) +
     (platformFilter !== "all" ? 1 : 0) +
     (campusFilter !== "all" ? 1 : 0) +
     (sortBy !== "score" ? 1 : 0) +
@@ -347,19 +341,13 @@ export function ScreeningWorkspace({
   }, [baseFiltered, activeMaxPoints, criteriaFitMode]);
 
   const tierCounts = React.useMemo(() => {
-    let high = 0;
-    let mid = 0;
-    let low = 0;
     const unrejectedLowIds: string[] = [];
     for (const c of allScored) {
-      if (c.score >= 80) high += 1;
-      else if (c.score >= 50) mid += 1;
-      else {
-        low += 1;
-        if (c.stage !== "rejected") unrejectedLowIds.push(c.id);
+      if (c.score < 50 && c.stage !== "rejected") {
+        unrejectedLowIds.push(c.id);
       }
     }
-    return { high, mid, low, unrejectedLowIds };
+    return { unrejectedLowIds };
   }, [allScored]);
 
   const stageCounts = React.useMemo(() => {
@@ -421,13 +409,6 @@ export function ScreeningWorkspace({
   const filtered = React.useMemo(() => {
     let list =
       stagePreset === "shortlisted" ? baseFiltered : criteriaFiltered;
-    if (scoreTier === "high") {
-      list = list.filter((c) => c.score >= 80);
-    } else if (scoreTier === "mid") {
-      list = list.filter((c) => c.score >= 50 && c.score < 80);
-    } else if (scoreTier === "low") {
-      list = list.filter((c) => c.score < 50);
-    }
 
     if (stagePreset === "new") {
       list = list.filter((c) => c.stage === "new");
@@ -477,14 +458,13 @@ export function ScreeningWorkspace({
       });
     }
 
-    const effectiveCap = quickCap > 0 ? quickCap : criteria.top_n;
-    if (displayMode === "list" && effectiveCap > 0) {
-      return list.slice(0, effectiveCap);
+    if (displayMode === "list" && quickCap > 0) {
+      return list.slice(0, quickCap);
     }
     return list;
   }, [
+    baseFiltered,
     criteriaFiltered,
-    scoreTier,
     stagePreset,
     onlyWithCv,
     onlyInBudget,
@@ -493,7 +473,6 @@ export function ScreeningWorkspace({
     criteria.max_salary_rp,
     sortBy,
     quickCap,
-    criteria.top_n,
     displayMode,
   ]);
 
@@ -511,12 +490,10 @@ export function ScreeningWorkspace({
     onlyInBudget,
     onlyUninvitedWa,
     quickQuery,
-    scoreTier,
     stagePreset,
     quickCap,
     pageSize,
     sortBy,
-    criteria.top_n,
   ]);
 
   React.useEffect(() => {
@@ -526,7 +503,6 @@ export function ScreeningWorkspace({
     if (displayMode !== "list") params.set("view", displayMode);
     if (criteriaFitMode !== "all") params.set("fit", criteriaFitMode);
     if (stagePreset !== "all") params.set("stage", stagePreset);
-    if (scoreTier !== "all") params.set("tier", scoreTier);
     if (platformFilter !== "all") params.set("platform", platformFilter);
     if (campusFilter !== "all") params.set("campus", campusFilter);
     if (sortBy !== "score") params.set("sort", sortBy);
@@ -547,7 +523,6 @@ export function ScreeningWorkspace({
     displayMode,
     criteriaFitMode,
     stagePreset,
-    scoreTier,
     platformFilter,
     campusFilter,
     sortBy,
@@ -629,9 +604,6 @@ export function ScreeningWorkspace({
       chips.push(
         `Gaji <= Rp ${(criteria.max_salary_rp / 1e6).toFixed(1)} Jt`
       );
-    }
-    if (criteria.top_n > 0) {
-      chips.push(`Top ${criteria.top_n}`);
     }
     return chips;
   }, [criteria]);
@@ -948,6 +920,17 @@ export function ScreeningWorkspace({
     showToast(`Preset "${name}" tersimpan.`, "success");
   }
 
+  async function handleDeletePreset(id: string, name: string) {
+    const res = await fetch(`/api/presets/${id}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Gagal menghapus preset.", "error");
+      return;
+    }
+    setPresets((prev) => prev.filter((p) => p.id !== id));
+    showToast(`Preset "${name}" dihapus.`, "success");
+  }
+
   async function handleExportExcel(rows: ScoredCandidate[]) {
     if (rows.length === 0) {
       showToast("Tidak ada data kandidat untuk diexport.", "info");
@@ -1058,7 +1041,6 @@ export function ScreeningWorkspace({
   const endIdx = Math.min(filtered.length, page * pageSize);
 
   function resetAllFilters() {
-    setScoreTier("all");
     setStagePreset("all");
     setQuickCap(0);
     setPlatformFilter("all");
@@ -1130,7 +1112,13 @@ export function ScreeningWorkspace({
               variant={showCriteria ? "primary" : "secondary"}
               size="sm"
               className="w-full sm:w-auto"
-              onClick={() => setShowCriteria((v) => !v)}
+              onClick={() => {
+                setShowCriteria((v) => {
+                  const next = !v;
+                  if (next) setFiltersOpen(false);
+                  return next;
+                });
+              }}
             >
               <ListChecks className="h-3.5 w-3.5" />
               <span>Syarat Loker</span>
@@ -1319,7 +1307,10 @@ export function ScreeningWorkspace({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
               <button
                 type="button"
-                onClick={() => setShowCriteria(true)}
+                onClick={() => {
+                  setShowCriteria(true);
+                  setFiltersOpen(false);
+                }}
                 className="text-left rounded-lg border border-zinc-200 bg-zinc-50/70 hover:bg-zinc-100/70 p-3 flex items-start gap-2.5 transition cursor-pointer"
               >
                 <CheckCircle2
@@ -1385,7 +1376,6 @@ export function ScreeningWorkspace({
 
       {showCriteria && (
         <CriteriaPanel
-          defaultOpen
           criteria={criteria}
           onChange={setCriteria}
           activeMaxPoints={activeMaxPoints}
@@ -1393,9 +1383,8 @@ export function ScreeningWorkspace({
           saveStatus={criteriaSaveStatus}
           onRetrySave={() => void saveCriteriaNow(criteria)}
           onSavePreset={handleSavePreset}
-          totalCandidates={allScored.length}
-          matchedCount={passedWeightedCount}
-          strictCount={perfect100Count}
+          onDeletePreset={handleDeletePreset}
+          onClose={() => setShowCriteria(false)}
         />
       )}
 
@@ -1446,8 +1435,8 @@ export function ScreeningWorkspace({
                 <div className="inline-flex flex-wrap rounded-lg bg-zinc-200/70 p-0.5 gap-0.5">
                   {(
                     [
-                      ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
                       ["strict", `Cocok 100% (${perfect100Count})`],
+                      ["matched70", `Lolos ≥ 70% (${passedWeightedCount})`],
                       ["all", `Semua Skor (${allScored.length})`],
                     ] as const
                   ).map(([fitKey, fitLabel]) => (
@@ -1480,7 +1469,10 @@ export function ScreeningWorkspace({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setShowCriteria(true)}
+                  onClick={() => {
+                    setShowCriteria(true);
+                    setFiltersOpen(false);
+                  }}
                 >
                   Atur Syarat
                 </Button>
@@ -1493,7 +1485,10 @@ export function ScreeningWorkspace({
                 activeCriteriaChips.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowCriteria(true)}
+                    onClick={() => {
+                      setShowCriteria(true);
+                      setFiltersOpen(false);
+                    }}
                     title="Ubah syarat lowongan"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 hover:bg-zinc-50 transition cursor-pointer"
                   >
@@ -1558,7 +1553,13 @@ export function ScreeningWorkspace({
               <Button
                 variant={filtersOpen || activeFilterCount > 0 ? "primary" : "secondary"}
                 size="sm"
-                onClick={() => setFiltersOpen((v) => !v)}
+                onClick={() => {
+                  setFiltersOpen((v) => {
+                    const next = !v;
+                    if (next) setShowCriteria(false);
+                    return next;
+                  });
+                }}
               >
                 <Filter className="h-3.5 w-3.5" />
                 <span>
@@ -1667,25 +1668,7 @@ export function ScreeningWorkspace({
 
           {filtersOpen && (
             <div className="border-t border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                <Select
-                  compact
-                  aria-label="Filter rentang skor"
-                  value={scoreTier}
-                  onChange={(e) => setScoreTier(e.target.value as ScoreTier)}
-                >
-                  <option value="all">Semua Skor ({allScored.length})</option>
-                  <option value="high">
-                    Sangat Cocok ≥ 80% ({tierCounts.high})
-                  </option>
-                  <option value="mid">
-                    Cukup Cocok 50-79% ({tierCounts.mid})
-                  </option>
-                  <option value="low">
-                    Kurang Cocok &lt; 50% ({tierCounts.low})
-                  </option>
-                </Select>
-
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <Select
                   compact
                   aria-label="Filter platform"
@@ -1744,10 +1727,10 @@ export function ScreeningWorkspace({
                       setQuickCap(Number(e.target.value) as 0 | 10 | 25 | 50)
                     }
                   >
-                    <option value="0">Tampil: Semua</option>
-                    <option value="10">Top 10</option>
-                    <option value="25">Top 25</option>
-                    <option value="50">Top 50</option>
+                    <option value="0">Batas: Semua Pelamar</option>
+                    <option value="10">Batas: Top 10</option>
+                    <option value="25">Batas: Top 25</option>
+                    <option value="50">Batas: Top 50</option>
                   </Select>
                 )}
               </div>
@@ -1811,13 +1794,13 @@ export function ScreeningWorkspace({
 
           {!filtersOpen && activeFilterCount > 0 && (
             <div className="border-t border-zinc-100 bg-zinc-50/40 px-3.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-              {scoreTier !== "all" && (
+              {displayMode === "list" && quickCap > 0 && (
                 <button
                   type="button"
-                  onClick={() => setScoreTier("all")}
+                  onClick={() => setQuickCap(0)}
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
-                  <span>Skor: {scoreTier}</span>
+                  <span>Batas: Top {quickCap}</span>
                   <X className="h-3 w-3" />
                 </button>
               )}
