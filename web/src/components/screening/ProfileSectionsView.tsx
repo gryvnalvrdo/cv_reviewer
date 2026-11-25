@@ -17,7 +17,11 @@ import {
 import { Button } from "@/components/ui/Button";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { cn } from "@/lib/cn";
-import { cleanDisplayText, localizeScrapedTerms } from "@/lib/format";
+import {
+  cleanDisplayText,
+  localizeScrapedTerms,
+  resolveCleanEducationField,
+} from "@/lib/format";
 import {
   cleanAboutText,
   hasEnglishProfileContent,
@@ -254,9 +258,7 @@ export function ProfileSectionsView({
   const expSource = cleanDisplayText(
     candidate.pengalaman_kerja || candidate.tabel_pengalaman
   );
-  const eduSource = cleanDisplayText(
-    candidate.pendidikan || candidate.tabel_pendidikan
-  );
+  const eduSource = cleanDisplayText(resolveCleanEducationField(candidate));
   const totalExpBadge = localizeScrapedTerms(
     (candidate.pengalaman_raw || "").trim() ||
       (candidate.pengalaman_tahun ? `${candidate.pengalaman_tahun} thn` : "")

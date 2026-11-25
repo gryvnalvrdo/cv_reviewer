@@ -69,6 +69,38 @@ export function cleanDisplayText(raw: string | null | undefined): string {
     .trim();
 }
 
+const EDU_VALID_RE =
+  /\b(?:S1|S2|S3|D1|D2|D3|D4|SMA|SMK|MA|Sarjana|Diploma|Bachelor|Master|Associate|Universitas|Institut|Politeknik|Sekolah|STIE|STIKOM|STMIK|UIN|IAIN|UPN|IPK|GPA|Fakultas|(?:19|20)\d{2})\b|['’]\d{2}\b/i;
+
+const SKILL_POLLUTED_EDU_RE =
+  /(?:dengan target penjualan|tanpa target penjualan|jadwal kerja shift|jam kerja reguler|jam kerja fleksibel|layanan pelanggan|layanan konsumen|chat online|kerja tim|microsoft excel|analytical skills|rekrutmen & akuisisi|front desk)/i;
+
+export function resolveCleanEducationField(
+  c: Pick<CandidateRecord, "pendidikan" | "tabel_pendidikan" | "profil_lengkap_raw">
+): string {
+  const rawEdu = (c.pendidikan || "").trim();
+  const tableEdu = (c.tabel_pendidikan || "").trim();
+  if (!rawEdu) return tableEdu;
+
+  if (!EDU_VALID_RE.test(rawEdu) && SKILL_POLLUTED_EDU_RE.test(rawEdu)) {
+    const rawProfile = c.profil_lengkap_raw || "";
+    if (rawProfile) {
+      const skillIdx = rawProfile.search(/(?:^|\n)\s*Skill\s*&\s*Kriteria\s*(?:\n|$)/i);
+      const head = skillIdx >= 0 ? rawProfile.slice(0, skillIdx) : rawProfile;
+      const m = head.match(
+        /(?:^|\n)\s*Pendidikan\s*\n([\s\S]*?)(?=\n\s*(?:Preferensi\s+Kerja|Sertifikat|Pengalaman\s+Organisasi|Informasi\s+Tambahan)\s*(?:\n|$)|$)/i
+      );
+      const recovered = (m ? m[1] : "").trim();
+      if (recovered && EDU_VALID_RE.test(recovered)) {
+        return recovered;
+      }
+    }
+    return tableEdu;
+  }
+
+  return rawEdu;
+}
+
 export function extractCleanRole(
   c: Pick<CandidateRecord, "tabel_pengalaman" | "pengalaman_kerja" | "pengalaman_raw">
 ): string {

@@ -113,7 +113,7 @@ const BatchWaModal = dynamic(
 );
 
 type DisplayMode = "list" | "kanban" | "focus";
-type CriteriaFitMode = "matched70" | "strict" | "all";
+type CriteriaFitMode = "min" | "strict" | "all";
 type StagePreset =
   | "all"
   | "new"
@@ -182,17 +182,33 @@ export function ScreeningWorkspace({
     const m = searchParams.get("view");
     return m === "kanban" || m === "focus" ? m : "list";
   });
+  const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
+    const minParam = Number(searchParams.get("min"));
+    if (Number.isFinite(minParam) && minParam >= 0 && minParam <= 100) {
+      return Math.round(minParam);
+    }
+    return 70;
+  });
+  const [customScoreOpen, setCustomScoreOpen] = React.useState(false);
   const [criteriaFitMode, setCriteriaFitMode] = React.useState<CriteriaFitMode>(
     () => {
+      const minRaw = searchParams.get("min");
+      if (minRaw !== null) {
+        const minNum = Number(minRaw);
+        if (Number.isFinite(minNum) && minNum >= 0 && minNum <= 100) {
+          return "min";
+        }
+      }
       const f = searchParams.get("fit");
-      if (f === "matched70" || f === "strict" || f === "all") return f;
+      if (f === "matched70") return "min";
+      if (f === "strict" || f === "all") return f;
       const initEval = rankAndFilterCandidates(
         initialCandidates,
         mergeCriteria(job.criteria),
         { applyTopN: false }
       );
       if (initEval.activeMaxPoints > 0 && initEval.passedWeightedCount > 0) {
-        return "matched70";
+        return "min";
       }
       return "all";
     }
@@ -330,7 +346,6 @@ export function ScreeningWorkspace({
     allScored,
     filtered: baseFiltered,
     activeMaxPoints,
-    passedWeightedCount,
     perfect100Count,
   } = React.useMemo(
     () =>
@@ -344,15 +359,33 @@ export function ScreeningWorkspace({
     [candidates, criteria, quickQuery, platformFilter]
   );
 
+  const scorePresetCounts = React.useMemo(() => {
+    let ge90 = 0;
+    let ge80 = 0;
+    let ge70 = 0;
+    let ge60 = 0;
+    let ge50 = 0;
+    let current = 0;
+    for (const c of baseFiltered) {
+      if (c.score >= 90) ge90 += 1;
+      if (c.score >= 80) ge80 += 1;
+      if (c.score >= 70) ge70 += 1;
+      if (c.score >= 60) ge60 += 1;
+      if (c.score >= 50) ge50 += 1;
+      if (c.score >= minScoreThreshold) current += 1;
+    }
+    return { ge90, ge80, ge70, ge60, ge50, current };
+  }, [baseFiltered, minScoreThreshold]);
+
   const criteriaFiltered = React.useMemo(() => {
-    if (activeMaxPoints > 0 && criteriaFitMode === "matched70") {
-      return baseFiltered.filter((c) => c.score >= 70);
+    if (activeMaxPoints > 0 && criteriaFitMode === "min") {
+      return baseFiltered.filter((c) => c.score >= minScoreThreshold);
     }
     if (activeMaxPoints > 0 && criteriaFitMode === "strict") {
       return baseFiltered.filter((c) => c.allPassed);
     }
     return baseFiltered;
-  }, [baseFiltered, activeMaxPoints, criteriaFitMode]);
+  }, [baseFiltered, activeMaxPoints, criteriaFitMode, minScoreThreshold]);
 
   const tierCounts = React.useMemo(() => {
     const unrejectedLowIds: string[] = [];
@@ -588,6 +621,7 @@ export function ScreeningWorkspace({
     setPage(1);
   }, [
     criteriaFitMode,
+    minScoreThreshold,
     platformFilter,
     campusFilter,
     salaryFilter,
@@ -607,7 +641,15 @@ export function ScreeningWorkspace({
     const params = new URLSearchParams();
     if (activeCandidateId) params.set("candidate", activeCandidateId);
     if (displayMode !== "list") params.set("view", displayMode);
-    if (criteriaFitMode !== "all") params.set("fit", criteriaFitMode);
+    if (criteriaFitMode === "strict") {
+      params.set("fit", "strict");
+    } else if (criteriaFitMode === "min") {
+      if (minScoreThreshold === 70) {
+        params.set("fit", "matched70");
+      } else {
+        params.set("min", String(minScoreThreshold));
+      }
+    }
     if (stagePreset !== "all") params.set("stage", stagePreset);
     if (platformFilter !== "all") params.set("platform", platformFilter);
     if (campusFilter !== "all") params.set("campus", campusFilter);
@@ -630,6 +672,7 @@ export function ScreeningWorkspace({
     activeCandidateId,
     displayMode,
     criteriaFitMode,
+    minScoreThreshold,
     stagePreset,
     platformFilter,
     campusFilter,
@@ -1420,26 +1463,113 @@ export function ScreeningWorkspace({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {activeMaxPoints > 0 ? (
-                    <div className="w-full sm:w-52">
-                      <Select
-                        compact
-                        aria-label="Filter skor"
-                        value={criteriaFitMode}
-                        onChange={(e) =>
-                          setCriteriaFitMode(e.target.value as CriteriaFitMode)
-                        }
-                      >
-                        <option value="strict">
-                          Skor: Cocok 100% ({perfect100Count})
-                        </option>
-                        <option value="matched70">
-                          Skor: Lolos ≥ 70% ({passedWeightedCount})
-                        </option>
-                        <option value="all">
-                          Skor: Semua ({allScored.length})
-                        </option>
-                      </Select>
-                    </div>
+                    customScoreOpen ? (
+                      <div className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs">
+                        <span className="text-zinc-500 whitespace-nowrap">
+                          Skor ≥
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          autoFocus
+                          aria-label="Batas skor minimal custom"
+                          value={minScoreThreshold}
+                          onChange={(e) => {
+                            const raw = Number.parseInt(
+                              e.target.value || "0",
+                              10
+                            );
+                            const clamped = Number.isFinite(raw)
+                              ? Math.max(0, Math.min(100, raw))
+                              : 0;
+                            setMinScoreThreshold(clamped);
+                            setCriteriaFitMode("min");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === "Escape") {
+                              setCustomScoreOpen(false);
+                            }
+                          }}
+                          className="w-12 font-mono-num font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded px-1.5 py-0.5 text-center focus:outline-none focus:border-zinc-900"
+                        />
+                        <span className="text-zinc-500 font-mono-num whitespace-nowrap">
+                          % ({scorePresetCounts.current})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCustomScoreOpen(false)}
+                          className="ml-1 text-[11px] font-medium text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                        >
+                          Selesai
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="w-full sm:w-56">
+                        <Select
+                          compact
+                          aria-label="Filter skor"
+                          value={
+                            criteriaFitMode === "min"
+                              ? `min:${minScoreThreshold}`
+                              : criteriaFitMode
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "custom") {
+                              setCriteriaFitMode("min");
+                              setCustomScoreOpen(true);
+                              return;
+                            }
+                            if (val === "strict" || val === "all") {
+                              setCriteriaFitMode(val);
+                              return;
+                            }
+                            if (val.startsWith("min:")) {
+                              const num = Number(val.slice(4));
+                              if (Number.isFinite(num)) {
+                                setMinScoreThreshold(num);
+                                setCriteriaFitMode("min");
+                              }
+                            }
+                          }}
+                        >
+                          <option value="strict">
+                            Skor: Cocok 100% ({perfect100Count})
+                          </option>
+                          <option value="min:90">
+                            Skor: ≥ 90% ({scorePresetCounts.ge90})
+                          </option>
+                          <option value="min:80">
+                            Skor: ≥ 80% ({scorePresetCounts.ge80})
+                          </option>
+                          <option value="min:70">
+                            Skor: ≥ 70% ({scorePresetCounts.ge70})
+                          </option>
+                          <option value="min:60">
+                            Skor: ≥ 60% ({scorePresetCounts.ge60})
+                          </option>
+                          <option value="min:50">
+                            Skor: ≥ 50% ({scorePresetCounts.ge50})
+                          </option>
+                          {criteriaFitMode === "min" &&
+                            ![90, 80, 70, 60, 50].includes(
+                              minScoreThreshold
+                            ) && (
+                              <option value={`min:${minScoreThreshold}`}>
+                                Skor: ≥ {minScoreThreshold}% (
+                                {scorePresetCounts.current})
+                              </option>
+                            )}
+                          <option value="all">
+                            Skor: Semua ({allScored.length})
+                          </option>
+                          <option value="custom">
+                            Atur batas skor sendiri...
+                          </option>
+                        </Select>
+                      </div>
+                    )
                   ) : (
                     <Button
                       variant="secondary"

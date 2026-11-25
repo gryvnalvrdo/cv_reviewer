@@ -608,9 +608,17 @@
     while ((m = re.exec(modalText)) !== null) {
       matches.push({ header: m[1].trim(), start: m.index, end: re.lastIndex });
     }
+    let passedSkills = false;
+    const seenHeaders = new Set();
     for (let i = 0; i < matches.length; i++) {
       const canonical =
         headers.find((h) => h.toLowerCase() === matches[i].header.toLowerCase()) || matches[i].header;
+      if (canonical === "Skill & Kriteria") {
+        passedSkills = true;
+      }
+      if (seenHeaders.has(canonical)) continue;
+      if (canonical === "Pendidikan" && passedSkills) continue;
+      seenHeaders.add(canonical);
       const nextStart = i + 1 < matches.length ? matches[i + 1].start : modalText.length;
       let content = modalText.slice(matches[i].end, nextStart).trim();
       content = content.replace(/\n\s*(?:Belum Sesuai|Status:\s*Chat Dimulai|Chat Kandidat)[\s\S]*$/i, "").trim();

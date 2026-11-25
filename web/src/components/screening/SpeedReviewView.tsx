@@ -20,7 +20,7 @@ import {
 import { ProfileSectionsView } from "@/components/screening/ProfileSectionsView";
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildCandidateMetaLine } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
@@ -190,7 +190,7 @@ export function SpeedReviewView({
 
   const decide = React.useCallback(
     async (
-      action: "shortlist" | "interview" | "reject" | "talent_pool"
+      action: "shortlist" | "interview" | "offer" | "reject" | "talent_pool"
     ) => {
       if (!active) return;
 
@@ -223,6 +223,16 @@ export function SpeedReviewView({
           label,
         });
         await onChangeStage(active.id, "interview");
+      } else if (action === "offer") {
+        label = "Offer";
+        setLastAction({
+          candidateId: active.id,
+          nama: active.nama,
+          prevStage: active.stage,
+          prevShortlisted: active.shortlisted,
+          label,
+        });
+        await onChangeStage(active.id, "offer");
       } else if (action === "reject") {
         label = "Ditolak";
         setLastAction({
@@ -555,60 +565,49 @@ export function SpeedReviewView({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-              <Button
-                variant={active.shortlisted ? "accent-star" : "secondary"}
-                size="sm"
-                onClick={() => void decide("shortlist")}
-              >
-                <Star className="h-3.5 w-3.5" />
-                <span>
-                  {active.shortlisted ? "Shortlisted (S)" : "Shortlist (S)"}
-                </span>
-              </Button>
-              <Button
-                variant={active.stage === "interview" ? "primary" : "secondary"}
-                size="sm"
-                onClick={() => void decide("interview")}
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span>Interview (I)</span>
-              </Button>
-              <Button
-                variant="destructive-outline"
-                size="sm"
-                onClick={() => void decide("reject")}
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                <span>Tolak (R)</span>
-              </Button>
-              <Button
-                variant={active.talent_pool ? "primary" : "secondary"}
-                size="sm"
-                onClick={() => void decide("talent_pool")}
-              >
-                <Bookmark className="h-3.5 w-3.5" />
-                <span>Talent Pool (T)</span>
-              </Button>
-            </div>
-
-            <div className="w-36">
-              <Select
-                compact
-                aria-label="Ubah tahap kandidat"
-                value={active.stage}
-                onChange={(e) =>
-                  onChangeStage(active.id, e.target.value as CandidateStage)
-                }
-              >
-                <option value="new">Baru Masuk</option>
-                <option value="shortlisted">Shortlisted</option>
-                <option value="interview">Interview</option>
-                <option value="offer">Offer</option>
-                <option value="rejected">Ditolak</option>
-              </Select>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={active.shortlisted ? "accent-star" : "secondary"}
+              size="sm"
+              onClick={() => void decide("shortlist")}
+            >
+              <Star className="h-3.5 w-3.5" />
+              <span>
+                {active.shortlisted ? "Shortlisted (S)" : "Shortlist (S)"}
+              </span>
+            </Button>
+            <Button
+              variant={active.stage === "interview" ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => void decide("interview")}
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Interview (I)</span>
+            </Button>
+            <Button
+              variant={active.stage === "offer" ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => void decide("offer")}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Offer</span>
+            </Button>
+            <Button
+              variant={active.stage === "rejected" ? "destructive" : "destructive-outline"}
+              size="sm"
+              onClick={() => void decide("reject")}
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              <span>Tolak (R)</span>
+            </Button>
+            <Button
+              variant={active.talent_pool ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => void decide("talent_pool")}
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              <span>Talent Pool (T)</span>
+            </Button>
           </div>
 
           {active.redFlags.length > 0 && (

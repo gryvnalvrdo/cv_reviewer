@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { resolveCleanEducationField } from "../format";
 import {
   cleanAboutText,
   hasEnglishProfileContent,
@@ -245,5 +246,32 @@ Immediately
       ]),
       false
     );
+  });
+
+  it("recovers polluted Glints education text from raw profile or table fallback", () => {
+    const recovered = resolveCleanEducationField({
+      pendidikan:
+        "Dengan target penjualan\nLayanan Konsumen\nLayanan Keuangan\nMicrosoft Excel",
+      tabel_pendidikan: "S1 di bidang Forestry\nUniversitas Hasanuddin",
+      profil_lengkap_raw:
+        "Pengalaman Kerja\nStaff\n\nPendidikan\n\nS1 di bidang Kehutanan\nOkt'06 - Jan'10\nUniversitas Hasanuddin\n\nSkill & Kriteria\n\nPendidikan\nDengan target penjualan",
+    });
+    assert.match(recovered, /S1 di bidang Kehutanan/);
+    assert.match(recovered, /Universitas Hasanuddin/);
+
+    const fallback = resolveCleanEducationField({
+      pendidikan:
+        "Dengan target penjualan\nLayanan Pelanggan\nMicrosoft Excel\nKerja Tim",
+      tabel_pendidikan: "S1 di bidang Akuntansi\nUIN Alauddin Makassar",
+      profil_lengkap_raw: "",
+    });
+    assert.equal(fallback, "S1 di bidang Akuntansi\nUIN Alauddin Makassar");
+
+    const normal = resolveCleanEducationField({
+      pendidikan: "S1 Akuntansi\nUniversitas Hasanuddin\n2018 - 2022",
+      tabel_pendidikan: "S1 di bidang Accounting",
+      profil_lengkap_raw: "",
+    });
+    assert.equal(normal, "S1 Akuntansi\nUniversitas Hasanuddin\n2018 - 2022");
   });
 });

@@ -1,3 +1,4 @@
+import { resolveCleanEducationField } from "./format";
 import { detectCandidateRedFlags } from "./redflags";
 import type {
   CandidateRecord,
@@ -206,14 +207,15 @@ export function evaluateCandidate(
     .join(" \n ")
     .toLowerCase();
 
-  const rawEduLines = (cand.pendidikan || "")
+  const resolvedEdu = resolveCleanEducationField(cand);
+  const rawEduLines = resolvedEdu
     .split(/\n+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 3)
     .join(" ");
   const eduText = `${cand.tabel_pendidikan || ""} ${rawEduLines}`.trim();
-  const majorFirstLine = (cand.tabel_pendidikan || cand.pendidikan || "")
+  const majorFirstLine = (cand.tabel_pendidikan || resolvedEdu)
     .split(/\n+/)[0]
     .trim();
 
