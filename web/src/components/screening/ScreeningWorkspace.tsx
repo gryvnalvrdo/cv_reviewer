@@ -437,6 +437,7 @@ export function ScreeningWorkspace({
   function handlePatchLocalCandidate(
     id: string,
     patch: {
+      stage?: CandidateStage;
       phone?: string;
       talent_pool?: boolean;
       talent_tags?: string[];

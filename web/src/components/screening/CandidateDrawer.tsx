@@ -43,6 +43,19 @@ import type {
 } from "@/lib/types";
 
 type WaTemplateKey = "interview" | "test" | "reminder" | "reject";
+type WaLaunchMode = "app" | "web";
+
+function buildWhatsAppUrl(
+  cleanedPhone: string,
+  message: string,
+  mode: WaLaunchMode
+): string {
+  const encoded = encodeURIComponent(message);
+  if (mode === "web") {
+    return `https://web.whatsapp.com/send?phone=${cleanedPhone}&text=${encoded}`;
+  }
+  return `https://api.whatsapp.com/send?phone=${cleanedPhone}&text=${encoded}`;
+}
 
 function buildWaTemplateText(
   template: WaTemplateKey,
@@ -104,6 +117,7 @@ export function CandidateDrawer({
   onUpdateCandidate: (
     id: string,
     patch: {
+      stage?: CandidateStage;
       phone?: string;
       talent_pool?: boolean;
       talent_tags?: string[];
@@ -144,6 +158,7 @@ export function CandidateDrawer({
   const [savingPhone, setSavingPhone] = React.useState(false);
 
   const [waTemplate, setWaTemplate] = React.useState<WaTemplateKey>("interview");
+  const [waMode, setWaMode] = React.useState<WaLaunchMode>("app");
   const [interviewDate, setInterviewDate] = React.useState("");
   const [interviewTime, setInterviewTime] = React.useState("10:00");
   const [interviewLocation, setInterviewLocation] = React.useState(
@@ -152,6 +167,8 @@ export function CandidateDrawer({
   const [waMessage, setWaMessage] = React.useState("");
   const [sendingWa, setSendingWa] = React.useState(false);
   const [savingSchedule, setSavingSchedule] = React.useState(false);
+  const [lastWaUrl, setLastWaUrl] = React.useState<string | null>(null);
+  const [waPopupBlocked, setWaPopupBlocked] = React.useState(false);
 
   const [scorecards, setScorecards] = React.useState<InterviewScorecard[]>([]);
   const [scoreNeedsMigration, setScoreNeedsMigration] = React.useState(false);
@@ -191,6 +208,8 @@ export function CandidateDrawer({
         : []
     );
     setWaTemplate("interview");
+    setLastWaUrl(null);
+    setWaPopupBlocked(false);
     setInterviewDate("");
     setInterviewTime("10:00");
     setInterviewLocation("Google Meet / Kantor");
@@ -343,6 +362,16 @@ export function CandidateDrawer({
       showToast("Isi nomor WhatsApp kandidat terlebih dahulu.", "error");
       return;
     }
+
+    const waUrl = buildWhatsAppUrl(cleaned, waMessage, waMode);
+    const popup = window.open(waUrl, "_blank");
+    if (popup) {
+      popup.opener = null;
+    }
+    const blocked = !popup;
+    setLastWaUrl(waUrl);
+    setWaPopupBlocked(blocked);
+
     setSendingWa(true);
     try {
       const invitedAt = new Date().toISOString();
@@ -365,14 +394,13 @@ export function CandidateDrawer({
         body: JSON.stringify(patchBody),
       });
       if (res.ok) {
+        setPhoneDraft(cleaned);
         onUpdateCandidate(candidate.id, {
           phone: cleaned,
           whatsapp_invited_at: invitedAt,
+          ...(targetStage ? { stage: targetStage } : {}),
           ...(waTemplate === "reject" ? { talent_pool: true } : {}),
         });
-        if (targetStage) {
-          await onChangeStage(candidate.id, targetStage);
-        }
       }
       if (interviewDate && (waTemplate === "interview" || waTemplate === "test")) {
         const noteText = `[Jadwal Interview] Tanggal: ${interviewDate} · Jam: ${
@@ -388,16 +416,26 @@ export function CandidateDrawer({
           setNotes((prev) => [noteData.note, ...prev]);
         }
       }
-      const waUrl = `https://wa.me/${cleaned}?text=${encodeURIComponent(waMessage)}`;
-      window.open(waUrl, "_blank", "noopener,noreferrer");
-      showToast(
-        targetStage === "rejected"
-          ? "WhatsApp dibuka & kandidat dicatat ditolak ke Talent Pool."
-          : targetStage === "interview"
-            ? "WhatsApp dibuka & tahap dipindahkan ke Interview."
-            : "WhatsApp dibuka & status pengiriman tercatat.",
-        "success"
-      );
+      if (blocked) {
+        showToast(
+          "Popup WhatsApp diblokir browser. Klik tautan Buka WhatsApp di bawah.",
+          "info"
+        );
+      } else if (!res.ok) {
+        showToast(
+          "WhatsApp dibuka, tetapi status kandidat gagal diperbarui di server.",
+          "error"
+        );
+      } else {
+        showToast(
+          targetStage === "rejected"
+            ? "WhatsApp dibuka dengan pesan terisi & kandidat ditolak ke Talent Pool."
+            : targetStage === "interview"
+              ? "WhatsApp dibuka dengan pesan terisi & tahap dipindahkan ke Interview."
+              : "WhatsApp dibuka dengan pesan terisi & status pengiriman tercatat.",
+          "success"
+        );
+      }
     } finally {
       setSendingWa(false);
     }
@@ -1129,19 +1167,42 @@ export function CandidateDrawer({
         {tab === "interview" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
                   <MessageCircle className="h-4 w-4 text-emerald-600" />
                   <span>1 Klik Undang Interview via WhatsApp</span>
                 </div>
-                {candidate.whatsapp_invited_at ? (
-                  <span className="text-[11px] text-emerald-700 font-medium">
-                    Pernah diundang{" "}
-                    {new Date(candidate.whatsapp_invited_at).toLocaleDateString(
-                      "id-ID"
-                    )}
-                  </span>
-                ) : null}
+                <div className="flex items-center gap-2">
+                  {candidate.whatsapp_invited_at ? (
+                    <span className="text-[11px] text-emerald-700 font-medium">
+                      Pernah diundang{" "}
+                      {new Date(candidate.whatsapp_invited_at).toLocaleDateString(
+                        "id-ID"
+                      )}
+                    </span>
+                  ) : null}
+                  <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-[11px] font-medium">
+                    {(
+                      [
+                        ["app", "Aplikasi WA / HP"],
+                        ["web", "WhatsApp Web"],
+                      ] as const
+                    ).map(([modeKey, modeLabel]) => (
+                      <button
+                        key={modeKey}
+                        type="button"
+                        onClick={() => setWaMode(modeKey)}
+                        className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                          waMode === modeKey
+                            ? "bg-white text-zinc-900 shadow-2xs"
+                            : "text-zinc-600 hover:text-zinc-900"
+                        }`}
+                      >
+                        {modeLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -1269,15 +1330,50 @@ export function CandidateDrawer({
                 onChange={(e) => setWaMessage(e.target.value)}
               />
 
+              <p className="text-[11px] text-zinc-500">
+                WhatsApp akan terbuka dengan pesan terisi otomatis. Tekan Kirim
+                atau Enter di WhatsApp untuk mengirim ke kandidat.
+              </p>
+
+              {waPopupBlocked && lastWaUrl ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                  <span>
+                    Browser memblokir jendela baru otomatis. Buka langsung lewat
+                    tautan di samping:
+                  </span>
+                  <a
+                    href={lastWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="primary" size="sm">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Buka WhatsApp Sekarang</span>
+                    </Button>
+                  </a>
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={savingSchedule}
-                  onClick={saveScheduleToNotes}
-                >
-                  <span>Simpan Jadwal ke Catatan</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={savingSchedule}
+                    onClick={saveScheduleToNotes}
+                  >
+                    <span>Simpan Jadwal ke Catatan</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!waMessage.trim()}
+                    onClick={() => void copyText(waMessage, "Pesan WhatsApp")}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Salin Pesan</span>
+                  </Button>
+                </div>
                 <Button
                   variant="primary"
                   size="sm"
@@ -1287,10 +1383,10 @@ export function CandidateDrawer({
                   <MessageCircle className="h-3.5 w-3.5" />
                   <span>
                     {waTemplate === "reject"
-                      ? "Kirim WA & Tolak"
+                      ? "Buka WA & Tolak"
                       : waTemplate === "reminder"
-                        ? "Kirim Pengingat WA"
-                        : "Kirim WA & Pindah ke Interview"}
+                        ? "Buka Pengingat WA"
+                        : "Buka WA & Pindah ke Interview"}
                   </span>
                 </Button>
               </div>

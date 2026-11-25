@@ -63,7 +63,9 @@ export function normalizePhone(raw: string): string {
   if (!raw) return "";
   let digits = raw.replace(/\D/g, "");
   if (!digits) return "";
-  if (digits.startsWith("0")) {
+  if (digits.startsWith("620")) {
+    digits = `62${digits.slice(3)}`;
+  } else if (digits.startsWith("0")) {
     digits = `62${digits.slice(1)}`;
   } else if (digits.startsWith("8")) {
     digits = `62${digits}`;

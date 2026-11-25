@@ -3,9 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
+  ExternalLink,
   HelpCircle,
   Loader2,
   Plug,
@@ -42,6 +45,11 @@ export function ExtensionConnectCard({
   const [selectedJobTitle, setSelectedJobTitle] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [guideOpen, setGuideOpen] = React.useState(false);
+  const [copiedExtUrl, setCopiedExtUrl] = React.useState(false);
+
+  const storeUrl = (
+    process.env.NEXT_PUBLIC_CHROME_EXTENSION_STORE_URL || ""
+  ).trim();
 
   const checkExtension = React.useCallback(() => {
     if (typeof window === "undefined") return;
@@ -205,6 +213,20 @@ export function ExtensionConnectCard({
     );
   }
 
+  async function copyChromeExtensionsUrl() {
+    try {
+      await navigator.clipboard.writeText("chrome://extensions");
+      setCopiedExtUrl(true);
+      showToast(
+        "Disalin. Tempel (Ctrl+V) di kolom alamat atas Chrome lalu tekan Enter.",
+        "success"
+      );
+      window.setTimeout(() => setCopiedExtUrl(false), 2500);
+    } catch {
+      showToast("Ketik chrome://extensions di kolom alamat Chrome.", "info");
+    }
+  }
+
   function handleDisconnect() {
     window.postMessage({ type: "CVR_BRIDGE_DISCONNECT" }, window.location.origin);
     setStatus("disconnected");
@@ -221,7 +243,9 @@ export function ExtensionConnectCard({
       onClick={() => setGuideOpen((v) => !v)}
     >
       <HelpCircle className="h-3.5 w-3.5" />
-      <span>Cara Pasang &amp; Pakai</span>
+      <span>
+        {status === "missing" ? "Cara Pasang (2 Menit)" : "Cara Pasang & Pakai"}
+      </span>
       <ChevronDown
         className={cn(
           "h-3.5 w-3.5 transition-transform duration-150",
@@ -311,12 +335,20 @@ export function ExtensionConnectCard({
 
       {status === "missing" && (
         <div className="space-y-3">
-          <p className="text-xs text-zinc-600 leading-relaxed">
-            Pasang ekstensi Chrome <strong>CV Reviewer</strong> sekali saja di
-            laptop HR: unduh file zip, ekstrak, lalu muat lewat{" "}
-            <code className="font-mono-num">chrome://extensions</code>. Setelah
-            aktif, langsung klik tombol hubungkan di bawah.
-          </p>
+          {storeUrl ? (
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Pasang ekstensi Chrome <strong>CV Reviewer</strong> sekali saja di
+              laptop HR lewat Chrome Web Store, lalu klik hubungkan.
+            </p>
+          ) : (
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Belum terpasang di laptop ini. Unduh 1 file{" "}
+              <code className="font-mono-num">.zip</code> (14 KB), ekstrak
+              menjadi 1 folder, lalu muat lewat{" "}
+              <code className="font-mono-num">chrome://extensions</code>. Cukup
+              sekali per laptop HR.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="primary"
@@ -327,15 +359,24 @@ export function ExtensionConnectCard({
               <Plug className="h-3.5 w-3.5" />
               <span>Hubungkan Ekstensi Chrome (1 Klik)</span>
             </Button>
-            <a
-              href="/downloads/cv-reviewer-extension.zip"
-              download="cv-reviewer-extension.zip"
-            >
-              <Button variant="secondary" size="sm">
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh Ekstensi (.zip)</span>
-              </Button>
-            </a>
+            {storeUrl ? (
+              <a href={storeUrl} target="_blank" rel="noopener noreferrer">
+                <Button variant="secondary" size="sm">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Pasang di Chrome (1 Klik)</span>
+                </Button>
+              </a>
+            ) : (
+              <a
+                href="/downloads/cv-reviewer-extension.zip"
+                download="cv-reviewer-extension.zip"
+              >
+                <Button variant="secondary" size="sm">
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Unduh Ekstensi (.zip)</span>
+                </Button>
+              </a>
+            )}
             {showSettingsLink && (
               <Link href="/settings?tab=tokens">
                 <Button variant="ghost" size="sm">
@@ -349,32 +390,94 @@ export function ExtensionConnectCard({
       )}
 
       {showGuideLink && guideOpen && (
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2.5 text-xs text-zinc-700 leading-relaxed">
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-3 text-xs text-zinc-700 leading-relaxed">
           <div className="font-semibold text-zinc-900">
-            Langkah Pasang &amp; Pakai di Glints atau JobStreet Employer
+            {storeUrl
+              ? "Panduan Pasang via Chrome Web Store (1 Klik)"
+              : "Panduan Pasang Pertama Kali (Cukup 1x per Laptop HR · ±2 Menit)"}
           </div>
-          <ol className="list-decimal pl-5 space-y-1.5">
-            <li>
-              Klik <strong>Unduh Ekstensi (.zip)</strong>, klik kanan file
-              hasil unduhan, lalu pilih <strong>Extract All</strong>.
-            </li>
-            <li>
-              Buka <code className="font-mono-num">chrome://extensions</code> di
-              Chrome, aktifkan <strong>Developer mode</strong> di pojok kanan
-              atas, klik <strong>Load unpacked</strong>, lalu pilih folder hasil
-              ekstrak (cukup sekali per laptop HR).
-            </li>
-            <li>
-              Kembali ke halaman ini lalu klik{" "}
-              <strong>Hubungkan Ekstensi Chrome (1 Klik)</strong>.
-            </li>
-            <li>
-              Buka daftar pelamar di Glints atau JobStreet Employer, pilih
-              lowongan tujuan di popup ekstensi, lalu klik{" "}
-              <strong>Mulai Ambil &amp; Kirim ke Web</strong>.
-            </li>
-          </ol>
-          {status !== "missing" && (
+
+          {storeUrl ? (
+            <ol className="list-decimal pl-5 space-y-2">
+              <li>
+                Klik tombol <strong>Pasang di Chrome (1 Klik)</strong> lalu klik{" "}
+                <strong>Add to Chrome</strong>.
+              </li>
+              <li>
+                Kembali ke halaman ini lalu klik{" "}
+                <strong>Hubungkan Ekstensi Chrome (1 Klik)</strong>.
+              </li>
+              <li>
+                Buka daftar pelamar di <strong>Glints</strong> atau{" "}
+                <strong>JobStreet Employer</strong>, klik ikon puzzle di pojok
+                kanan atas Chrome, pilih <strong>CV Reviewer Clipper</strong>,
+                lalu klik <strong>Mulai Ambil &amp; Kirim ke Web</strong>.
+              </li>
+            </ol>
+          ) : (
+            <ol className="list-decimal pl-5 space-y-2">
+              <li>
+                <strong>Unduh &amp; Ekstrak:</strong> Klik{" "}
+                <strong>Unduh Ekstensi (.zip)</strong> (hanya 1 file kecil ±14
+                KB). Buka folder <strong>Downloads</strong>, klik kanan file{" "}
+                <code className="font-mono-num">cv-reviewer-extension.zip</code>
+                , lalu pilih <strong>Extract All</strong> (atau{" "}
+                <strong>Extract Here</strong>).
+              </li>
+              <li className="space-y-1.5">
+                <div>
+                  <strong>Buka Halaman Ekstensi Chrome:</strong> Buka tab baru
+                  di Google Chrome, lalu tempel alamat berikut di kolom alamat
+                  paling atas dan tekan <strong>Enter</strong>:
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1">
+                  <code className="font-mono-num text-[11px] text-zinc-900">
+                    chrome://extensions
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void copyChromeExtensionsUrl()}
+                    className="inline-flex items-center gap-1 rounded bg-zinc-100 hover:bg-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-800 cursor-pointer"
+                  >
+                    {copiedExtUrl ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedExtUrl ? "Tersalin" : "Salin"}</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <strong>Aktifkan &amp; Pilih Folder:</strong> Di pojok kanan
+                atas halaman Chrome tersebut, geser tombol{" "}
+                <strong>Developer mode</strong> hingga menyala biru. Setelah itu
+                klik tombol <strong>Load unpacked</strong> di pojok kiri atas,
+                lalu pilih folder{" "}
+                <strong className="font-mono-num">cv-reviewer-extension</strong>{" "}
+                (pastikan di dalam folder tersebut langsung terlihat file{" "}
+                <code className="font-mono-num">manifest.json</code>).
+              </li>
+              <li>
+                <strong>Hubungkan &amp; Mulai Tarik Pelamar:</strong> Kembali ke
+                tab web ini lalu klik{" "}
+                <strong>Hubungkan Ekstensi Chrome (1 Klik)</strong>. Setelah
+                status berubah menjadi <strong>Terhubung</strong>, buka daftar
+                pelamar di <strong>Glints</strong> atau{" "}
+                <strong>JobStreet Employer</strong>, klik ikon puzzle di pojok
+                kanan atas Chrome, pilih <strong>CV Reviewer Clipper</strong>,
+                lalu klik <strong>Mulai Ambil &amp; Kirim ke Web</strong>.
+              </li>
+            </ol>
+          )}
+
+          <div className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-[11px] text-zinc-600">
+            <strong>Tips:</strong> Pemasangan hanya dilakukan 1 kali per laptop.
+            Berikutnya Anda cukup klik ikon ekstensi di Chrome setiap kali ingin
+            menarik pelamar baru.
+          </div>
+
+          {!storeUrl && status !== "missing" && (
             <div className="pt-1">
               <a
                 href="/downloads/cv-reviewer-extension.zip"

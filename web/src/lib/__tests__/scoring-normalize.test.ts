@@ -130,6 +130,7 @@ describe("normalization, red-flags & security", () => {
     assert.equal(parseSalaryRp("Rp 4.500.000"), 4500000);
     assert.equal(parseExperienceYears("2 tahun 6 bulan pengalaman"), 2.5);
     assert.equal(normalizePhone("0812-3456-7890"), "6281234567890");
+    assert.equal(normalizePhone("+62 0812-3456-7890"), "6281234567890");
   });
 
   it("produces stable dedup_hash prioritizing email > phone > name+city", () => {
