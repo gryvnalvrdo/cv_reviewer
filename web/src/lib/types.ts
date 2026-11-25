@@ -244,10 +244,3 @@ export interface ActivityLog {
   metadata: Record<string, unknown>;
   created_at: string;
 }
-
-export interface ScreeningPreset {
-  id: string;
-  name: string;
-  criteria: Partial<ScreeningCriteria>;
-  created_at?: string;
-}

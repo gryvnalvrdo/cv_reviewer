@@ -72,7 +72,6 @@ import type {
   JobRecord,
   ScoredCandidate,
   ScreeningCriteria,
-  ScreeningPreset,
 } from "@/lib/types";
 import {
   DEFAULT_WA_SETTINGS,
@@ -142,7 +141,6 @@ function formatFitSummary(
 export function ScreeningWorkspace({
   job,
   initialCandidates,
-  initialPresets,
   initialCandidateId = null,
   initialDrawerTab = "profile",
   isAdmin = false,
@@ -152,7 +150,6 @@ export function ScreeningWorkspace({
 }: {
   job: JobRecord;
   initialCandidates: CandidateRecord[];
-  initialPresets: ScreeningPreset[];
   initialCandidateId?: string | null;
   initialDrawerTab?: "profile" | "cv" | "interview" | "notes";
   isAdmin?: boolean;
@@ -168,8 +165,6 @@ export function ScreeningWorkspace({
   const { showToast } = useToast();
   const [candidates, setCandidates] =
     React.useState<CandidateRecord[]>(initialCandidates);
-  const [presets, setPresets] =
-    React.useState<ScreeningPreset[]>(initialPresets);
   const [criteria, setCriteria] = React.useState<ScreeningCriteria>(() =>
     mergeCriteria(job.criteria)
   );
@@ -902,35 +897,6 @@ export function ScreeningWorkspace({
     }
   }
 
-  async function handleSavePreset(name: string) {
-    const res = await fetch("/api/presets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, criteria }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast(data.error || "Gagal menyimpan preset.", "error");
-      return;
-    }
-    setPresets((prev) => [
-      data.preset,
-      ...prev.filter((p) => p.id !== data.preset.id),
-    ]);
-    showToast(`Preset "${name}" tersimpan.`, "success");
-  }
-
-  async function handleDeletePreset(id: string, name: string) {
-    const res = await fetch(`/api/presets/${id}`, { method: "DELETE" });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showToast(data.error || "Gagal menghapus preset.", "error");
-      return;
-    }
-    setPresets((prev) => prev.filter((p) => p.id !== id));
-    showToast(`Preset "${name}" dihapus.`, "success");
-  }
-
   async function handleExportExcel(rows: ScoredCandidate[]) {
     if (rows.length === 0) {
       showToast("Tidak ada data kandidat untuk diexport.", "info");
@@ -1379,11 +1345,8 @@ export function ScreeningWorkspace({
           criteria={criteria}
           onChange={setCriteria}
           activeMaxPoints={activeMaxPoints}
-          presets={presets}
           saveStatus={criteriaSaveStatus}
           onRetrySave={() => void saveCriteriaNow(criteria)}
-          onSavePreset={handleSavePreset}
-          onDeletePreset={handleDeletePreset}
           onClose={() => setShowCriteria(false)}
         />
       )}

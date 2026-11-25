@@ -19,42 +19,27 @@ import {
   WeightInput,
 } from "@/components/ui/Input";
 import { DEFAULT_CRITERIA, mergeCriteria } from "@/lib/constants";
-import type {
-  CustomRule,
-  ScreeningCriteria,
-  ScreeningPreset,
-} from "@/lib/types";
+import type { CustomRule, ScreeningCriteria } from "@/lib/types";
 
-type CriteriaTab = "basic" | "keywords" | "custom" | "presets";
+type CriteriaTab = "basic" | "keywords" | "custom";
 
 export function CriteriaPanel({
   criteria,
   onChange,
   activeMaxPoints,
-  presets,
   saveStatus = "idle",
   onRetrySave,
-  onSavePreset,
-  onDeletePreset,
   onClose,
 }: {
   criteria: ScreeningCriteria;
   onChange: (next: ScreeningCriteria) => void;
   activeMaxPoints: number;
-  presets: ScreeningPreset[];
   saveStatus?: "idle" | "saving" | "saved" | "error";
   onRetrySave?: () => void;
-  onSavePreset: (name: string) => Promise<void>;
-  onDeletePreset?: (id: string, name: string) => Promise<void>;
   onClose?: () => void;
 }) {
   const [tab, setTab] = React.useState<CriteriaTab>("basic");
   const [showWeights, setShowWeights] = React.useState(false);
-  const [presetName, setPresetName] = React.useState("");
-  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(
-    null
-  );
-  const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   function updateField<K extends keyof ScreeningCriteria>(
     key: K,
@@ -127,27 +112,6 @@ export function CriteriaPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-44">
-            <Select
-              compact
-              aria-label="Muat preset lowongan"
-              value=""
-              onChange={(e) => {
-                const p = presets.find((x) => x.id === e.target.value);
-                if (p) onChange({ ...mergeCriteria(p.criteria), top_n: 0 });
-              }}
-            >
-              <option value="" disabled>
-                Muat Preset...
-              </option>
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-
           {onClose ? (
             <Button variant="ghost" size="sm" onClick={onClose}>
               <X className="h-3.5 w-3.5" />
@@ -165,7 +129,6 @@ export function CriteriaPanel({
                 ["basic", "1. Syarat Dasar"],
                 ["keywords", "2. Kata Kunci"],
                 ["custom", "3. Kualitas & Kustom"],
-                ["presets", "4. Preset"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -733,113 +696,6 @@ export function CriteriaPanel({
                           >
                             <Trash2 className="h-3.5 w-3.5 text-rose-600" />
                           </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {tab === "presets" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-800">
-                  Simpan Kriteria Saat Ini Sebagai Preset
-                </div>
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  Simpan susunan syarat ini agar mudah dipakai kembali di lowongan
-                  serupa.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Input
-                    compact
-                    value={presetName}
-                    onChange={(e) => setPresetName(e.target.value)}
-                    placeholder="Contoh: Lowongan Admin Gudang"
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={async () => {
-                      if (!presetName.trim()) return;
-                      await onSavePreset(presetName.trim());
-                      setPresetName("");
-                    }}
-                  >
-                    Simpan Preset
-                  </Button>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-800">
-                  Daftar Preset Tersimpan ({presets.length})
-                </div>
-                {presets.length === 0 ? (
-                  <p className="text-xs text-zinc-400">
-                    Belum ada preset kriteria yang tersimpan.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-lg max-h-48 overflow-y-auto">
-                    {presets.map((p) => (
-                      <div
-                        key={p.id}
-                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-white"
-                      >
-                        <span className="font-medium text-zinc-800 truncate">
-                          {p.name}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() =>
-                              onChange({ ...mergeCriteria(p.criteria), top_n: 0 })
-                            }
-                          >
-                            Muat
-                          </Button>
-                          {onDeletePreset ? (
-                            confirmDeleteId === p.id ? (
-                              <>
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  loading={deletingId === p.id}
-                                  onClick={async () => {
-                                    setDeletingId(p.id);
-                                    try {
-                                      await onDeletePreset(p.id, p.name);
-                                      setConfirmDeleteId(null);
-                                    } finally {
-                                      setDeletingId(null);
-                                    }
-                                  }}
-                                >
-                                  Ya
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={deletingId === p.id}
-                                  onClick={() => setConfirmDeleteId(null)}
-                                >
-                                  Batal
-                                </Button>
-                              </>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Hapus preset ${p.name}`}
-                                onClick={() => setConfirmDeleteId(p.id)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-                              </Button>
-                            )
-                          ) : null}
                         </div>
                       </div>
                     ))}

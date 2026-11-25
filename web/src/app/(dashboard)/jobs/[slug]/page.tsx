@@ -4,7 +4,6 @@ import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobCandidates,
   getCachedJobs,
-  getCachedPresets,
 } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
@@ -31,9 +30,8 @@ export default async function JobScreeningPage({
     notFound();
   }
 
-  const [candidates, presets, otherRes, waSettings] = await Promise.all([
+  const [candidates, otherRes, waSettings] = await Promise.all([
     getCachedJobCandidates(supabase, job.id),
-    getCachedPresets(supabase),
     jobs.length > 1
       ? supabase
           .from("candidates")
@@ -77,7 +75,6 @@ export default async function JobScreeningPage({
       key={job.id}
       job={job}
       initialCandidates={candidates}
-      initialPresets={presets}
       initialCandidateId={sp.candidate || null}
       initialDrawerTab={initialDrawerTab}
       isAdmin={session.profile?.role === "admin"}

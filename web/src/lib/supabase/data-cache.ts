@@ -5,7 +5,6 @@ import { createClient } from "./server";
 import type {
   CandidateRecord,
   JobRecord,
-  ScreeningPreset,
 } from "../types";
 import {
   normalizeWaSettings,
@@ -23,7 +22,6 @@ interface CacheEntry<T> {
 interface WorkspaceCacheStore {
   jobs: CacheEntry<JobRecord[]> | null;
   jobStatsCandidates: CacheEntry<CandidateRecord[]> | null;
-  presets: CacheEntry<ScreeningPreset[]> | null;
   waSettings: CacheEntry<WorkspaceWaSettings> | null;
   globalCandidates: CacheEntry<CandidateRecord[]> | null;
   jobCandidates: Map<string, CacheEntry<CandidateRecord[]>>;
@@ -37,7 +35,6 @@ function getCacheStore(): WorkspaceCacheStore {
     g[STORE_KEY] = {
       jobs: null,
       jobStatsCandidates: null,
-      presets: null,
       waSettings: null,
       globalCandidates: null,
       jobCandidates: new Map(),
@@ -64,7 +61,6 @@ export function invalidateWorkspaceCache(jobId?: string) {
     store.jobCandidates.delete(jobId);
   } else {
     store.jobCandidates.clear();
-    store.presets = null;
     store.waSettings = null;
   }
   try {
@@ -148,24 +144,6 @@ export async function getCachedJobCandidates(
     value: rows,
     expiresAt: Date.now() + DATA_TTL_MS,
   });
-  return rows;
-}
-
-export async function getCachedPresets(
-  supabase: SupabaseClient
-): Promise<ScreeningPreset[]> {
-  const store = getCacheStore();
-  if (store.presets && store.presets.expiresAt > Date.now()) {
-    return store.presets.value;
-  }
-  const { data } = await supabase
-    .from("screening_presets")
-    .select("id, name, criteria, created_at")
-    .order("created_at", { ascending: true });
-  const rows = ((data || []) as ScreeningPreset[]).filter(
-    (p) => !String(p.name || "").startsWith("__system_")
-  );
-  store.presets = { value: rows, expiresAt: Date.now() + DATA_TTL_MS };
   return rows;
 }
 
