@@ -8,7 +8,6 @@ import {
   Bookmark,
   Calendar,
   CalendarPlus,
-  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
@@ -26,6 +25,7 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
+import { CriteriaEvaluationCard } from "@/components/screening/CriteriaEvaluationCard";
 import { ProfileSectionsView } from "@/components/screening/ProfileSectionsView";
 import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -1219,36 +1219,7 @@ export function CandidateDrawer({
               </div>
             ) : null}
 
-            {candidate.reasons.length > 0 && (
-              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-                <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
-                    Rincian Skor Kriteria
-                  </span>
-                  <span className="font-mono-num text-[11px] font-semibold text-zinc-700">
-                    {candidate.reasons.filter((r) => r.passed).length}/
-                    {candidate.reasons.length} terpenuhi
-                  </span>
-                </div>
-                <div className="p-4 space-y-1.5">
-                  {candidate.reasons.map((r, i) => (
-                    <div
-                      key={i}
-                      className={`flex items-start gap-2 text-xs ${
-                        r.passed ? "text-emerald-700" : "text-rose-600"
-                      }`}
-                    >
-                      {r.passed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                      ) : (
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                      )}
-                      <span>{r.text}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <CriteriaEvaluationCard reasons={candidate.reasons} columns={1} />
 
             <ProfileSectionsView
               candidate={candidate}

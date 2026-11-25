@@ -17,6 +17,7 @@ import {
   Star,
   XCircle,
 } from "lucide-react";
+import { CriteriaEvaluationCard } from "@/components/screening/CriteriaEvaluationCard";
 import { ProfileSectionsView } from "@/components/screening/ProfileSectionsView";
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -199,8 +200,10 @@ export function SpeedReviewView({
         queue[idx + 1] || queue[idx - 1] || null;
 
       let label = "";
+      let revertedToNew = false;
       if (action === "shortlist") {
         const nextVal = !active.shortlisted;
+        if (!nextVal) revertedToNew = true;
         label = nextVal ? "Shortlist" : "Batal Shortlist";
         setLastAction({
           candidateId: active.id,
@@ -214,7 +217,11 @@ export function SpeedReviewView({
           await onChangeStage(active.id, "shortlisted");
         }
       } else if (action === "interview") {
-        label = "Interview";
+        const nextStage: CandidateStage =
+          active.stage === "interview" ? "new" : "interview";
+        if (nextStage === "new") revertedToNew = true;
+        label =
+          nextStage === "new" ? "Batal Interview (Baru Masuk)" : "Interview";
         setLastAction({
           candidateId: active.id,
           nama: active.nama,
@@ -222,9 +229,12 @@ export function SpeedReviewView({
           prevShortlisted: active.shortlisted,
           label,
         });
-        await onChangeStage(active.id, "interview");
+        await onChangeStage(active.id, nextStage);
       } else if (action === "offer") {
-        label = "Offer";
+        const nextStage: CandidateStage =
+          active.stage === "offer" ? "new" : "offer";
+        if (nextStage === "new") revertedToNew = true;
+        label = nextStage === "new" ? "Batal Offer (Baru Masuk)" : "Offer";
         setLastAction({
           candidateId: active.id,
           nama: active.nama,
@@ -232,9 +242,12 @@ export function SpeedReviewView({
           prevShortlisted: active.shortlisted,
           label,
         });
-        await onChangeStage(active.id, "offer");
+        await onChangeStage(active.id, nextStage);
       } else if (action === "reject") {
-        label = "Ditolak";
+        const nextStage: CandidateStage =
+          active.stage === "rejected" ? "new" : "rejected";
+        if (nextStage === "new") revertedToNew = true;
+        label = nextStage === "new" ? "Batal Tolak (Baru Masuk)" : "Ditolak";
         setLastAction({
           candidateId: active.id,
           nama: active.nama,
@@ -242,14 +255,15 @@ export function SpeedReviewView({
           prevShortlisted: active.shortlisted,
           label,
         });
-        await onChangeStage(active.id, "rejected");
+        await onChangeStage(active.id, nextStage);
       } else if (action === "talent_pool") {
         const nextVal = !active.talent_pool;
+        if (!nextVal) revertedToNew = true;
         label = nextVal ? "Simpan Talent Pool" : "Hapus Talent Pool";
         await onToggleTalentPool(active.id, nextVal);
       }
 
-      if (autoAdvance && nextCand && nextCand.id !== active.id) {
+      if (autoAdvance && !revertedToNew && nextCand && nextCand.id !== active.id) {
         setSelectedId(nextCand.id);
       }
     },
@@ -579,6 +593,11 @@ export function SpeedReviewView({
             <Button
               variant={active.stage === "interview" ? "primary" : "secondary"}
               size="sm"
+              title={
+                active.stage === "interview"
+                  ? "Klik atau tekan I lagi untuk kembali ke Baru Masuk"
+                  : "Pindah ke Interview (I)"
+              }
               onClick={() => void decide("interview")}
             >
               <MessageCircle className="h-3.5 w-3.5" />
@@ -587,6 +606,11 @@ export function SpeedReviewView({
             <Button
               variant={active.stage === "offer" ? "primary" : "secondary"}
               size="sm"
+              title={
+                active.stage === "offer"
+                  ? "Klik lagi untuk kembali ke Baru Masuk"
+                  : "Pindah ke Offer"
+              }
               onClick={() => void decide("offer")}
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -595,6 +619,11 @@ export function SpeedReviewView({
             <Button
               variant={active.stage === "rejected" ? "destructive" : "destructive-outline"}
               size="sm"
+              title={
+                active.stage === "rejected"
+                  ? "Klik atau tekan R lagi untuk kembali ke Baru Masuk"
+                  : "Tolak kandidat (R)"
+              }
               onClick={() => void decide("reject")}
             >
               <XCircle className="h-3.5 w-3.5" />
@@ -626,32 +655,7 @@ export function SpeedReviewView({
             </div>
           )}
 
-          {active.reasons.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                Ringkasan Evaluasi Kriteria
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {active.reasons.map((r, i) => (
-                  <span
-                    key={i}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] ${
-                      r.passed
-                        ? "bg-emerald-50/80 text-emerald-800 border-emerald-200"
-                        : "bg-rose-50/70 text-rose-700 border-rose-200"
-                    }`}
-                  >
-                    {r.passed ? (
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <XCircle className="h-3 w-3 shrink-0" />
-                    )}
-                    <span>{r.text}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+          <CriteriaEvaluationCard reasons={active.reasons} columns={2} />
 
           {cvUrl && (
             <div className="space-y-2">

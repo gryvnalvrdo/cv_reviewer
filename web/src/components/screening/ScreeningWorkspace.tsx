@@ -306,6 +306,9 @@ export function ScreeningWorkspace({
       : null
   );
   const [compareOpen, setCompareOpen] = React.useState(false);
+  const [compareSource, setCompareSource] = React.useState<
+    "shortlist" | "selected"
+  >("shortlist");
   const [shareModalOpen, setShareModalOpen] = React.useState(false);
   const [shareDays, setShareDays] = React.useState<3 | 7 | 14>(7);
   const [shareUrl, setShareUrl] = React.useState("");
@@ -727,6 +730,11 @@ export function ScreeningWorkspace({
     () =>
       allScored.filter((c) => c.shortlisted || c.stage === "shortlisted"),
     [allScored]
+  );
+
+  const selectedCandidates = React.useMemo(
+    () => allScored.filter((c) => selectedIds.has(c.id)),
+    [allScored, selectedIds]
   );
 
   const activeCriteriaChips = React.useMemo(() => {
@@ -1268,6 +1276,7 @@ export function ScreeningWorkspace({
                     <button
                       type="button"
                       onClick={() => {
+                        setCompareSource("shortlist");
                         setCompareOpen(true);
                         setActionsOpen(false);
                       }}
@@ -1620,7 +1629,10 @@ export function ScreeningWorkspace({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setCompareOpen(true)}
+                  onClick={() => {
+                    setCompareSource("shortlist");
+                    setCompareOpen(true);
+                  }}
                 >
                   <Columns3 className="h-3.5 w-3.5" />
                   <span>Bandingkan</span>
@@ -2420,6 +2432,20 @@ export function ScreeningWorkspace({
               >
                 Shortlist
               </Button>
+              {selectedIds.size >= 2 && selectedIds.size <= 6 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={bulkBusy}
+                  onClick={() => {
+                    setCompareSource("selected");
+                    setCompareOpen(true);
+                  }}
+                >
+                  <Columns3 className="h-3.5 w-3.5" />
+                  <span>Bandingkan</span>
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -2522,12 +2548,37 @@ export function ScreeningWorkspace({
       <CompareModal
         open={compareOpen}
         onClose={() => setCompareOpen(false)}
-        candidates={starredCandidates}
+        candidates={
+          compareSource === "selected" ? selectedCandidates : starredCandidates
+        }
+        titlePrefix={
+          compareSource === "selected"
+            ? "Perbandingan Kandidat Terpilih"
+            : "Perbandingan Kandidat Shortlist"
+        }
         highlightKeywords={highlightKeywords}
         onToggleShortlist={handleToggleShortlist}
+        onRemoveCandidate={
+          compareSource === "selected"
+            ? (id) =>
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  next.delete(id);
+                  return next;
+                })
+            : undefined
+        }
         onChangeStage={handleChangeStage}
-        onExportStarred={() => handleExportExcel(starredCandidates)}
-        onPrintShortlist={handlePrintShortlist}
+        onExportStarred={() =>
+          handleExportExcel(
+            compareSource === "selected"
+              ? selectedCandidates
+              : starredCandidates
+          )
+        }
+        onPrintShortlist={
+          compareSource === "shortlist" ? handlePrintShortlist : undefined
+        }
       />
 
       <Modal

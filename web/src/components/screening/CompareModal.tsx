@@ -14,7 +14,9 @@ export function CompareModal({
   onClose,
   candidates,
   highlightKeywords,
+  titlePrefix = "Perbandingan Kandidat Shortlist",
   onToggleShortlist,
+  onRemoveCandidate,
   onChangeStage,
   onExportStarred,
   onPrintShortlist,
@@ -23,7 +25,9 @@ export function CompareModal({
   onClose: () => void;
   candidates: ScoredCandidate[];
   highlightKeywords: string[];
+  titlePrefix?: string;
   onToggleShortlist: (id: string, next: boolean) => Promise<void>;
+  onRemoveCandidate?: (id: string) => void;
   onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
   onExportStarred: () => Promise<void>;
   onPrintShortlist?: () => void;
@@ -32,7 +36,7 @@ export function CompareModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Perbandingan Kandidat Shortlist (${candidates.length})`}
+      title={`${titlePrefix} (${candidates.length})`}
       subtitle="Bandingkan kualifikasi kandidat terbaik secara berdampingan sebelum mengundang interview."
       maxWidthClass="max-w-7xl"
       headerActions={
@@ -85,7 +89,11 @@ export function CompareModal({
                     size="icon"
                     className="h-7 w-7"
                     aria-label="Keluarkan dari perbandingan"
-                    onClick={() => onToggleShortlist(c.id, false)}
+                    onClick={() =>
+                      onRemoveCandidate
+                        ? onRemoveCandidate(c.id)
+                        : void onToggleShortlist(c.id, false)
+                    }
                   >
                     <X className="h-3.5 w-3.5 text-rose-600" />
                   </Button>
