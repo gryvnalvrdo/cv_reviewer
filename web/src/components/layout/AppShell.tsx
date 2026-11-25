@@ -12,7 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
-  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -30,7 +29,6 @@ const NAV_ITEMS = [
   { href: "/jobs", label: "Lowongan", icon: Briefcase },
   { href: "/candidates", label: "Semua Pelamar", icon: Users },
   { href: "/interviews", label: "Jadwal Interview", icon: Calendar },
-  { href: "/import", label: "Tambah CV", icon: Upload },
   { href: "/settings", label: "Pengaturan", icon: Settings },
 ];
 
@@ -101,9 +99,6 @@ export function AppShell({
   }
 
   function isNavActive(href: string, mini: boolean) {
-    if (href === "/import") {
-      return pathname === "/import" || pathname.startsWith("/import/");
-    }
     if (href === "/jobs") {
       if (pathname === "/jobs") return true;
       if (pathname.startsWith("/jobs/")) {

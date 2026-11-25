@@ -1,16 +1,14 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
   BarChart3,
-  Check,
-  Copy,
   HardDrive,
   KeyRound,
   MessageCircle,
-  Plus,
   RotateCcw,
   Search,
   Shield,
@@ -18,7 +16,6 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AnalyticsClient } from "@/components/analytics/AnalyticsClient";
-import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -104,10 +101,6 @@ export function SettingsClient({
   }, [initialTab, currentUser.role]);
 
   const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
-  const [label, setLabel] = React.useState("");
-  const [creatingToken, setCreatingToken] = React.useState(false);
-  const [newPlainToken, setNewPlainToken] = React.useState<string | null>(null);
-  const [copied, setCopied] = React.useState(false);
 
   const [team, setTeam] = React.useState<Profile[]>(initialTeam);
   const [addMemberOpen, setAddMemberOpen] = React.useState(false);
@@ -205,32 +198,6 @@ export function SettingsClient({
     const start = (logPage - 1) * LOG_PAGE_SIZE;
     return filteredLogs.slice(start, start + LOG_PAGE_SIZE);
   }, [filteredLogs, logPage]);
-
-  async function createToken(e: React.FormEvent) {
-    e.preventDefault();
-    if (!label.trim()) return;
-    setCreatingToken(true);
-    try {
-      const res = await fetch("/api/tokens", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: label.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal membuat kunci ekstensi.", "error");
-        return;
-      }
-      setTokens((prev) => [data.token, ...prev]);
-      setNewPlainToken(data.plaintextToken);
-      setLabel("");
-      showToast("Kunci ekstensi dibuat. Segera salin kunci Anda.", "success");
-    } catch {
-      showToast("Gagal membuat kunci ekstensi.", "error");
-    } finally {
-      setCreatingToken(false);
-    }
-  }
 
   async function revokeToken(id: string) {
     try {
@@ -481,7 +448,7 @@ export function SettingsClient({
       icon: Activity,
       adminOnly: true,
     },
-    { key: "tokens", label: "Ekstensi Chrome", icon: KeyRound },
+    { key: "tokens", label: "Perangkat Chrome", icon: KeyRound },
     {
       key: "wa",
       label: "Template WA",
@@ -503,7 +470,7 @@ export function SettingsClient({
           Pengaturan &amp; Tim HR
         </h1>
         <p className="text-xs text-zinc-500 mt-1">
-          Kelola tim HR, laporan rekrutmen, riwayat aktivitas, Ekstensi Chrome,
+          Kelola tim HR, laporan rekrutmen, riwayat aktivitas, Perangkat Chrome,
           template WA, dan penyimpanan file PDF.
         </p>
       </div>
@@ -1016,26 +983,26 @@ export function SettingsClient({
         const revokedTokens = tokens.filter((t) => Boolean(t.revoked_at));
         return (
           <div className="space-y-4">
-            <ExtensionConnectCard
-              showGuideLink
-              onTokenCreated={(created) =>
-                setTokens((prev) => [created, ...prev])
-              }
-            />
-
             <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 space-y-1">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="h-4 w-4 text-zinc-700" />
-                  <h2 className="text-sm font-semibold text-zinc-900">
-                    Perangkat Chrome Aktif ({activeTokens.length})
-                  </h2>
+              <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-zinc-700" />
+                    <h2 className="text-sm font-semibold text-zinc-900">
+                      Perangkat Chrome Aktif ({activeTokens.length})
+                    </h2>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Daftar browser atau laptop yang terhubung ke akun Anda (
+                    {currentUser.email}). Jika Anda login ekstensi di laptop lain,
+                    perangkatnya muncul di sini dan bisa dicabut jarak jauh.
+                  </p>
                 </div>
-                <p className="text-[11px] text-zinc-500">
-                  Daftar browser atau laptop yang terhubung ke akun Anda (
-                  {currentUser.email}). Jika Anda login ekstensi di laptop lain,
-                  perangkatnya muncul di sini dan bisa dicabut jarak jauh.
-                </p>
+                <Link href="/import?tab=extension" className="shrink-0">
+                  <Button variant="secondary" size="sm">
+                    <span>Pasang / Hubungkan Ekstensi</span>
+                  </Button>
+                </Link>
               </div>
 
               <div className="divide-y divide-zinc-200">
@@ -1105,62 +1072,6 @@ export function SettingsClient({
                   </div>
                 </details>
               )}
-
-              <details className="border-t border-zinc-200 bg-zinc-50/70 p-4 text-xs">
-                <summary className="cursor-pointer font-medium text-zinc-700">
-                  Pengaturan lanjutan (IT): Buat kunci manual
-                </summary>
-                <div className="mt-3 space-y-3">
-                  <form
-                    onSubmit={createToken}
-                    className="flex flex-col sm:flex-row gap-2"
-                  >
-                    <Input
-                      value={label}
-                      onChange={(e) => setLabel(e.target.value)}
-                      placeholder="Nama perangkat (misal: Laptop HR Dian)"
-                    />
-                    <Button
-                      type="submit"
-                      loading={creatingToken}
-                      className="shrink-0"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>Buat Kunci Manual</span>
-                    </Button>
-                  </form>
-
-                  {newPlainToken ? (
-                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-2">
-                      <div className="text-xs font-semibold text-emerald-900">
-                        Salin kunci ini sekarang karena tidak akan ditampilkan
-                        lagi:
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 rounded-lg bg-white border border-emerald-200 px-3 py-2 font-mono-num text-xs text-zinc-900 break-all">
-                          {newPlainToken}
-                        </code>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(newPlainToken);
-                            setCopied(true);
-                            showToast("Kunci disalin.", "success");
-                          }}
-                        >
-                          {copied ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                          <span>Salin</span>
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </details>
             </section>
           </div>
         );

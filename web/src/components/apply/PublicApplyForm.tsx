@@ -39,7 +39,7 @@ export function PublicApplyForm({
   const [honeypot, setHoneypot] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-  const [refCode, setRefCode] = React.useState<string | null>(null);
+  const [submitted, setSubmitted] = React.useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -77,7 +77,7 @@ export function PublicApplyForm({
         setErrorMsg(data.error || "Gagal mengirim lamaran.");
         return;
       }
-      setRefCode(data.referenceCode || "CVR-OK");
+      setSubmitted(true);
     } catch {
       setErrorMsg("Koneksi gagal. Silakan coba beberapa saat lagi.");
     } finally {
@@ -85,10 +85,15 @@ export function PublicApplyForm({
     }
   }
 
-  if (refCode) {
+  if (submitted) {
+    const receivedDate = new Date().toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
     return (
       <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-xl border border-zinc-200 bg-white p-6 text-center space-y-3 shadow-xs">
+        <div className="max-w-md w-full rounded-xl border border-zinc-200 bg-white p-6 text-center space-y-4 shadow-xs">
           <div className="mx-auto h-12 w-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <CheckCircle2 className="h-6 w-6" />
           </div>
@@ -100,11 +105,25 @@ export function PublicApplyForm({
             Tim HR kami akan meninjau profil Anda dan menghubungi melalui
             WhatsApp atau Email apabila sesuai kualifikasi.
           </p>
-          <div className="rounded-lg bg-zinc-50 border border-zinc-200 py-2 px-3 text-xs">
-            Kode Referensi:{" "}
-            <span className="font-mono-num font-bold text-zinc-900">
-              {refCode}
-            </span>
+          <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 text-left text-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-500">Posisi</span>
+              <span className="font-semibold text-zinc-900 text-right">
+                {jobTitle}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-500">Nama Pelamar</span>
+              <span className="font-semibold text-zinc-900 text-right">
+                {nama}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-500">Status</span>
+              <span className="font-medium text-emerald-700 text-right">
+                Lamaran diterima · {receivedDate}
+              </span>
+            </div>
           </div>
         </div>
       </div>

@@ -7,7 +7,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
-  BookOpen,
   Bookmark,
   Calendar,
   Check,
@@ -37,11 +36,11 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
 import { StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { GuideDropdown } from "@/components/ui/GuideDropdown";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -165,6 +164,11 @@ export function ScreeningWorkspace({
   const { showToast } = useToast();
   const [candidates, setCandidates] =
     React.useState<CandidateRecord[]>(initialCandidates);
+
+  React.useEffect(() => {
+    setCandidates(initialCandidates);
+  }, [initialCandidates]);
+
   const [criteria, setCriteria] = React.useState<ScreeningCriteria>(() =>
     mergeCriteria(job.criteria)
   );
@@ -195,8 +199,7 @@ export function ScreeningWorkspace({
     }
   );
   const [showCriteria, setShowCriteria] = React.useState(false);
-  const [showQuickGuide, setShowQuickGuide] = React.useState(false);
-  const [dismissedOnboarding, setDismissedOnboarding] = React.useState(false);
+  const [intakeModalOpen, setIntakeModalOpen] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [actionsOpen, setActionsOpen] = React.useState(false);
   const actionsRef = React.useRef<HTMLDivElement | null>(null);
@@ -278,7 +281,6 @@ export function ScreeningWorkspace({
   const [generatingShare, setGeneratingShare] = React.useState(false);
   const [copiedShare, setCopiedShare] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
-  const [copiedLink, setCopiedLink] = React.useState(false);
 
   React.useEffect(() => {
     if (!actionsOpen) return;
@@ -995,14 +997,6 @@ export function ScreeningWorkspace({
     setBulkRejectPool(false);
   }
 
-  async function copyApplyLink() {
-    const url = `${window.location.origin}/apply/${job.slug}?src=facebook`;
-    await navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    showToast("Link formulir lamaran disalin ke clipboard.", "success");
-    setTimeout(() => setCopiedLink(false), 2000);
-  }
-
   const startIdx = filtered.length === 0 ? 0 : (page - 1) * pageSize + 1;
   const endIdx = Math.min(filtered.length, page * pageSize);
 
@@ -1049,31 +1043,49 @@ export function ScreeningWorkspace({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0">
-          <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-lg bg-zinc-200/70 p-0.5">
-            {(
-              [
-                ["list", "Daftar", LayoutList],
-                ["kanban", "Kanban", Columns3],
-                ["focus", "Fokus", Zap],
-              ] as const
-            ).map(([mode, label, Icon]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setDisplayMode(mode)}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
-                  displayMode === mode
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
+          {candidates.length > 0 && (
+            <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-lg bg-zinc-200/70 p-0.5">
+              {(
+                [
+                  ["list", "Daftar", LayoutList],
+                  ["kanban", "Kanban", Columns3],
+                  ["focus", "Fokus", Zap],
+                ] as const
+              ).map(([mode, label, Icon]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setDisplayMode(mode)}
+                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                    displayMode === mode
+                      ? "bg-white text-zinc-900 shadow-2xs"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+          <div
+            className={`grid ${
+              candidates.length > 0 ? "grid-cols-3" : "grid-cols-2"
+            } sm:flex items-center gap-2 w-full sm:w-auto`}
+          >
+            {candidates.length > 0 && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full sm:w-auto"
+                onClick={() => setIntakeModalOpen(true)}
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                <span>Tambah Pelamar</span>
+              </Button>
+            )}
+
             <Button
               variant={showCriteria ? "primary" : "secondary"}
               size="sm"
@@ -1111,31 +1123,6 @@ export function ScreeningWorkspace({
 
             {actionsOpen && (
               <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void copyApplyLink();
-                    setActionsOpen(false);
-                  }}
-                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
-                >
-                  {copiedLink ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-zinc-500" />
-                  )}
-                  <span>Salin Link Form (FB / LinkedIn / WA)</span>
-                </button>
-
-                <Link
-                  href={`/import?job=${job.id}`}
-                  onClick={() => setActionsOpen(false)}
-                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950"
-                >
-                  <UploadCloud className="h-3.5 w-3.5 text-zinc-500" />
-                  <span>Upload / Tambah CV</span>
-                </Link>
-
                 {starredCandidates.length > 0 && (
                   <>
                     <button
@@ -1178,34 +1165,22 @@ export function ScreeningWorkspace({
                   </>
                 )}
 
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => {
-                    setActionsOpen(false);
-                    void handleExportExcel(filtered);
-                  }}
-                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="h-3.5 w-3.5 text-zinc-500" />
-                  <span>
-                    {exporting ? "Menyiapkan Excel..." : "Export Excel"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowQuickGuide((v) => !v);
-                    setActionsOpen(false);
-                  }}
-                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
-                  <span>
-                    {showQuickGuide ? "Tutup Panduan Singkat" : "Panduan Singkat"}
-                  </span>
-                </button>
+                {candidates.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void handleExportExcel(filtered);
+                    }}
+                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-zinc-500" />
+                    <span>
+                      {exporting ? "Menyiapkan Excel..." : "Export Excel"}
+                    </span>
+                  </button>
+                )}
 
                 {tierCounts.unrejectedLowIds.length > 0 && (
                   <>
@@ -1228,7 +1203,9 @@ export function ScreeningWorkspace({
 
                 {isAdmin && (
                   <>
-                    <div className="my-1 border-t border-zinc-100" />
+                    {candidates.length > 0 && (
+                      <div className="my-1 border-t border-zinc-100" />
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1249,97 +1226,6 @@ export function ScreeningWorkspace({
         </div>
       </div>
 
-      {!dismissedOnboarding &&
-        (candidates.length === 0 || activeMaxPoints === 0) && (
-          <section className="rounded-xl border border-zinc-200 bg-white px-4 py-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xs font-semibold text-zinc-900">
-                  Mulai Screening Cepat (3 Langkah)
-                </h2>
-                <p className="text-[11px] text-zinc-500">
-                  Ikuti urutan berikut agar pelamar langsung terurut otomatis
-                  berdasarkan kecocokan.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDismissedOnboarding(true)}
-                className="text-[11px] text-zinc-500 hover:text-zinc-900 cursor-pointer shrink-0"
-              >
-                Tutup
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCriteria(true);
-                  setFiltersOpen(false);
-                }}
-                className="text-left rounded-lg border border-zinc-200 bg-zinc-50/70 hover:bg-zinc-100/70 p-3 flex items-start gap-2.5 transition cursor-pointer"
-              >
-                <CheckCircle2
-                  className={`h-4 w-4 shrink-0 mt-0.5 ${
-                    activeMaxPoints > 0 ? "text-emerald-600" : "text-zinc-300"
-                  }`}
-                />
-                <div>
-                  <div className="font-semibold text-zinc-900">
-                    1. Isi Syarat Loker
-                  </div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5">
-                    {activeMaxPoints > 0
-                      ? "Syarat sudah aktif dan siap menyaring CV."
-                      : "Klik untuk mengisi pendidikan, domisili, dan skill wajib."}
-                  </div>
-                </div>
-              </button>
-
-              <Link
-                href={`/import?job=${job.id}`}
-                className="rounded-lg border border-zinc-200 bg-zinc-50/70 hover:bg-zinc-100/70 p-3 flex items-start gap-2.5 transition"
-              >
-                <CheckCircle2
-                  className={`h-4 w-4 shrink-0 mt-0.5 ${
-                    candidates.length > 0 ? "text-emerald-600" : "text-zinc-300"
-                  }`}
-                />
-                <div>
-                  <div className="font-semibold text-zinc-900">
-                    2. Tarik atau Upload CV
-                  </div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5">
-                    {candidates.length > 0
-                      ? `${candidates.length} pelamar sudah masuk ke lowongan ini.`
-                      : "Ambil dari Glints/JobStreet, Link Form, atau upload file PDF."}
-                  </div>
-                </div>
-              </Link>
-
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3 flex items-start gap-2.5">
-                <CheckCircle2
-                  className={`h-4 w-4 shrink-0 mt-0.5 ${
-                    starredCandidates.length > 0
-                      ? "text-emerald-600"
-                      : "text-zinc-300"
-                  }`}
-                />
-                <div>
-                  <div className="font-semibold text-zinc-900">
-                    3. Shortlist &amp; Bagikan ke Manager
-                  </div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5">
-                    {starredCandidates.length > 0
-                      ? `${starredCandidates.length} kandidat ditandai siap dibagikan.`
-                      : "Klik ikon bintang pada pelamar terbaik lalu buka tab Shortlist."}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
       {showCriteria && (
         <CriteriaPanel
           criteria={criteria}
@@ -1351,43 +1237,7 @@ export function ScreeningWorkspace({
         />
       )}
 
-      {showQuickGuide && (
-        <GuideDropdown
-          title="Panduan Singkat Pemasukan CV & Screening Cepat"
-          open={showQuickGuide}
-          onToggle={setShowQuickGuide}
-        >
-          <ul className="list-disc pl-5 space-y-1.5">
-            <li>
-              <strong>Tarik Pelamar:</strong> Gunakan Ekstensi Chrome untuk
-              Glints/JobStreet, bagikan Link Form ke Facebook/LinkedIn/WA, atau
-              seret PDF/DOCX di halaman{" "}
-              <Link
-                href={`/import?job=${job.id}`}
-                className="underline font-medium text-zinc-900"
-              >
-                Tambah CV
-              </Link>
-              .
-            </li>
-            <li>
-              <strong>Screening Cepat:</strong> Gunakan filter{" "}
-              <strong>Kampus</strong>, <strong>Ada File CV</strong>, atau mode{" "}
-              <strong>Fokus</strong> dengan shortcut keyboard{" "}
-              <code className="font-mono-num">S</code> Shortlist,{" "}
-              <code className="font-mono-num">I</code> Interview,{" "}
-              <code className="font-mono-num">R</code> Tolak.
-            </li>
-            <li>
-              <strong>Undangan WhatsApp:</strong> Buka profil pelamar lalu pilih
-              tab <strong>Interview &amp; WA</strong> untuk template pesan
-              otomatis serta pencatatan jadwal.
-            </li>
-          </ul>
-        </GuideDropdown>
-      )}
-
-      {displayMode !== "focus" && (
+      {candidates.length > 0 && displayMode !== "focus" && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-zinc-200/80 bg-zinc-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             {activeMaxPoints > 0 ? (
@@ -1830,33 +1680,40 @@ export function ScreeningWorkspace({
       )}
 
       {candidates.length === 0 ? (
-        <EmptyState
-          icon={<UploadCloud className="h-6 w-6" />}
-          title="Lowongan Ini Belum Ada Pelamar"
-          description="Ambil pelamar dari Glints/JobStreet via Ekstensi Chrome, bagikan Link Form ke Facebook/LinkedIn, atau tarik file PDF/DOCX di Tambah CV."
-          actions={
-            <>
-              <Link href={`/import?job=${job.id}`}>
-                <Button variant="primary" size="sm">
-                  Upload / Impor CV Sekarang
-                </Button>
-              </Link>
+        <div className="space-y-4">
+          {activeMaxPoints === 0 && !showCriteria && (
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-600">
+                Syarat lowongan belum diatur. Anda dapat mengaturnya sekarang
+                atau setelah CV masuk.
+              </span>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
-                aria-expanded={showQuickGuide}
-                onClick={() => setShowQuickGuide((v) => !v)}
+                onClick={() => setShowCriteria(true)}
               >
-                <span>Panduan Singkat</span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                    showQuickGuide ? "rotate-180" : ""
-                  }`}
-                />
+                <ListChecks className="h-3.5 w-3.5" />
+                <span>Atur Syarat Loker</span>
               </Button>
-            </>
-          }
-        />
+            </div>
+          )}
+
+          <section className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Masukkan Pelamar ke &ldquo;{job.title}&rdquo;
+              </h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Pilih cara termudah untuk mulai mengisi kandidat tanpa perlu
+                berpindah halaman.
+              </p>
+            </div>
+            <JobIntakePanel
+              job={{ id: job.id, slug: job.slug, title: job.title }}
+              onCandidatesAdded={() => router.refresh()}
+            />
+          </section>
+        </div>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Search className="h-5 w-5" />}
@@ -2590,6 +2447,24 @@ export function ScreeningWorkspace({
           lowongan melalui halaman Daftar Lowongan dengan tombol{" "}
           <strong>Tandai Terisi</strong>.
         </p>
+      </Modal>
+
+      <Modal
+        open={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+        maxWidthClass="max-w-3xl"
+        title={`Tambah Pelamar: ${job.title}`}
+        subtitle="Upload file CV, bagikan Link Form Medsos, atau tarik otomatis dari Glints & JobStreet."
+        footer={
+          <Button variant="secondary" onClick={() => setIntakeModalOpen(false)}>
+            Tutup
+          </Button>
+        }
+      >
+        <JobIntakePanel
+          job={{ id: job.id, slug: job.slug, title: job.title }}
+          onCandidatesAdded={() => router.refresh()}
+        />
       </Modal>
     </div>
   );
