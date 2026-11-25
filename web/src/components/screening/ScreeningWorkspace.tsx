@@ -731,6 +731,22 @@ export function ScreeningWorkspace({
     [allScored, selectedIds]
   );
 
+  const allSelectedShortlisted =
+    selectedCandidates.length > 0 &&
+    selectedCandidates.every((c) => c.shortlisted);
+  const allSelectedShortlistStage =
+    selectedCandidates.length > 0 &&
+    selectedCandidates.every((c) => c.stage === "shortlisted");
+  const allSelectedInterview =
+    selectedCandidates.length > 0 &&
+    selectedCandidates.every((c) => c.stage === "interview");
+  const allSelectedInPool =
+    selectedCandidates.length > 0 &&
+    selectedCandidates.every((c) => c.talent_pool);
+  const allSelectedRejected =
+    selectedCandidates.length > 0 &&
+    selectedCandidates.every((c) => c.stage === "rejected");
+
   const activeCriteriaChips = React.useMemo(() => {
     const chips: string[] = [];
     if (criteria.min_education_level !== "Semua") {
@@ -804,12 +820,29 @@ export function ScreeningWorkspace({
   async function handleToggleShortlist(id: string, nextVal: boolean) {
     const prev = candidates;
     const target = prev.find((c) => c.id === id);
-    const nextStage: CandidateStage | undefined =
-      nextVal && target?.stage === "new"
-        ? "shortlisted"
-        : !nextVal && target?.stage === "shortlisted"
-          ? "new"
-          : undefined;
+    const actionKey = `${id}:shortlisted`;
+    let nextStage: CandidateStage | undefined;
+
+    if (nextVal && target && (target.stage === "new" || target.stage === "rejected")) {
+      setPrevStageByActionKey((map) => ({
+        ...map,
+        [actionKey]: {
+          stage: target.stage,
+          shortlisted: target.shortlisted,
+        },
+      }));
+      nextStage = "shortlisted";
+    } else if (!nextVal && target?.stage === "shortlisted") {
+      const saved = prevStageByActionKey[actionKey];
+      nextStage =
+        saved && saved.stage !== "shortlisted" ? saved.stage : "new";
+      setPrevStageByActionKey((map) => {
+        const next = { ...map };
+        delete next[actionKey];
+        return next;
+      });
+    }
+
     setCandidates((list) =>
       list.map((c) =>
         c.id === id
@@ -832,10 +865,16 @@ export function ScreeningWorkspace({
       });
       if (!res.ok) throw new Error();
       router.refresh();
-      showToast(
-        nextVal ? "Ditambahkan ke Shortlist." : "Dihapus dari Shortlist.",
-        "success"
-      );
+      if (nextVal) {
+        showToast("Ditambahkan ke Shortlist.", "success");
+      } else if (nextStage && nextStage !== "new") {
+        showToast(
+          `Dihapus dari Shortlist, kembali ke ${STAGE_META[nextStage].label}.`,
+          "success"
+        );
+      } else {
+        showToast("Dihapus dari Shortlist.", "success");
+      }
     } catch {
       setCandidates(prev);
       showToast("Gagal memperbarui shortlist.", "error");
@@ -2061,6 +2100,19 @@ export function ScreeningWorkspace({
                       ? "bg-amber-50 text-amber-800 border-amber-200"
                       : "bg-rose-50 text-rose-700 border-rose-200";
 
+                const prevShortlistEntry =
+                  prevStageByActionKey[`${c.id}:shortlisted`];
+                const shortlistRestoreLabel =
+                  prevShortlistEntry &&
+                  prevShortlistEntry.stage !== "shortlisted"
+                    ? STAGE_META[prevShortlistEntry.stage].label
+                    : STAGE_META.new.label;
+                const shortlistTitle = c.shortlisted
+                  ? c.stage === "shortlisted"
+                    ? `Batalkan Shortlist (kembali ke ${shortlistRestoreLabel})`
+                    : "Hapus bintang Shortlist"
+                  : "Tandai Shortlist";
+
                 const prevInterviewEntry =
                   prevStageByActionKey[`${c.id}:interview`];
                 const interviewRestoreLabel =
@@ -2116,6 +2168,7 @@ export function ScreeningWorkspace({
                         onClick={() =>
                           handleToggleShortlist(c.id, !c.shortlisted)
                         }
+                        title={shortlistTitle}
                         aria-label={
                           c.shortlisted
                             ? "Hapus shortlist"
@@ -2350,18 +2403,29 @@ export function ScreeningWorkspace({
                 {selectedIds.size} dipilih
               </span>
               <Button
-                variant="accent-star"
+                variant={allSelectedShortlisted ? "secondary" : "accent-star"}
                 size="sm"
                 className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
-                  void runBulkAction(Array.from(selectedIds), {
-                    shortlisted: true,
-                    stage: "shortlisted",
-                  })
+                  void (allSelectedShortlisted
+                    ? runBulkAction(
+                        Array.from(selectedIds),
+                        {
+                          shortlisted: false,
+                          ...(allSelectedShortlistStage
+                            ? { stage: "new" }
+                            : {}),
+                        },
+                        `${selectedIds.size} kandidat dihapus dari Shortlist.`
+                      )
+                    : runBulkAction(Array.from(selectedIds), {
+                        shortlisted: true,
+                        stage: "shortlisted",
+                      }))
                 }
               >
-                Shortlist
+                {allSelectedShortlisted ? "Batal Shortlist" : "Shortlist"}
               </Button>
               {selectedIds.size >= 2 && selectedIds.size <= 6 && (
                 <Button
@@ -2384,12 +2448,18 @@ export function ScreeningWorkspace({
                 className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
-                  void runBulkAction(Array.from(selectedIds), {
-                    stage: "interview",
-                  })
+                  void (allSelectedInterview
+                    ? runBulkAction(
+                        Array.from(selectedIds),
+                        { stage: "new" },
+                        `Tahap Interview dibatalkan untuk ${selectedIds.size} kandidat.`
+                      )
+                    : runBulkAction(Array.from(selectedIds), {
+                        stage: "interview",
+                      }))
                 }
               >
-                Interview
+                {allSelectedInterview ? "Batal Interview" : "Interview"}
               </Button>
               <Button
                 variant="secondary"
@@ -2410,12 +2480,18 @@ export function ScreeningWorkspace({
                 className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() =>
-                  void runBulkAction(Array.from(selectedIds), {
-                    talent_pool: true,
-                  })
+                  void (allSelectedInPool
+                    ? runBulkAction(
+                        Array.from(selectedIds),
+                        { talent_pool: false },
+                        `${selectedIds.size} kandidat dikeluarkan dari Talent Pool.`
+                      )
+                    : runBulkAction(Array.from(selectedIds), {
+                        talent_pool: true,
+                      }))
                 }
               >
-                Talent Pool
+                {allSelectedInPool ? "Hapus Pool" : "Talent Pool"}
               </Button>
               <Button
                 variant="secondary"
@@ -2423,13 +2499,21 @@ export function ScreeningWorkspace({
                 className="shrink-0 whitespace-nowrap"
                 loading={bulkBusy}
                 onClick={() => {
+                  if (allSelectedRejected) {
+                    void runBulkAction(
+                      Array.from(selectedIds),
+                      { stage: "new" },
+                      `Penolakan dibatalkan untuk ${selectedIds.size} kandidat.`
+                    );
+                    return;
+                  }
                   setBulkRejectReason("");
                   setBulkRejectExtra("");
                   setBulkRejectPool(false);
                   setBulkRejectOpen(true);
                 }}
               >
-                Tolak
+                {allSelectedRejected ? "Batal Tolak" : "Tolak"}
               </Button>
               <Button
                 variant="destructive"

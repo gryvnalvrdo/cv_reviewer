@@ -32,6 +32,7 @@ interface LastActionSnapshot {
   nama: string;
   prevStage: CandidateStage;
   prevShortlisted: boolean;
+  prevTalentPool: boolean;
   label: string;
 }
 
@@ -67,7 +68,11 @@ export function SpeedReviewView({
   jobTitle: string;
   highlightKeywords: string[];
   onToggleShortlist: (id: string, next: boolean) => Promise<void>;
-  onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
+  onChangeStage: (
+    id: string,
+    stage: CandidateStage,
+    options?: { shortlisted?: boolean; toastMessage?: string }
+  ) => Promise<void>;
   onToggleTalentPool: (id: string, next: boolean) => Promise<void>;
   onOpenFullDrawer: (id: string) => void;
   onUpdateCandidate?: (
@@ -101,7 +106,7 @@ export function SpeedReviewView({
   );
   const railScrollRef = React.useRef<HTMLDivElement | null>(null);
   const activeRailItemRef = React.useRef<HTMLButtonElement | null>(null);
-  const prevStateByIdRef = React.useRef<
+  const prevStateByActionKeyRef = React.useRef<
     Map<string, { stage: CandidateStage; shortlisted: boolean }>
   >(new Map());
 
@@ -219,12 +224,10 @@ export function SpeedReviewView({
           nama: active.nama,
           prevStage: active.stage,
           prevShortlisted: active.shortlisted,
+          prevTalentPool: Boolean(active.talent_pool),
           label,
         });
         await onToggleShortlist(active.id, nextVal);
-        if (nextVal && active.stage === "new") {
-          await onChangeStage(active.id, "shortlisted");
-        }
       } else if (
         action === "interview" ||
         action === "offer" ||
@@ -232,13 +235,14 @@ export function SpeedReviewView({
       ) {
         const targetStage: CandidateStage =
           action === "reject" ? "rejected" : action;
+        const actionKey = `${active.id}:${targetStage}`;
         if (active.stage === targetStage) {
-          const prev = prevStateByIdRef.current.get(active.id);
+          const prev = prevStateByActionKeyRef.current.get(actionKey);
           const restoreStage: CandidateStage =
             prev && prev.stage !== targetStage ? prev.stage : "new";
           const restoreShortlisted =
-            prev && prev.stage !== targetStage ? prev.shortlisted : null;
-          prevStateByIdRef.current.delete(active.id);
+            prev && prev.stage !== targetStage ? prev.shortlisted : undefined;
+          prevStateByActionKeyRef.current.delete(actionKey);
           revertedToPrev = true;
           label = `Kembali ke ${STAGE_LABEL[restoreStage]}`;
           setLastAction({
@@ -246,18 +250,15 @@ export function SpeedReviewView({
             nama: active.nama,
             prevStage: active.stage,
             prevShortlisted: active.shortlisted,
+            prevTalentPool: Boolean(active.talent_pool),
             label,
           });
-          await onChangeStage(active.id, restoreStage);
-          if (
-            restoreShortlisted === true &&
-            restoreStage !== "shortlisted" &&
-            !active.shortlisted
-          ) {
-            await onToggleShortlist(active.id, true);
-          }
+          await onChangeStage(active.id, restoreStage, {
+            shortlisted: restoreShortlisted,
+            toastMessage: `${STAGE_LABEL[targetStage]} dibatalkan, kembali ke ${STAGE_LABEL[restoreStage]}.`,
+          });
         } else {
-          prevStateByIdRef.current.set(active.id, {
+          prevStateByActionKeyRef.current.set(actionKey, {
             stage: active.stage,
             shortlisted: active.shortlisted,
           });
@@ -267,6 +268,7 @@ export function SpeedReviewView({
             nama: active.nama,
             prevStage: active.stage,
             prevShortlisted: active.shortlisted,
+            prevTalentPool: Boolean(active.talent_pool),
             label,
           });
           await onChangeStage(active.id, targetStage);
@@ -275,6 +277,14 @@ export function SpeedReviewView({
         const nextVal = !active.talent_pool;
         if (!nextVal) revertedToPrev = true;
         label = nextVal ? "Simpan Talent Pool" : "Hapus Talent Pool";
+        setLastAction({
+          candidateId: active.id,
+          nama: active.nama,
+          prevStage: active.stage,
+          prevShortlisted: active.shortlisted,
+          prevTalentPool: Boolean(active.talent_pool),
+          label,
+        });
         await onToggleTalentPool(active.id, nextVal);
       }
 
@@ -302,8 +312,20 @@ export function SpeedReviewView({
     const snap = lastAction;
     setLastAction(null);
     setSelectedId(snap.candidateId);
-    await onChangeStage(snap.candidateId, snap.prevStage);
-    await onToggleShortlist(snap.candidateId, snap.prevShortlisted);
+    const current = candidates.find((c) => c.id === snap.candidateId);
+    if (
+      !current ||
+      current.stage !== snap.prevStage ||
+      current.shortlisted !== snap.prevShortlisted
+    ) {
+      await onChangeStage(snap.candidateId, snap.prevStage, {
+        shortlisted: snap.prevShortlisted,
+        toastMessage: `Aksi dibatalkan, kembali ke ${STAGE_LABEL[snap.prevStage]}.`,
+      });
+    }
+    if (!current || Boolean(current.talent_pool) !== snap.prevTalentPool) {
+      await onToggleTalentPool(snap.candidateId, snap.prevTalentPool);
+    }
   }
 
   React.useEffect(() => {
@@ -580,6 +602,11 @@ export function SpeedReviewView({
             <Button
               variant={active.shortlisted ? "accent-star" : "secondary"}
               size="sm"
+              title={
+                active.shortlisted
+                  ? "Klik atau tekan S lagi untuk membatalkan Shortlist"
+                  : "Tandai Shortlist (S)"
+              }
               onClick={() => void decide("shortlist")}
             >
               <Star className="h-3.5 w-3.5" />
@@ -629,6 +656,11 @@ export function SpeedReviewView({
             <Button
               variant={active.talent_pool ? "primary" : "secondary"}
               size="sm"
+              title={
+                active.talent_pool
+                  ? "Klik atau tekan T lagi untuk keluar dari Talent Pool"
+                  : "Simpan ke Talent Pool (T)"
+              }
               onClick={() => void decide("talent_pool")}
             >
               <Bookmark className="h-3.5 w-3.5" />
