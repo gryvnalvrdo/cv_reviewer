@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { extractJobIntakeSettings } from "@/lib/job-intake";
 import type { JobRecord, JobStatus } from "@/lib/types";
 
 export interface CopyableJobOption {
@@ -16,6 +17,7 @@ export function JobFormModal({
   open,
   onClose,
   editingJob,
+  duplicateFromJob = null,
   copyableJobs = [],
   isAdmin = false,
   onSaved,
@@ -24,6 +26,7 @@ export function JobFormModal({
   open: boolean;
   onClose: () => void;
   editingJob?: JobRecord | null;
+  duplicateFromJob?: JobRecord | null;
   copyableJobs?: CopyableJobOption[];
   isAdmin?: boolean;
   onSaved: (job: JobRecord, isEdit: boolean) => void;
@@ -35,6 +38,8 @@ export function JobFormModal({
   const [location, setLocation] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [status, setStatus] = React.useState<JobStatus>("active");
+  const [closesAt, setClosesAt] = React.useState("");
+  const [maxApplicants, setMaxApplicants] = React.useState("");
   const [copyFromJobId, setCopyFromJobId] = React.useState("");
   const [autoGenerateCriteria, setAutoGenerateCriteria] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -44,22 +49,41 @@ export function JobFormModal({
   React.useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
-    setCopyFromJobId("");
-    setAutoGenerateCriteria(true);
     if (editingJob) {
+      const intake = extractJobIntakeSettings(editingJob.criteria);
       setTitle(editingJob.title);
       setDepartment(editingJob.department || "");
       setLocation(editingJob.location || "");
       setDescription(editingJob.description || "");
       setStatus(editingJob.status);
+      setClosesAt(intake.closes_at);
+      setMaxApplicants(
+        intake.max_applicants > 0 ? String(intake.max_applicants) : ""
+      );
+      setCopyFromJobId("");
+      setAutoGenerateCriteria(true);
+    } else if (duplicateFromJob) {
+      setTitle(`${duplicateFromJob.title} (Gelombang Baru)`);
+      setDepartment(duplicateFromJob.department || "");
+      setLocation(duplicateFromJob.location || "");
+      setDescription(duplicateFromJob.description || "");
+      setStatus("active");
+      setClosesAt("");
+      setMaxApplicants("");
+      setCopyFromJobId(duplicateFromJob.id);
+      setAutoGenerateCriteria(false);
     } else {
       setTitle("");
       setDepartment("");
       setLocation("");
       setDescription("");
       setStatus("active");
+      setClosesAt("");
+      setMaxApplicants("");
+      setCopyFromJobId("");
+      setAutoGenerateCriteria(true);
     }
-  }, [open, editingJob]);
+  }, [open, editingJob, duplicateFromJob]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -70,6 +94,17 @@ export function JobFormModal({
       const endpoint = isEdit ? `/api/jobs/${editingJob!.id}` : "/api/jobs";
       const method = isEdit ? "PATCH" : "POST";
 
+      const parsedMax = maxApplicants.trim()
+        ? Math.max(0, parseInt(maxApplicants.trim(), 10) || 0)
+        : 0;
+      const intakePayload =
+        isEdit || closesAt.trim() || parsedMax > 0
+          ? {
+              closes_at: closesAt.trim(),
+              max_applicants: parsedMax,
+            }
+          : undefined;
+
       const res = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -79,6 +114,7 @@ export function JobFormModal({
           location: location.trim(),
           description: description.trim(),
           status,
+          ...(intakePayload ? { intake_settings: intakePayload } : {}),
           ...(!isEdit && copyFromJobId
             ? { copy_criteria_from_job_id: copyFromJobId }
             : !isEdit
@@ -135,8 +171,14 @@ export function JobFormModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={editingJob ? "Edit Lowongan" : "Buat Lowongan Baru"}
-      subtitle="Atur informasi posisi, deskripsi singkat, dan status penerimaan."
+      title={
+        editingJob
+          ? "Edit Lowongan"
+          : duplicateFromJob
+            ? `Duplikat Lowongan: ${duplicateFromJob.title}`
+            : "Buat Lowongan Baru"
+      }
+      subtitle="Atur informasi posisi, deskripsi singkat, batas QR, dan status penerimaan."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -180,7 +222,8 @@ export function JobFormModal({
               ))}
             </Select>
             <p className="text-[11px] text-zinc-500">
-              Syarat penyaringan akan disalin dan tetap bisa diubah nanti.
+              Syarat penyaringan disalin ke kotak baru dengan QR yang bersih dan
+              tetap bisa diubah nanti.
             </p>
           </div>
         )}
@@ -243,6 +286,50 @@ export function JobFormModal({
             placeholder="Ringkasan tanggung jawab dan kualifikasi utama posisi ini..."
           />
         </div>
+
+        <details
+          open={Boolean(closesAt || maxApplicants)}
+          className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2.5 text-xs"
+        >
+          <summary className="cursor-pointer font-semibold text-zinc-800">
+            Pengaturan Batas QR (Opsional)
+          </summary>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="job-form-closes-at"
+                className="text-xs font-medium text-zinc-700 block"
+              >
+                Batas Tanggal Tutup Otomatis
+              </label>
+              <Input
+                id="job-form-closes-at"
+                compact
+                type="date"
+                value={closesAt}
+                onChange={(e) => setClosesAt(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="job-form-max-applicants"
+                className="text-xs font-medium text-zinc-700 block"
+              >
+                Batas Kuota Pelamar
+              </label>
+              <Input
+                id="job-form-max-applicants"
+                compact
+                type="number"
+                min={0}
+                max={100000}
+                placeholder="0 = tanpa batas"
+                value={maxApplicants}
+                onChange={(e) => setMaxApplicants(e.target.value)}
+              />
+            </div>
+          </div>
+        </details>
 
         {!editingJob && !copyFromJobId && (
           <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 cursor-pointer select-none">

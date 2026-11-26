@@ -8,7 +8,12 @@ import {
   isSuspiciousCandidateName,
   matchCvSectionHeading,
 } from "./format";
-import { parseAgeGender, parseExperienceYears, parseSalaryRp } from "./normalize";
+import {
+  parseAgeGender,
+  parseExperienceYears,
+  parseSalaryRp,
+  type SupportedCvExt,
+} from "./normalize";
 
 export { isDeterministicFallbackSummary, isSuspiciousCandidateName };
 
@@ -1046,10 +1051,23 @@ function extractIntroFromHeader(headerText: string): string {
   return normalizeProseParagraphs(proseLines.join("\n"));
 }
 
+function isImageExt(ext: SupportedCvExt): boolean {
+  return ext === "jpg" || ext === "png" || ext === "webp";
+}
+
+function getImageMediaType(ext: SupportedCvExt): string {
+  if (ext === "png") return "image/png";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
+}
+
 async function extractCvPlainText(input: {
   buffer: Buffer;
-  ext: "pdf" | "docx";
+  ext: SupportedCvExt;
 }): Promise<{ text: string; encrypted: boolean }> {
+  if (isImageExt(input.ext)) {
+    return { text: "", encrypted: false };
+  }
   if (input.ext === "docx") {
     try {
       const res = await mammoth.extractRawText({ buffer: input.buffer });
@@ -1066,19 +1084,24 @@ async function extractCvPlainText(input: {
 
 export async function extractQuickCvPreview(input: {
   buffer: Buffer;
-  ext: "pdf" | "docx";
+  ext: SupportedCvExt;
   filename: string;
 }): Promise<{ data: ParsedCvData; encrypted: boolean }> {
   const extracted = await extractCvPlainText(input);
+  const data = deterministicFallbackFromText(extracted.text, input.filename);
+  if (isImageExt(input.ext)) {
+    data.ai_summary =
+      "Foto CV diterima. Sistem sedang membaca detail profil dari gambar CV.";
+  }
   return {
-    data: deterministicFallbackFromText(extracted.text, input.filename),
+    data,
     encrypted: extracted.encrypted,
   };
 }
 
 export async function parseCvDocument(input: {
   buffer: Buffer;
-  ext: "pdf" | "docx";
+  ext: SupportedCvExt;
   filename: string;
 }): Promise<{ data: ParsedCvData; usedAi: boolean }> {
   const { text: plainText } = await extractCvPlainText(input);
@@ -1098,8 +1121,19 @@ export async function parseCvDocument(input: {
   const isMinimalText = plainText.length < 180;
 
   try {
-    const content =
-      input.ext === "pdf"
+    const content = isImageExt(input.ext)
+      ? [
+          {
+            type: "text" as const,
+            text: `Dokumen CV ini adalah foto atau gambar (${input.filename}). Lakukan pembacaan visual (OCR) secara teliti pada seluruh gambar untuk mengekstrak nama lengkap, nomor WhatsApp atau HP Indonesia (08xx atau +628xx), email, kota domisili, pendidikan, pengalaman kerja, organisasi, sertifikat, dan keahlian ke skema JSON terstruktur.`,
+          },
+          {
+            type: "image" as const,
+            image: input.buffer,
+            mediaType: getImageMediaType(input.ext),
+          },
+        ]
+      : input.ext === "pdf"
         ? [
             {
               type: "text" as const,

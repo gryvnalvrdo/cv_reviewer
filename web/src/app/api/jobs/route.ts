@@ -2,12 +2,24 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { DEFAULT_CRITERIA, mergeCriteria } from "@/lib/constants";
+import {
+  mergeIntakeSettingsIntoCriteria,
+  stripIntakeSettingsFromCriteria,
+} from "@/lib/job-intake";
 import { slugify } from "@/lib/normalize";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { suggestCriteriaDeterministic } from "@/lib/suggest-criteria";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
+
+const IntakeSettingsInputSchema = z.object({
+  paused: z.boolean().optional(),
+  closes_at: z.string().max(20).optional(),
+  max_applicants: z.number().int().min(0).max(100_000).optional(),
+  closed_message: z.string().max(400).optional(),
+  show_other_jobs: z.boolean().optional(),
+});
 
 const CreateJobSchema = z.object({
   title: z.string().trim().min(2, "Nama lowongan minimal 2 karakter").max(120),
@@ -17,6 +29,7 @@ const CreateJobSchema = z.object({
   description: z.string().trim().max(2000).default(""),
   status: z.enum(["active", "draft", "closed"]).default("active"),
   criteria: z.record(z.string(), z.unknown()).optional(),
+  intake_settings: IntakeSettingsInputSchema.optional(),
   copy_criteria_from_job_id: z.string().uuid().optional(),
   auto_generate_criteria: z.boolean().optional(),
   screening_questions: z
@@ -104,7 +117,9 @@ export async function POST(request: Request) {
       .eq("id", input.copy_criteria_from_job_id)
       .maybeSingle();
     if (sourceJob?.criteria && typeof sourceJob.criteria === "object") {
-      initialCriteria = sourceJob.criteria as Record<string, unknown>;
+      initialCriteria = stripIntakeSettingsFromCriteria(
+        sourceJob.criteria as Record<string, unknown>
+      );
     }
   } else if (!input.criteria && input.auto_generate_criteria !== false) {
     initialCriteria = mergeCriteria(
@@ -115,6 +130,13 @@ export async function POST(request: Request) {
         description: input.description,
       })
     ) as unknown as Record<string, unknown>;
+  }
+
+  if (input.intake_settings) {
+    initialCriteria = mergeIntakeSettingsIntoCriteria(
+      initialCriteria,
+      input.intake_settings
+    );
   }
 
   const { data: job, error: insertErr } = await supabase

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { recordActivity } from "@/lib/activity";
 import { isSuspiciousCandidateName, parseCvDocument } from "@/lib/ai-cv-parser";
-import { normalizeIncomingCandidate } from "@/lib/normalize";
+import {
+  normalizeIncomingCandidate,
+  type SupportedCvExt,
+} from "@/lib/normalize";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -60,7 +63,16 @@ export async function POST(
     );
   }
 
-  const ext = candidate.cv_file_path.toLowerCase().endsWith(".docx") ? "docx" : "pdf";
+  const lowerPath = candidate.cv_file_path.toLowerCase();
+  const ext: SupportedCvExt = lowerPath.endsWith(".docx")
+    ? "docx"
+    : lowerPath.endsWith(".png")
+      ? "png"
+      : lowerPath.endsWith(".webp")
+        ? "webp"
+        : lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")
+          ? "jpg"
+          : "pdf";
   const buffer = Buffer.from(await blob.arrayBuffer());
   const filename = candidate.cv_file_path.split("/").pop() || `cv.${ext}`;
 

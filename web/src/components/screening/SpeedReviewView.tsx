@@ -111,6 +111,7 @@ export function SpeedReviewView({
     candidates[0]?.id || null
   );
   const [cvUrl, setCvUrl] = React.useState<string | null>(null);
+  const [cvIsImage, setCvIsImage] = React.useState(false);
   const [translatingProfile, setTranslatingProfile] = React.useState(false);
   const [lastAction, setLastAction] = React.useState<LastActionSnapshot | null>(
     null
@@ -191,11 +192,15 @@ export function SpeedReviewView({
 
   React.useEffect(() => {
     setCvUrl(null);
+    setCvIsImage(false);
     if (!active?.cv_file_path) return;
     fetch(`/api/candidates/${active.id}/cv-url`)
       .then((r) => r.json())
       .then((d) => {
-        if (d.isPdf && d.url) setCvUrl(d.url);
+        if ((d.isPdf || d.isImage) && d.url) {
+          setCvUrl(d.url);
+          setCvIsImage(Boolean(d.isImage));
+        }
       })
       .catch(() => {});
   }, [active?.id, active?.cv_file_path]);
@@ -749,7 +754,7 @@ export function SpeedReviewView({
                     [
                       ["split", "Berdampingan", "hidden xl:inline-flex"],
                       ["profile", "Profil", "inline-flex"],
-                      ["cv", "PDF", "inline-flex"],
+                      ["cv", cvIsImage ? "Foto CV" : "PDF", "inline-flex"],
                     ] as const
                   ).map(([mode, label, visCls]) => (
                     <button
@@ -855,7 +860,9 @@ export function SpeedReviewView({
                   <div className="xl:col-span-6 space-y-2 xl:sticky xl:top-16">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-zinc-700">
-                        Lampiran Dokumen CV (PDF)
+                        {cvIsImage
+                          ? "Lampiran Dokumen CV (Foto)"
+                          : "Lampiran Dokumen CV (PDF)"}
                       </span>
                       <a
                         href={cvUrl}
@@ -867,11 +874,21 @@ export function SpeedReviewView({
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
-                    <iframe
-                      src={`${cvUrl}#navpanes=0&view=FitH`}
-                      title={`PDF ${active.nama}`}
-                      className="w-full h-[60vh] xl:h-[calc(100vh-8.5rem)] rounded-lg border border-zinc-200 bg-zinc-50"
-                    />
+                    {cvIsImage ? (
+                      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 flex justify-center">
+                        <img
+                          src={cvUrl}
+                          alt={`CV ${active.nama}`}
+                          className="max-w-full max-h-[60vh] xl:max-h-[calc(100vh-8.5rem)] object-contain rounded"
+                        />
+                      </div>
+                    ) : (
+                      <iframe
+                        src={`${cvUrl}#navpanes=0&view=FitH`}
+                        title={`PDF ${active.nama}`}
+                        className="w-full h-[60vh] xl:h-[calc(100vh-8.5rem)] rounded-lg border border-zinc-200 bg-zinc-50"
+                      />
+                    )}
                   </div>
                   <div className="xl:col-span-6">{detailsBlock}</div>
                 </div>
@@ -883,7 +900,9 @@ export function SpeedReviewView({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-zinc-700">
-                      Lampiran Dokumen CV (PDF)
+                      {cvIsImage
+                        ? "Lampiran Dokumen CV (Foto)"
+                        : "Lampiran Dokumen CV (PDF)"}
                     </span>
                     <a
                       href={cvUrl}
@@ -895,11 +914,21 @@ export function SpeedReviewView({
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
-                  <iframe
-                    src={`${cvUrl}#navpanes=0&view=FitH`}
-                    title={`PDF ${active.nama}`}
-                    className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-50"
-                  />
+                  {cvIsImage ? (
+                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 flex justify-center">
+                      <img
+                        src={cvUrl}
+                        alt={`CV ${active.nama}`}
+                        className="max-w-full max-h-[76vh] object-contain rounded"
+                      />
+                    </div>
+                  ) : (
+                    <iframe
+                      src={`${cvUrl}#navpanes=0&view=FitH`}
+                      title={`PDF ${active.nama}`}
+                      className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-50"
+                    />
+                  )}
                 </div>
               );
             }

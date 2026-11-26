@@ -406,7 +406,9 @@ export async function renderLabeledQrCardDataUrl(params: {
   drawRoundedRectPath(ctx, 20, 20, width - 40, height - 40, 32);
   ctx.stroke();
 
-  const brandLabel = `${(params.companyName || "MEGAPONSEL").toUpperCase()} · PORTAL KARIER`;
+  const brandLabel = params.companyName
+    ? `${params.companyName.toUpperCase()} · PORTAL KARIER`
+    : "PORTAL DROP CV RESMI";
   ctx.font = "700 22px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
   const pillW = Math.min(width - 120, ctx.measureText(brandLabel).width + 56);
   const pillX = (width - pillW) / 2;
@@ -462,7 +464,7 @@ export async function renderLabeledQrCardDataUrl(params: {
   ctx.textBaseline = "top";
   ctx.font = "700 30px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.fillStyle = "#18181b";
-  ctx.fillText("Scan QR untuk Kirim CV (PDF / DOCX)", width / 2, 938);
+  ctx.fillText("Scan QR untuk Kirim CV (PDF / DOCX / Foto)", width / 2, 938);
 
   ctx.font = "500 22px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.fillStyle = "#71717a";

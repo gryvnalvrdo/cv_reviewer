@@ -8,14 +8,18 @@ import {
   ArrowRight,
   Briefcase,
   Calendar,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Files,
   MapPin,
   MessageCircle,
   MoreHorizontal,
+  PauseCircle,
   Pencil,
+  PlayCircle,
   Plus,
   QrCode,
   RotateCcw,
@@ -47,6 +51,11 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
 import { isExternalJobPortal } from "@/lib/constants";
+import {
+  evaluateJobIntakeStatus,
+  extractJobIntakeSettings,
+  formatRelativeAppliedTime,
+} from "@/lib/job-intake";
 import { normalizePhone } from "@/lib/normalize";
 import type {
   CandidateStage,
@@ -66,6 +75,8 @@ export interface JobCardStats {
   shortlisted: number;
   interviewCount: number;
   highMatch: number;
+  todayCount?: number;
+  lastAppliedAt?: string | null;
   byPlatform: Partial<Record<PlatformSource, number>>;
 }
 
@@ -120,6 +131,7 @@ export function JobsBoardClient({
   );
   const [modalOpen, setModalOpen] = React.useState(false);
   const [editingJob, setEditingJob] = React.useState<JobRecord | null>(null);
+  const [duplicateJob, setDuplicateJob] = React.useState<JobRecord | null>(null);
   const [copiedJobId, setCopiedJobId] = React.useState<string | null>(null);
   const [closingJob, setClosingJob] = React.useState<JobRecord | null>(null);
   const [archivePool, setArchivePool] = React.useState(true);
@@ -254,6 +266,45 @@ export function JobsBoardClient({
     }
   }
 
+  async function handleToggleQrPause(targetJob: JobRecord) {
+    const currentIntake = extractJobIntakeSettings(targetJob.criteria);
+    const nextPaused = !currentIntake.paused;
+    setStatusBusy(true);
+    try {
+      const res = await fetch(`/api/jobs/${targetJob.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          intake_settings: { paused: nextPaused },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error || "Gagal memperbarui penerimaan QR lowongan.",
+          "error"
+        );
+        return;
+      }
+      if (data.job) {
+        setJobs((prev) =>
+          prev.map((j) => (j.id === targetJob.id ? data.job : j))
+        );
+      }
+      router.refresh();
+      showToast(
+        nextPaused
+          ? `Penerimaan QR "${targetJob.title}" dijeda sementara. Kotak screening tetap aktif.`
+          : `Penerimaan QR "${targetJob.title}" dibuka kembali.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
   async function handleConfirmDeleteJob() {
     if (!deletingJob) return;
     setDeletingBusy(true);
@@ -300,6 +351,7 @@ export function JobsBoardClient({
             className="w-full sm:w-auto justify-center"
             onClick={() => {
               setEditingJob(null);
+              setDuplicateJob(null);
               setModalOpen(true);
             }}
           >
@@ -568,6 +620,7 @@ export function JobsBoardClient({
                 <Button
                   onClick={() => {
                     setEditingJob(null);
+                    setDuplicateJob(null);
                     setModalOpen(true);
                   }}
                 >
@@ -586,8 +639,20 @@ export function JobsBoardClient({
                 shortlisted: 0,
                 interviewCount: 0,
                 highMatch: 0,
+                todayCount: 0,
+                lastAppliedAt: null,
                 byPlatform: {},
               };
+              const intakeSettings = extractJobIntakeSettings(job.criteria);
+              const intakeStatus = evaluateJobIntakeStatus({
+                jobStatus: job.status,
+                intakeSettings,
+                applicantCount: stats.total,
+                timezone: waSettings.timezone,
+              });
+              const lastAppliedLabel = formatRelativeAppliedTime(
+                stats.lastAppliedAt
+              );
 
               return (
                 <div
@@ -603,6 +668,23 @@ export function JobsBoardClient({
                         {job.title}
                       </Link>
                       <JobStatusBadge status={job.status} />
+                      {job.status === "active" && !intakeStatus.accepting ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                          <PauseCircle className="h-3 w-3" />
+                          <span>{intakeStatus.badgeLabel}</span>
+                        </span>
+                      ) : job.status === "active" &&
+                        intakeStatus.deadlineLabel ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+                          <CalendarClock className="h-3 w-3 text-zinc-400" />
+                          <span>Batas {intakeStatus.deadlineLabel}</span>
+                        </span>
+                      ) : null}
+                      {(stats.todayCount || 0) > 0 && (
+                        <span className="font-mono-num inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          +{stats.todayCount} hari ini
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
@@ -611,6 +693,12 @@ export function JobsBoardClient({
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5" />
                           {job.location}
+                        </span>
+                      ) : null}
+                      {lastAppliedLabel ? (
+                        <span className="inline-flex items-center gap-1 text-zinc-400">
+                          <Clock className="h-3 w-3" />
+                          <span>Masuk terakhir: {lastAppliedLabel}</span>
                         </span>
                       ) : null}
                     </div>
@@ -744,6 +832,7 @@ export function JobsBoardClient({
                               type="button"
                               onClick={() => {
                                 setOpenMenuJobId(null);
+                                setDuplicateJob(null);
                                 setEditingJob(job);
                                 setModalOpen(true);
                               }}
@@ -752,6 +841,41 @@ export function JobsBoardClient({
                               <Pencil className="h-3.5 w-3.5 text-zinc-500" />
                               <span>Edit Info Lowongan</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuJobId(null);
+                                setEditingJob(null);
+                                setDuplicateJob(job);
+                                setModalOpen(true);
+                              }}
+                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                            >
+                              <Files className="h-3.5 w-3.5 text-zinc-500" />
+                              <span>Duplikat Lowongan</span>
+                            </button>
+                            {job.status === "active" && (
+                              <button
+                                type="button"
+                                disabled={statusBusy}
+                                onClick={() => {
+                                  setOpenMenuJobId(null);
+                                  void handleToggleQrPause(job);
+                                }}
+                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                              >
+                                {intakeSettings.paused ? (
+                                  <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
+                                )}
+                                <span>
+                                  {intakeSettings.paused
+                                    ? "Buka Kembali QR"
+                                    : "Jeda Penerimaan QR"}
+                                </span>
+                              </button>
+                            )}
                             {job.status === "active" && (
                               <button
                                 type="button"
@@ -763,7 +887,7 @@ export function JobsBoardClient({
                                 className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Tandai Terisi</span>
+                                <span>Tutup Lowongan (Terisi)</span>
                               </button>
                             )}
                             {job.status === "closed" && (
@@ -950,8 +1074,12 @@ export function JobsBoardClient({
 
       <JobFormModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setDuplicateJob(null);
+        }}
         editingJob={editingJob}
+        duplicateFromJob={duplicateJob}
         copyableJobs={jobs.map((j) => ({
           id: j.id,
           title: j.title,
@@ -1063,7 +1191,8 @@ export function JobsBoardClient({
           </p>
           <p className="text-zinc-500">
             Jika posisi hanya sudah terisi dan Anda ingin menyimpan riwayat
-            pelamarnya, tutup lowongan dengan tombol <strong>Tandai Terisi</strong>.
+            pelamarnya, tutup lowongan dengan tombol{" "}
+            <strong>Tutup Lowongan (Terisi)</strong>.
           </p>
         </div>
       </Modal>
@@ -1109,6 +1238,16 @@ export function JobsBoardClient({
               slug: intakeJob.slug,
               title: intakeJob.title,
               public_apply_code: intakeJob.public_apply_code,
+              status: intakeJob.status,
+              criteria: intakeJob.criteria,
+            }}
+            applicantCount={statsByJob[intakeJob.id]?.total || 0}
+            timezone={waSettings.timezone}
+            onJobUpdated={(updated) => {
+              setJobs((prev) =>
+                prev.map((j) => (j.id === updated.id ? updated : j))
+              );
+              setIntakeJob(updated);
             }}
             initialTab={intakeInitialTab}
             onCandidatesAdded={() => router.refresh()}

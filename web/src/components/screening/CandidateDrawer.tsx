@@ -136,6 +136,7 @@ export function CandidateDrawer({
 
   const [cvUrl, setCvUrl] = React.useState<string | null>(null);
   const [cvIsPdf, setCvIsPdf] = React.useState(true);
+  const [cvIsImage, setCvIsImage] = React.useState(false);
   const [loadingCv, setLoadingCv] = React.useState(false);
 
   const [history, setHistory] = React.useState<CrossJobHistoryItem[]>([]);
@@ -203,6 +204,8 @@ export function CandidateDrawer({
     setHistory([]);
     setScorecards([]);
     setCvUrl(null);
+    setCvIsPdf(false);
+    setCvIsImage(false);
     setNewNote("");
     setQuickNameDraft(candidate.nama || "");
     setPhoneDraft(candidate.phone || "");
@@ -287,6 +290,7 @@ export function CandidateDrawer({
         .then((d) => {
           setCvUrl(d.url || null);
           setCvIsPdf(Boolean(d.isPdf));
+          setCvIsImage(Boolean(d.isImage));
         })
         .catch(() => {})
         .finally(() => setLoadingCv(false));
@@ -736,6 +740,7 @@ export function CandidateDrawer({
         error?: string;
         url?: string;
         isPdf?: boolean;
+        isImage?: boolean;
         cv_file_path?: string;
       } | null = null;
       try {
@@ -744,6 +749,7 @@ export function CandidateDrawer({
               error?: string;
               url?: string;
               isPdf?: boolean;
+              isImage?: boolean;
               cv_file_path?: string;
             })
           : null;
@@ -761,6 +767,7 @@ export function CandidateDrawer({
       }
       setCvUrl(data?.url || null);
       setCvIsPdf(Boolean(data?.isPdf));
+      setCvIsImage(Boolean(data?.isImage));
       if (data?.cv_file_path) {
         onUpdateCandidate(candidate.id, { cv_file_path: data.cv_file_path });
       }
@@ -1394,7 +1401,7 @@ export function CandidateDrawer({
             <input
               ref={cvInputRef}
               type="file"
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
               className="hidden"
               onChange={(e) => {
                 void handleAttachCvFile(e.target.files?.[0]);
@@ -1493,6 +1500,14 @@ export function CandidateDrawer({
                     title={`CV ${candidate.nama}`}
                     className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-100"
                   />
+                ) : cvIsImage ? (
+                  <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 flex justify-center">
+                    <img
+                      src={cvUrl}
+                      alt={`CV ${candidate.nama}`}
+                      className="max-w-full max-h-[76vh] object-contain rounded"
+                    />
+                  </div>
                 ) : (
                   <div className="py-10 text-center text-xs text-zinc-500 space-y-2">
                     <FileText className="h-8 w-8 mx-auto text-zinc-400" />
@@ -1518,7 +1533,7 @@ export function CandidateDrawer({
                   onClick={() => cvInputRef.current?.click()}
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  <span>Lampirkan CV (PDF / DOCX)</span>
+                  <span>Lampirkan CV (PDF / DOCX / Foto)</span>
                 </Button>
               </div>
             )}

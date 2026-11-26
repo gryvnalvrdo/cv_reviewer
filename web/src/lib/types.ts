@@ -109,6 +109,14 @@ export interface ScreeningQuestion {
   required: boolean;
 }
 
+export interface JobIntakeSettings {
+  paused: boolean;
+  closes_at: string;
+  max_applicants: number;
+  closed_message: string;
+  show_other_jobs: boolean;
+}
+
 export interface JobRecord {
   id: string;
   slug: string;
@@ -118,7 +126,9 @@ export interface JobRecord {
   location: string;
   description: string;
   status: JobStatus;
-  criteria: Partial<ScreeningCriteria>;
+  criteria: Partial<ScreeningCriteria> & {
+    intake_settings?: Partial<JobIntakeSettings>;
+  };
   screening_questions: ScreeningQuestion[];
   created_by: string | null;
   created_at: string;

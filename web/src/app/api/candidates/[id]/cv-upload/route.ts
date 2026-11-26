@@ -131,5 +131,7 @@ export async function POST(
     cv_file_path: storagePath,
     url: signed?.signedUrl || null,
     isPdf: magic.ext === "pdf",
+    isImage:
+      magic.ext === "jpg" || magic.ext === "png" || magic.ext === "webp",
   });
 }

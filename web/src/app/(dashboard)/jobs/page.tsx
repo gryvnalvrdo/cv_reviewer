@@ -96,6 +96,8 @@ export default async function JobsPage() {
       shortlisted: 0,
       interviewCount: 0,
       highMatch: 0,
+      todayCount: 0,
+      lastAppliedAt: null,
       byPlatform: {},
     };
   }
@@ -109,6 +111,24 @@ export default async function JobsPage() {
     if (c.shortlisted || c.stage === "shortlisted") st.shortlisted += 1;
     if (c.stage === "interview") st.interviewCount += 1;
     st.byPlatform[plat] = (st.byPlatform[plat] || 0) + 1;
+
+    if (c.applied_at) {
+      const appliedMs = Date.parse(c.applied_at);
+      if (Number.isFinite(appliedMs)) {
+        const appliedYmd = new Intl.DateTimeFormat("en-CA", {
+          timeZone: tzIana,
+        }).format(new Date(appliedMs));
+        if (appliedYmd === todayYmd) {
+          st.todayCount = (st.todayCount || 0) + 1;
+        }
+        if (
+          !st.lastAppliedAt ||
+          appliedMs > Date.parse(st.lastAppliedAt)
+        ) {
+          st.lastAppliedAt = c.applied_at;
+        }
+      }
+    }
 
     const job = jobMap.get(c.job_id);
     if (job) {

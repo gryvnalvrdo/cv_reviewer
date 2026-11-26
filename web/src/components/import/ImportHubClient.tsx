@@ -13,7 +13,10 @@ export function ImportHubClient({
   initialJobId,
   initialTab,
 }: {
-  jobs: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code">[];
+  jobs: Pick<
+    JobRecord,
+    "id" | "slug" | "title" | "public_apply_code" | "status" | "criteria"
+  >[];
   initialJobId?: string;
   initialTab?: string;
 }) {

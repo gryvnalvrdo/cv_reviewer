@@ -147,12 +147,18 @@ export function slugify(text: string): string {
   return base || `lowongan-${Date.now()}`;
 }
 
+export type SupportedCvExt = "pdf" | "docx" | "jpg" | "png" | "webp";
+
+export function isImageCvPath(path: string | null | undefined): boolean {
+  return /\.(?:jpe?g|png|webp)$/i.test(path || "");
+}
+
 export function validateFileMagicBytes(
   buffer: Buffer,
   declaredMime: string,
   filename: string
 ):
-  | { ok: true; ext: "pdf" | "docx"; contentType: string }
+  | { ok: true; ext: SupportedCvExt; contentType: string }
   | { ok: false; error: string } {
   const lower = filename.toLowerCase();
   const isPdfHeader =
@@ -169,6 +175,34 @@ export function validateFileMagicBytes(
     buffer[1] === 0x4b &&
     buffer[2] === 0x03 &&
     buffer[3] === 0x04;
+
+  const isJpegHeader =
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff;
+
+  const isPngHeader =
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a;
+
+  const isWebpHeader =
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50;
 
   if (
     (declaredMime === "application/pdf" || lower.endsWith(".pdf")) &&
@@ -198,10 +232,34 @@ export function validateFileMagicBytes(
     };
   }
 
+  if (
+    (declaredMime === "image/jpeg" ||
+      declaredMime === "image/jpg" ||
+      lower.endsWith(".jpg") ||
+      lower.endsWith(".jpeg")) &&
+    isJpegHeader
+  ) {
+    return { ok: true, ext: "jpg", contentType: "image/jpeg" };
+  }
+
+  if (
+    (declaredMime === "image/png" || lower.endsWith(".png")) &&
+    isPngHeader
+  ) {
+    return { ok: true, ext: "png", contentType: "image/png" };
+  }
+
+  if (
+    (declaredMime === "image/webp" || lower.endsWith(".webp")) &&
+    isWebpHeader
+  ) {
+    return { ok: true, ext: "webp", contentType: "image/webp" };
+  }
+
   return {
     ok: false,
     error:
-      "Format file tidak valid. Hanya dokumen PDF atau DOCX asli yang diperbolehkan.",
+      "Format file tidak valid. Hanya dokumen PDF, DOCX, atau gambar CV (JPG, PNG, WebP) asli yang diperbolehkan.",
   };
 }
 

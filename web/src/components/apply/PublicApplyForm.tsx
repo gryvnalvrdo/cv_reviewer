@@ -25,6 +25,7 @@ export function PublicApplyForm({
   location,
   description,
   sourceParam,
+  closesAtLabel,
 }: {
   applyCode: string;
   jobTitle: string;
@@ -32,6 +33,7 @@ export function PublicApplyForm({
   location: string;
   description: string;
   sourceParam: string;
+  closesAtLabel?: string;
 }) {
   const [cvFile, setCvFile] = React.useState<File | null>(null);
   const [honeypot, setHoneypot] = React.useState("");
@@ -88,8 +90,10 @@ export function PublicApplyForm({
     }
   }
 
-  function detectMagicKind(bytes: ArrayBuffer): "pdf" | "docx" | null {
-    const view = new Uint8Array(bytes.slice(0, 5));
+  function detectMagicKind(
+    bytes: ArrayBuffer
+  ): "pdf" | "docx" | "jpg" | "png" | "webp" | null {
+    const view = new Uint8Array(bytes.slice(0, 12));
     if (
       view.length >= 5 &&
       view[0] === 0x25 &&
@@ -108,6 +112,40 @@ export function PublicApplyForm({
       view[3] === 0x04
     ) {
       return "docx";
+    }
+    if (
+      view.length >= 3 &&
+      view[0] === 0xff &&
+      view[1] === 0xd8 &&
+      view[2] === 0xff
+    ) {
+      return "jpg";
+    }
+    if (
+      view.length >= 8 &&
+      view[0] === 0x89 &&
+      view[1] === 0x50 &&
+      view[2] === 0x4e &&
+      view[3] === 0x47 &&
+      view[4] === 0x0d &&
+      view[5] === 0x0a &&
+      view[6] === 0x1a &&
+      view[7] === 0x0a
+    ) {
+      return "png";
+    }
+    if (
+      view.length >= 12 &&
+      view[0] === 0x52 &&
+      view[1] === 0x49 &&
+      view[2] === 0x46 &&
+      view[3] === 0x46 &&
+      view[8] === 0x57 &&
+      view[9] === 0x45 &&
+      view[10] === 0x42 &&
+      view[11] === 0x50
+    ) {
+      return "webp";
     }
     return null;
   }
@@ -158,25 +196,51 @@ export function PublicApplyForm({
     const isDocxMime =
       picked.type ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const isJpgMime =
+      picked.type === "image/jpeg" || picked.type === "image/jpg";
+    const isPngMime = picked.type === "image/png";
+    const isWebpMime = picked.type === "image/webp";
     const isPdf = magicKind === "pdf" || lowerName.endsWith(".pdf") || isPdfMime;
     const isDocx =
       magicKind === "docx" || lowerName.endsWith(".docx") || isDocxMime;
+    const isJpg =
+      magicKind === "jpg" ||
+      lowerName.endsWith(".jpg") ||
+      lowerName.endsWith(".jpeg") ||
+      isJpgMime;
+    const isPng = magicKind === "png" || lowerName.endsWith(".png") || isPngMime;
+    const isWebp =
+      magicKind === "webp" || lowerName.endsWith(".webp") || isWebpMime;
 
-    if (!magicKind || (!isPdf && !isDocx)) {
+    if (!magicKind || (!isPdf && !isDocx && !isJpg && !isPng && !isWebp)) {
       cvBytesRef.current = null;
       setCvFile(null);
-      setErrorMsg("Hanya file PDF atau DOCX yang valid yang diperbolehkan.");
+      setErrorMsg(
+        "Hanya file PDF, DOCX, atau gambar CV (JPG, PNG, WebP) yang diperbolehkan."
+      );
       return;
     }
 
-    const normalizedName =
-      lowerName.endsWith(".pdf") || lowerName.endsWith(".docx")
-        ? picked.name
-        : `${picked.name || "cv"}.${magicKind}`;
+    const hasKnownExt =
+      lowerName.endsWith(".pdf") ||
+      lowerName.endsWith(".docx") ||
+      lowerName.endsWith(".jpg") ||
+      lowerName.endsWith(".jpeg") ||
+      lowerName.endsWith(".png") ||
+      lowerName.endsWith(".webp");
+    const normalizedName = hasKnownExt
+      ? picked.name
+      : `${picked.name || "cv"}.${magicKind}`;
     const resolvedType =
       magicKind === "pdf"
         ? "application/pdf"
-        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        : magicKind === "docx"
+          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : magicKind === "png"
+            ? "image/png"
+            : magicKind === "webp"
+              ? "image/webp"
+              : "image/jpeg";
 
     cvBytesRef.current = bytes;
     const stableFile = new File([bytes], normalizedName, { type: resolvedType });
@@ -394,11 +458,13 @@ export function PublicApplyForm({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2">
               <span className="inline-flex items-center rounded-md bg-zinc-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                MegaPonsel
+                Portal Rekrutmen
               </span>
-              <span className="text-[11px] font-medium text-zinc-500">
-                Portal Karier Resmi
-              </span>
+              {closesAtLabel ? (
+                <span className="text-[11px] font-medium text-zinc-600">
+                  Batas kirim CV: {closesAtLabel}
+                </span>
+              ) : null}
             </div>
             <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
               Drop CV
@@ -451,7 +517,7 @@ export function PublicApplyForm({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
             onChange={(e) => {
               const picked = e.target.files?.[0] || null;
               void handlePickCvFile(picked);
@@ -466,8 +532,8 @@ export function PublicApplyForm({
                 Kirim CV Anda
               </div>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Cukup unggah file CV Anda (PDF atau DOCX, maks. 4 MB). Tidak
-                perlu mengisi formulir panjang.
+                Cukup unggah file CV Anda (PDF, DOCX, atau foto JPG/PNG maks. 4
+                MB). Tidak perlu mengisi formulir panjang.
               </p>
             </div>
 
@@ -514,14 +580,15 @@ export function PublicApplyForm({
                   Tarik &amp; lepas file CV Anda di sini
                 </div>
                 <div className="text-xs text-zinc-500 mt-1">
-                  atau klik untuk memilih file PDF / DOCX (maks. 4 MB)
+                  atau klik untuk memilih file PDF, DOCX, atau foto JPG/PNG
+                  (maks. 4 MB)
                 </div>
               </button>
             )}
 
             <p className="text-[11px] text-zinc-500 leading-relaxed">
-              Tips dari HP: jika CV masih berupa gambar atau foto, simpan
-              sebagai file PDF terlebih dahulu.
+              Tips dari HP: pastikan foto atau scan CV terlihat jelas dan tidak
+              buram agar data Anda terbaca lengkap.
             </p>
 
             <Button
@@ -541,7 +608,7 @@ export function PublicApplyForm({
               />
               <span>
                 Dokumen CV Anda disimpan aman dan hanya digunakan oleh tim HR
-                MegaPonsel untuk keperluan rekrutmen.
+                untuk keperluan proses rekrutmen posisi ini.
               </span>
             </div>
           </div>

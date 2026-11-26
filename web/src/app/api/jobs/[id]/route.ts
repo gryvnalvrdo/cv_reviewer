@@ -1,11 +1,23 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import {
+  extractJobIntakeSettings,
+  mergeIntakeSettingsIntoCriteria,
+} from "@/lib/job-intake";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
+
+const IntakeSettingsPatchSchema = z.object({
+  paused: z.boolean().optional(),
+  closes_at: z.string().max(20).optional(),
+  max_applicants: z.number().int().min(0).max(100_000).optional(),
+  closed_message: z.string().max(400).optional(),
+  show_other_jobs: z.boolean().optional(),
+});
 
 const PatchJobSchema = z.object({
   title: z.string().trim().min(2).max(120).optional(),
@@ -15,6 +27,7 @@ const PatchJobSchema = z.object({
   status: z.enum(["active", "draft", "closed"]).optional(),
   archive_shortlisted_to_pool: z.boolean().optional(),
   criteria: z.record(z.string(), z.unknown()).optional(),
+  intake_settings: IntakeSettingsPatchSchema.optional(),
   screening_questions: z
     .array(
       z.object({
@@ -52,8 +65,30 @@ export async function PATCH(
     );
   }
 
-  const { archive_shortlisted_to_pool, ...jobPatch } = parsed.data;
+  const { archive_shortlisted_to_pool, intake_settings, ...jobPatch } =
+    parsed.data;
   const supabase = await createClient();
+
+  if (jobPatch.criteria || intake_settings) {
+    const { data: existingRow } = await supabase
+      .from("jobs")
+      .select("criteria")
+      .eq("id", id)
+      .maybeSingle();
+
+    const baseCriteria =
+      jobPatch.criteria && typeof jobPatch.criteria === "object"
+        ? {
+            ...jobPatch.criteria,
+            intake_settings: extractJobIntakeSettings(existingRow?.criteria),
+          }
+        : existingRow?.criteria;
+
+    jobPatch.criteria = intake_settings
+      ? mergeIntakeSettingsIntoCriteria(baseCriteria, intake_settings)
+      : (baseCriteria as Record<string, unknown>);
+  }
+
   const { data: job, error: dbErr } = await supabase
     .from("jobs")
     .update(jobPatch)
@@ -83,7 +118,9 @@ export async function PATCH(
     action: "update_job",
     entity_type: "job",
     entity_id: id,
-    summary: `Memperbarui lowongan: ${job.title}`,
+    summary: intake_settings
+      ? `Memperbarui pengaturan penerimaan QR: ${job.title}`
+      : `Memperbarui lowongan: ${job.title}`,
   });
 
   return NextResponse.json({

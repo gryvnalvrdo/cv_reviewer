@@ -10,6 +10,10 @@ import {
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import {
+  evaluateJobIntakeStatus,
+  extractJobIntakeSettings,
+} from "@/lib/job-intake";
+import {
   normalizeIncomingCandidate,
   normalizePhone,
   parseSalaryRp,
@@ -20,6 +24,8 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
+import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
+import type { JobStatus } from "@/lib/types";
 
 const MAX_PUBLIC_BYTES = 4 * 1024 * 1024;
 
@@ -320,10 +326,10 @@ export async function POST(
       );
     }
 
-    const { data: activeJobs } = await admin
-      .from("jobs")
-      .select("id, status, title")
-      .eq("status", "active");
+    const [{ data: activeJobs }, waSettings] = await Promise.all([
+      admin.from("jobs").select("id, status, title, criteria").eq("status", "active"),
+      getWorkspaceWaSettings(admin),
+    ]);
 
     const job = findJobByPublicApplyCode(activeJobs || [], slug);
 
@@ -334,6 +340,34 @@ export async function POST(
           error: "Lowongan ini sudah ditutup atau tidak ditemukan.",
         },
         { status: 404 }
+      );
+    }
+
+    const intakeSettings = extractJobIntakeSettings(job.criteria);
+    const { count: applicantCount } = await admin
+      .from("candidates")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", job.id);
+
+    const intakeStatus = evaluateJobIntakeStatus({
+      jobStatus: job.status as JobStatus,
+      intakeSettings,
+      applicantCount: applicantCount ?? 0,
+      timezone: waSettings.timezone,
+    });
+
+    if (!intakeStatus.accepting) {
+      const closedError =
+        intakeStatus.reason === "paused"
+          ? `Penerimaan CV untuk posisi ${job.title} sedang dijeda sementara.`
+          : intakeStatus.reason === "deadline_passed"
+            ? `Masa penerimaan CV untuk posisi ${job.title} telah berakhir.`
+            : intakeStatus.reason === "quota_reached"
+              ? `Kuota pelamar untuk posisi ${job.title} telah terpenuhi.`
+              : `Lowongan ${job.title} sudah ditutup dan tidak menerima lamaran baru.`;
+      return NextResponse.json(
+        { ok: false, error: closedError },
+        { status: 410 }
       );
     }
 

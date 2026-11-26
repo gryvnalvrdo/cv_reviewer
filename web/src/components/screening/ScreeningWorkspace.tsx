@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Bookmark,
   Calendar,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -25,9 +26,12 @@ import {
   MessageCircle,
   MoreHorizontal,
   Paperclip,
+  PauseCircle,
+  PlayCircle,
   Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Share2,
   Sparkles,
@@ -40,7 +44,7 @@ import {
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
 import { ScoreFilterPopover } from "@/components/screening/ScoreFilterPopover";
-import { StagePill } from "@/components/ui/Badge";
+import { StagePill, JobStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HighlightText } from "@/components/ui/HighlightText";
@@ -61,6 +65,10 @@ import {
   extractCleanEducation,
   extractCleanRole,
 } from "@/lib/format";
+import {
+  evaluateJobIntakeStatus,
+  extractJobIntakeSettings,
+} from "@/lib/job-intake";
 import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import { normalizePhone } from "@/lib/normalize";
 import {
@@ -221,7 +229,35 @@ export function ScreeningWorkspace({
       return "all";
     }
   );
+  const [jobState, setJobState] = React.useState<JobRecord>(job);
+  const [closeJobModalOpen, setCloseJobModalOpen] = React.useState(false);
+  const [archivePoolOnClose, setArchivePoolOnClose] = React.useState(true);
+  const [updatingJobStatus, setUpdatingJobStatus] = React.useState(false);
   const [showCriteria, setShowCriteria] = React.useState(false);
+
+  React.useEffect(() => {
+    setJobState(job);
+  }, [job]);
+
+  const jobIntakeSettings = React.useMemo(
+    () => extractJobIntakeSettings(jobState.criteria),
+    [jobState.criteria]
+  );
+  const jobIntakeStatus = React.useMemo(
+    () =>
+      evaluateJobIntakeStatus({
+        jobStatus: jobState.status,
+        intakeSettings: jobIntakeSettings,
+        applicantCount: initialCandidates.length,
+        timezone: waSettings.timezone,
+      }),
+    [
+      jobState.status,
+      jobIntakeSettings,
+      initialCandidates.length,
+      waSettings.timezone,
+    ]
+  );
   const [intakeModalOpen, setIntakeModalOpen] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [actionsOpen, setActionsOpen] = React.useState(false);
@@ -1176,6 +1212,82 @@ export function ScreeningWorkspace({
     }
   }
 
+  async function handleToggleJobQrPause() {
+    setUpdatingJobStatus(true);
+    const nextPaused = !jobIntakeSettings.paused;
+    try {
+      const res = await fetch(`/api/jobs/${jobState.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          intake_settings: { paused: nextPaused },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error || "Gagal memperbarui status penerimaan QR.",
+          "error"
+        );
+        return;
+      }
+      if (data.job) {
+        setJobState(data.job as JobRecord);
+      }
+      router.refresh();
+      showToast(
+        nextPaused
+          ? "Penerimaan QR dijeda sementara. Kotak screening tetap aktif."
+          : "Penerimaan QR dibuka kembali dan siap menerima CV.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setUpdatingJobStatus(false);
+    }
+  }
+
+  async function handleUpdateCurrentJobStatus(
+    nextStatus: "active" | "closed",
+    archiveShortlisted = false
+  ) {
+    setUpdatingJobStatus(true);
+    try {
+      const res = await fetch(`/api/jobs/${jobState.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: nextStatus,
+          archive_shortlisted_to_pool: archiveShortlisted,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error || "Gagal memperbarui status lowongan.",
+          "error"
+        );
+        return;
+      }
+      if (data.job) {
+        setJobState(data.job as JobRecord);
+      }
+      setCloseJobModalOpen(false);
+      router.refresh();
+      showToast(
+        nextStatus === "closed"
+          ? `Lowongan "${jobState.title}" ditutup. Pelamar lama tetap tersimpan untuk disaring.`
+          : `Lowongan "${jobState.title}" dibuka kembali.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setUpdatingJobStatus(false);
+    }
+  }
+
   async function handleDeleteCurrentJob() {
     setDeletingJob(true);
     try {
@@ -1544,19 +1656,45 @@ export function ScreeningWorkspace({
           </Link>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
-              {job.title}
+              {jobState.title}
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-              {job.location ? (
+              {jobState.location ? (
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5" />
-                  <span>{job.location}</span>
+                  <span>{jobState.location}</span>
                 </span>
               ) : null}
               <span>·</span>
               <span className="font-mono-num text-zinc-700 font-medium">
                 {candidates.length} pelamar
               </span>
+              {jobState.status !== "active" && (
+                <JobStatusBadge status={jobState.status} />
+              )}
+              {(jobState.status === "active" &&
+                (!jobIntakeStatus.accepting ||
+                  Boolean(jobIntakeStatus.deadlineLabel) ||
+                  jobIntakeSettings.max_applicants > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => setIntakeModalOpen(true)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition ${
+                    !jobIntakeStatus.accepting
+                      ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                      : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                  }`}
+                >
+                  <CalendarClock className="h-3 w-3" />
+                  <span>
+                    {!jobIntakeStatus.accepting
+                      ? jobIntakeStatus.badgeLabel
+                      : jobIntakeStatus.deadlineLabel
+                        ? `Batas ${jobIntakeStatus.deadlineLabel}`
+                        : `Kuota ${candidates.length}/${jobIntakeSettings.max_applicants}`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1711,6 +1849,69 @@ export function ScreeningWorkspace({
                       </span>
                     </button>
                   </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionsOpen(false);
+                    setIntakeModalOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <CalendarClock className="h-3.5 w-3.5 text-zinc-500" />
+                  <span>Atur Batas Tanggal &amp; Kuota QR</span>
+                </button>
+
+                {jobState.status === "active" && (
+                  <button
+                    type="button"
+                    disabled={updatingJobStatus}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void handleToggleJobQrPause();
+                    }}
+                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {jobIntakeSettings.paused ? (
+                      <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    <span>
+                      {jobIntakeSettings.paused
+                        ? "Buka Kembali QR"
+                        : "Jeda Penerimaan QR"}
+                    </span>
+                  </button>
+                )}
+
+                {jobState.status === "active" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionsOpen(false);
+                      setArchivePoolOnClose(true);
+                      setCloseJobModalOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Tutup Lowongan (Terisi)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={updatingJobStatus}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void handleUpdateCurrentJobStatus("active", false);
+                    }}
+                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 text-zinc-500" />
+                    <span>Buka Kembali Lowongan</span>
+                  </button>
                 )}
 
                 {isAdmin && (
@@ -2412,11 +2613,16 @@ export function ScreeningWorkspace({
             </div>
             <JobIntakePanel
               job={{
-                id: job.id,
-                slug: job.slug,
-                title: job.title,
-                public_apply_code: job.public_apply_code,
+                id: jobState.id,
+                slug: jobState.slug,
+                title: jobState.title,
+                public_apply_code: jobState.public_apply_code,
+                status: jobState.status,
+                criteria: jobState.criteria,
               }}
+              applicantCount={candidates.length}
+              timezone={waSettings.timezone}
+              onJobUpdated={(updated) => setJobState(updated)}
               onCandidatesAdded={() => router.refresh()}
             />
           </section>
@@ -3403,17 +3609,68 @@ export function ScreeningWorkspace({
         <p className="text-xs text-zinc-700 leading-relaxed">
           Aksi ini tidak dapat dibatalkan dan hanya tersedia untuk{" "}
           <strong>HR Admin</strong>. Jika posisi hanya sudah terisi, tutup
-          lowongan melalui halaman Daftar Lowongan dengan tombol{" "}
-          <strong>Tandai Terisi</strong>.
+          lowongan melalui menu <strong>Aksi</strong> dengan tombol{" "}
+          <strong>Tutup Lowongan (Terisi)</strong>.
         </p>
+      </Modal>
+
+      <Modal
+        open={closeJobModalOpen}
+        onClose={() => {
+          if (!updatingJobStatus) setCloseJobModalOpen(false);
+        }}
+        title="Tutup Lowongan (Sudah Terisi)"
+        subtitle={`Lowongan "${jobState.title}" tidak lagi menerima pelamar baru melalui link maupun QR.`}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={updatingJobStatus}
+              onClick={() => setCloseJobModalOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              loading={updatingJobStatus}
+              onClick={() =>
+                void handleUpdateCurrentJobStatus("closed", archivePoolOnClose)
+              }
+            >
+              Tutup Lowongan
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs text-zinc-700 leading-relaxed">
+          <p>
+            Link &amp; QR yang sudah tersebar akan menampilkan keterangan bahwa
+            lowongan sudah ditutup, namun seluruh pelamar yang sudah masuk tetap
+            dapat disaring dari kotak lowongan ini.
+          </p>
+          <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={archivePoolOnClose}
+              onChange={(e) => setArchivePoolOnClose(e.target.checked)}
+              className="mt-0.5 rounded accent-zinc-900"
+            />
+            <span>
+              <strong>
+                Simpan kandidat Shortlist &amp; Interview ke Talent Pool
+              </strong>{" "}
+              sebagai cadangan bila suatu saat posisi serupa dibuka lagi.
+            </span>
+          </label>
+        </div>
       </Modal>
 
       <Modal
         open={intakeModalOpen}
         onClose={() => setIntakeModalOpen(false)}
         maxWidthClass="max-w-3xl"
-        title={`QR & Tambah CV: ${job.title}`}
-        subtitle="Bagikan Link & QR Drop CV, ganti QR pada poster, unggah CV langsung, atau tarik dari Glints & JobStreet."
+        title={`QR & Tambah CV: ${jobState.title}`}
+        subtitle="Atur batas QR, bagikan Link & QR Drop CV, ganti QR pada poster, unggah CV langsung, atau tarik dari Glints & JobStreet."
         footer={
           <Button variant="secondary" onClick={() => setIntakeModalOpen(false)}>
             Tutup
@@ -3422,11 +3679,16 @@ export function ScreeningWorkspace({
       >
         <JobIntakePanel
           job={{
-            id: job.id,
-            slug: job.slug,
-            title: job.title,
-            public_apply_code: job.public_apply_code,
+            id: jobState.id,
+            slug: jobState.slug,
+            title: jobState.title,
+            public_apply_code: jobState.public_apply_code,
+            status: jobState.status,
+            criteria: jobState.criteria,
           }}
+          applicantCount={candidates.length}
+          timezone={waSettings.timezone}
+          onJobUpdated={(updated) => setJobState(updated)}
           onCandidatesAdded={() => router.refresh()}
         />
       </Modal>

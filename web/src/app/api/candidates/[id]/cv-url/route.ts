@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isImageCvPath } from "@/lib/normalize";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -47,5 +48,6 @@ export async function GET(
     ok: true,
     url: signed.signedUrl,
     isPdf: candidate.cv_file_path.toLowerCase().endsWith(".pdf"),
+    isImage: isImageCvPath(candidate.cv_file_path),
   });
 }

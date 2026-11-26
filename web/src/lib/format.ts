@@ -471,7 +471,8 @@ export function isDeterministicFallbackSummary(
   if (!clean) return true;
   if (
     clean.startsWith("CV terbaca oleh sistem dari dokumen") ||
-    clean.startsWith("Dokumen berupa scan gambar tanpa teks")
+    clean.startsWith("Dokumen berupa scan gambar tanpa teks") ||
+    clean.startsWith("Foto CV diterima.")
   ) {
     return true;
   }

@@ -9,7 +9,10 @@ export default async function ImportPage({
 }) {
   const [sp, jobs] = await Promise.all([searchParams, getCachedJobs()]);
 
-  const lightJobs: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code">[] = jobs
+  const lightJobs: Pick<
+    JobRecord,
+    "id" | "slug" | "title" | "public_apply_code" | "status" | "criteria"
+  >[] = jobs
     .filter((j) => j.status !== "closed" || j.id === sp.job)
     .sort((a, b) => {
       if (a.status === "active" && b.status !== "active") return -1;
@@ -21,6 +24,8 @@ export default async function ImportPage({
       slug: j.slug,
       title: j.title,
       public_apply_code: j.public_apply_code,
+      status: j.status,
+      criteria: j.criteria,
     }));
 
   return (

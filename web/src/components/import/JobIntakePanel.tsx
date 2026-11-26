@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
@@ -14,9 +16,12 @@ import {
   FileJson,
   Link2,
   Loader2,
+  PauseCircle,
+  PlayCircle,
   Puzzle,
   QrCode,
   RotateCcw,
+  SlidersHorizontal,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -26,8 +31,18 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
+import {
+  evaluateJobIntakeStatus,
+  extractJobIntakeSettings,
+} from "@/lib/job-intake";
 import { renderLabeledQrCardDataUrl } from "@/lib/poster-qr";
-import type { JobRecord, PlatformSource } from "@/lib/types";
+import type {
+  JobIntakeSettings,
+  JobRecord,
+  JobStatus,
+  PlatformSource,
+} from "@/lib/types";
+import type { TimezoneCode } from "@/lib/wa-templates";
 
 const PosterQrReplacer = dynamic(
   () =>
@@ -60,11 +75,20 @@ export function resolveIntakeTab(raw?: string): IntakeTab {
 
 export function JobIntakePanel({
   job,
+  applicantCount = 0,
+  timezone = "WITA",
+  onJobUpdated,
   initialTab,
   onCandidatesAdded,
   showOpenJobCta = false,
 }: {
-  job: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code">;
+  job: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code"> & {
+    status?: JobStatus;
+    criteria?: JobRecord["criteria"];
+  };
+  applicantCount?: number;
+  timezone?: TimezoneCode;
+  onJobUpdated?: (updated: JobRecord) => void;
   initialTab?: string;
   onCandidatesAdded?: () => void;
   showOpenJobCta?: boolean;
@@ -87,15 +111,55 @@ export function JobIntakePanel({
   const [copiedCaption, setCopiedCaption] = React.useState(false);
   const [origin, setOrigin] = React.useState("");
 
+  const [jobStatus, setJobStatus] = React.useState<JobStatus>(
+    job.status || "active"
+  );
+  const [savedIntake, setSavedIntake] = React.useState<JobIntakeSettings>(() =>
+    extractJobIntakeSettings(job.criteria)
+  );
+  const [draftClosesAt, setDraftClosesAt] = React.useState(
+    savedIntake.closes_at
+  );
+  const [draftMaxApplicants, setDraftMaxApplicants] = React.useState(
+    savedIntake.max_applicants > 0 ? String(savedIntake.max_applicants) : ""
+  );
+  const [draftClosedMessage, setDraftClosedMessage] = React.useState(
+    savedIntake.closed_message
+  );
+  const [draftShowOtherJobs, setDraftShowOtherJobs] = React.useState(
+    savedIntake.show_other_jobs
+  );
+  const [showScheduleEditor, setShowScheduleEditor] = React.useState(false);
+  const [savingIntake, setSavingIntake] = React.useState(false);
+
   React.useEffect(() => {
     setTab(resolveIntakeTab(initialTab));
   }, [initialTab]);
+
+  React.useEffect(() => {
+    setJobStatus(job.status || "active");
+    const nextIntake = extractJobIntakeSettings(job.criteria);
+    setSavedIntake(nextIntake);
+    setDraftClosesAt(nextIntake.closes_at);
+    setDraftMaxApplicants(
+      nextIntake.max_applicants > 0 ? String(nextIntake.max_applicants) : ""
+    );
+    setDraftClosedMessage(nextIntake.closed_message);
+    setDraftShowOtherJobs(nextIntake.show_other_jobs);
+  }, [job.id, job.status, job.criteria]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
     }
   }, []);
+
+  const intakeStatus = evaluateJobIntakeStatus({
+    jobStatus,
+    intakeSettings: savedIntake,
+    applicantCount,
+    timezone,
+  });
 
   const doneCount = queue.filter((q) => q.status === "done").length;
   const errorCount = queue.filter((q) => q.status === "error").length;
@@ -104,7 +168,11 @@ export function JobIntakePanel({
   const applyPath = buildPublicApplyPath(publicApplyCode);
   const applyUrl = origin ? `${origin}${applyPath}` : applyPath;
 
-  const sampleCaption = `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX) Anda langsung melalui tautan berikut:\n${applyUrl}`;
+  const sampleCaption = `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX/Foto) Anda langsung melalui tautan berikut:\n${applyUrl}${
+    intakeStatus.deadlineLongLabel
+      ? `\nBatas kirim CV: ${intakeStatus.deadlineLongLabel}`
+      : ""
+  }`;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -128,6 +196,89 @@ export function JobIntakePanel({
       cancelled = true;
     };
   }, [applyUrl]);
+
+  async function patchJobIntake(payload: {
+    status?: JobStatus;
+    intake_settings?: Partial<JobIntakeSettings>;
+    successMessage: string;
+  }) {
+    setSavingIntake(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(payload.status ? { status: payload.status } : {}),
+          ...(payload.intake_settings
+            ? { intake_settings: payload.intake_settings }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error || "Gagal memperbarui pengaturan penerimaan QR.",
+          "error"
+        );
+        return false;
+      }
+      if (data.job) {
+        setJobStatus(data.job.status as JobStatus);
+        const updatedIntake = extractJobIntakeSettings(data.job.criteria);
+        setSavedIntake(updatedIntake);
+        setDraftClosesAt(updatedIntake.closes_at);
+        setDraftMaxApplicants(
+          updatedIntake.max_applicants > 0
+            ? String(updatedIntake.max_applicants)
+            : ""
+        );
+        setDraftClosedMessage(updatedIntake.closed_message);
+        setDraftShowOtherJobs(updatedIntake.show_other_jobs);
+        onJobUpdated?.(data.job as JobRecord);
+      }
+      router.refresh();
+      showToast(payload.successMessage, "success");
+      return true;
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+      return false;
+    } finally {
+      setSavingIntake(false);
+    }
+  }
+
+  async function handleSaveIntakeSettings(e: React.FormEvent) {
+    e.preventDefault();
+    const parsedMax = draftMaxApplicants.trim()
+      ? Math.max(0, parseInt(draftMaxApplicants.trim(), 10) || 0)
+      : 0;
+    const ok = await patchJobIntake({
+      intake_settings: {
+        closes_at: draftClosesAt.trim(),
+        max_applicants: parsedMax,
+        closed_message: draftClosedMessage.trim(),
+        show_other_jobs: draftShowOtherJobs,
+      },
+      successMessage: "Pengaturan jadwal & kuota QR berhasil disimpan.",
+    });
+    if (ok) {
+      setShowScheduleEditor(false);
+    }
+  }
+
+  async function handleResetLimits() {
+    const ok = await patchJobIntake({
+      intake_settings: {
+        paused: false,
+        closes_at: "",
+        max_applicants: 0,
+      },
+      successMessage: "Batas tanggal & kuota QR direset. QR kini aktif kembali.",
+    });
+    if (ok) {
+      setShowScheduleEditor(false);
+    }
+  }
 
   async function uploadItems(itemsToProcess: QueueItem[]) {
     if (!job.id || itemsToProcess.length === 0) return;
@@ -394,7 +545,6 @@ export function JobIntakePanel({
       const dataUrl = await renderLabeledQrCardDataUrl({
         applyUrl,
         jobTitle: job.title,
-        companyName: "MegaPonsel",
       });
       if (!dataUrl) {
         showToast("Gagal membuat Kartu QR.", "error");
@@ -414,13 +564,22 @@ export function JobIntakePanel({
     }
   }
 
+  const statusPillClass =
+    intakeStatus.tone === "success"
+      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+      : intakeStatus.tone === "warning"
+        ? "bg-amber-50 text-amber-800 border-amber-200"
+        : intakeStatus.tone === "danger"
+          ? "bg-rose-50 text-rose-700 border-rose-200"
+          : "bg-zinc-100 text-zinc-700 border-zinc-200";
+
   return (
     <div className="space-y-4">
       <div className="border-b border-zinc-200 grid grid-cols-3 sm:flex gap-1">
         {(
           [
             ["link", "Link & QR", "Link & QR Drop CV", Link2],
-            ["files", "Upload CV", "Upload PDF / DOCX", Upload],
+            ["files", "Upload CV", "Upload CV", Upload],
             ["extension", "Glints / JobSt", "Glints & JobStreet", Puzzle],
           ] as const
         ).map(([key, mobileLabel, desktopLabel, Icon]) => (
@@ -459,7 +618,7 @@ export function JobIntakePanel({
           >
             <Upload className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
             <div className="text-sm font-semibold text-zinc-900">
-              Tarik &amp; lepas file CV (PDF / DOCX) ke sini
+              Tarik &amp; lepas file CV (PDF, DOCX, atau Foto JPG/PNG) ke sini
             </div>
             <div className="text-xs text-zinc-500 mt-1">
               atau klik untuk memilih hingga 50 file sekaligus (maks. 10 MB per
@@ -469,7 +628,7 @@ export function JobIntakePanel({
               type="file"
               multiple
               disabled={running}
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".pdf,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp"
               onChange={(e) => {
                 addFiles(e.target.files);
                 e.target.value = "";
@@ -567,13 +726,233 @@ export function JobIntakePanel({
 
       {tab === "link" && (
         <div className="space-y-4">
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-900">
+                    Status Penerimaan QR &amp; Link
+                  </span>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusPillClass}`}
+                  >
+                    {intakeStatus.badgeLabel}
+                  </span>
+                  {intakeStatus.deadlineLabel ? (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] text-zinc-700 font-medium">
+                      <CalendarClock className="h-3 w-3 text-zinc-500" />
+                      <span>Tutup: {intakeStatus.deadlineLabel}</span>
+                    </span>
+                  ) : null}
+                  {savedIntake.max_applicants > 0 ? (
+                    <span className="font-mono-num rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] text-zinc-700 font-medium">
+                      Kuota: {applicantCount} / {savedIntake.max_applicants}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Menghentikan atau menjeda QR hanya menutup CV baru yang masuk;
+                  pelamar yang sudah ada tetap dapat disaring.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {jobStatus === "active" && intakeStatus.accepting && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={savingIntake}
+                    onClick={() =>
+                      void patchJobIntake({
+                        intake_settings: { paused: true },
+                        successMessage:
+                          "Penerimaan QR dijeda sementara. Kotak screening tetap aktif.",
+                      })
+                    }
+                  >
+                    <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
+                    <span>Jeda QR</span>
+                  </Button>
+                )}
+
+                {intakeStatus.reason === "paused" && jobStatus === "active" && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={savingIntake}
+                    onClick={() =>
+                      void patchJobIntake({
+                        intake_settings: { paused: false },
+                        successMessage:
+                          "Penerimaan QR dibuka kembali dan siap menerima CV.",
+                      })
+                    }
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    <span>Buka Kembali QR</span>
+                  </Button>
+                )}
+
+                {(jobStatus === "closed" || jobStatus === "draft") && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={savingIntake}
+                    onClick={() =>
+                      void patchJobIntake({
+                        status: "active",
+                        intake_settings: { paused: false },
+                        successMessage: `Lowongan "${job.title}" diaktifkan kembali.`,
+                      })
+                    }
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    <span>Aktifkan Lowongan</span>
+                  </Button>
+                )}
+
+                <Button
+                  variant={showScheduleEditor ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setShowScheduleEditor((v) => !v)}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Atur Batas &amp; Kuota</span>
+                </Button>
+              </div>
+            </div>
+
+            {!intakeStatus.accepting && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 flex items-start gap-2 text-xs text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  {intakeStatus.reason === "paused"
+                    ? "QR Code saat ini sedang dijeda sementara. Pelamar yang memindai QR tidak bisa mengirim CV sebelum Anda klik Buka Kembali QR."
+                    : intakeStatus.reason === "deadline_passed"
+                      ? `Batas tanggal penerimaan (${intakeStatus.deadlineLongLabel}) sudah lewat. Ubah atau reset tanggal agar QR dapat menerima CV lagi.`
+                      : intakeStatus.reason === "quota_reached"
+                        ? `Kuota maksimal (${savedIntake.max_applicants} pelamar) sudah terpenuhi. Naikkan kuota atau reset batas bila masih ingin menerima CV.`
+                        : "Status lowongan saat ini tidak aktif sehingga pelamar tidak bisa mengirim CV lewat QR ini."}
+                </span>
+              </div>
+            )}
+
+            {showScheduleEditor && (
+              <form
+                onSubmit={handleSaveIntakeSettings}
+                className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-3 text-xs"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`qr-closes-${job.id}`}
+                      className="text-xs font-medium text-zinc-700 block"
+                    >
+                      Batas Tanggal Tutup Otomatis
+                    </label>
+                    <Input
+                      id={`qr-closes-${job.id}`}
+                      compact
+                      type="date"
+                      value={draftClosesAt}
+                      onChange={(e) => setDraftClosesAt(e.target.value)}
+                    />
+                    <p className="text-[11px] text-zinc-500">
+                      QR otomatis berhenti menerima CV setelah pukul 23:59 pada
+                      tanggal ini.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`qr-quota-${job.id}`}
+                      className="text-xs font-medium text-zinc-700 block"
+                    >
+                      Batas Kuota Pelamar
+                    </label>
+                    <Input
+                      id={`qr-quota-${job.id}`}
+                      compact
+                      type="number"
+                      min={0}
+                      max={100000}
+                      placeholder="0 = tanpa batas"
+                      value={draftMaxApplicants}
+                      onChange={(e) => setDraftMaxApplicants(e.target.value)}
+                    />
+                    <p className="text-[11px] text-zinc-500">
+                      Kosongkan atau isi 0 jika tidak ada batasan jumlah CV.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`qr-closed-msg-${job.id}`}
+                    className="text-xs font-medium text-zinc-700 block"
+                  >
+                    Pesan Tambahan Saat Ditutup (Opsional)
+                  </label>
+                  <Input
+                    id={`qr-closed-msg-${job.id}`}
+                    compact
+                    maxLength={400}
+                    value={draftClosedMessage}
+                    onChange={(e) => setDraftClosedMessage(e.target.value)}
+                    placeholder="Kosongkan untuk menampilkan pesan standar otomatis..."
+                  />
+                </div>
+
+                <label className="flex items-start gap-2 cursor-pointer text-xs text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={draftShowOtherJobs}
+                    onChange={(e) => setDraftShowOtherJobs(e.target.checked)}
+                    className="mt-0.5 rounded accent-zinc-900"
+                  />
+                  <span>
+                    Tampilkan daftar lowongan aktif lain pada halaman tutup jika
+                    pelamar telat memindai QR
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-100">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={savingIntake}
+                    onClick={() => void handleResetLimits()}
+                  >
+                    Reset Batas
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={savingIntake}
+                      onClick={() => setShowScheduleEditor(false)}
+                    >
+                      Tutup
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" loading={savingIntake}>
+                      Simpan Pengaturan QR
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-zinc-900">
               Bagikan Link &amp; QR Drop CV
             </h2>
             <p className="text-xs text-zinc-500">
               Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar cukup
-              unggah file CV (PDF atau DOCX) tanpa mengisi formulir panjang.
+              unggah file CV (PDF, DOCX, atau foto JPG/PNG) tanpa mengisi formulir
+              panjang.
             </p>
           </div>
 
