@@ -837,7 +837,7 @@ export function GlobalCandidatesClient({
                 <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
                   <Star className="h-3.5 w-3.5 text-amber-500" />
                   <span>
-                    Ringkasan Scorecard Interview ({personScorecards.length})
+                    Ringkasan Penilaian Interview ({personScorecards.length})
                   </span>
                 </div>
                 <div className="space-y-2">

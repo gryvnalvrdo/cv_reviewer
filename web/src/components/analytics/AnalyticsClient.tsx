@@ -105,7 +105,7 @@ export function AnalyticsClient({
         <EmptyState
           icon={<BarChart3 className="h-6 w-6" />}
           title="Belum ada data pelamar untuk dianalisis"
-          description="Pilih filter lowongan lain atau tarik pelamar terlebih dahulu dari Glints, JobStreet, PDF, maupun Smart Apply Link."
+          description="Pilih filter lowongan lain atau bagikan Link & QR Drop CV agar pelamar mulai masuk."
         />
       ) : (
         <>

@@ -2452,6 +2452,7 @@ export function ScreeningWorkspace({
           candidates={filtered}
           jobTitle={job.title}
           highlightKeywords={highlightKeywords}
+          waSettings={waSettings}
           onToggleShortlist={handleToggleShortlist}
           onChangeStage={handleChangeStage}
           onToggleTalentPool={handleToggleTalentPool}
@@ -2723,7 +2724,7 @@ export function ScreeningWorkspace({
                             title={`Syarat wajib belum terpenuhi: ${(c.failedRequiredLabels || []).join(", ")}`}
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-rose-100 text-rose-800 border border-rose-200"
                           >
-                            Gagal Wajib
+                            Kurang Syarat Wajib
                           </span>
                         ) : null}
                         {Boolean(c.cv_file_path) &&

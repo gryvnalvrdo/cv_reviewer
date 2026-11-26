@@ -293,17 +293,11 @@ export function JobsBoardClient({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
-          <Link href="/import" className="w-full sm:w-auto">
-            <Button variant="secondary" size="md" className="w-full sm:w-auto">
-              <Upload className="h-4 w-4" strokeWidth={1.75} />
-              <span>Tambah CV</span>
-            </Button>
-          </Link>
+        <div className="flex items-center justify-end w-full sm:w-auto shrink-0">
           <Button
             variant="primary"
             size="md"
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto justify-center"
             onClick={() => {
               setEditingJob(null);
               setModalOpen(true);

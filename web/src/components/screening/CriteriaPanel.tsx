@@ -116,7 +116,7 @@ export function CriteriaPanel({
   async function handleSavePreset() {
     const trimmed = presetName.trim();
     if (trimmed.length < 2) {
-      onNotify?.("Nama preset minimal 2 karakter.", "error");
+      onNotify?.("Nama template minimal 2 karakter.", "error");
       return;
     }
     setSavingPreset(true);
@@ -128,7 +128,7 @@ export function CriteriaPanel({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.preset) {
-        onNotify?.(data?.error || "Gagal menyimpan preset.", "error");
+        onNotify?.(data?.error || "Gagal menyimpan template syarat.", "error");
         return;
       }
       const saved = data.preset as ScreeningPresetRecord;
@@ -140,7 +140,7 @@ export function CriteriaPanel({
       setSelectedPresetId(saved.id);
       setPresetName("");
       setSavePresetOpen(false);
-      onNotify?.(`Preset "${saved.name}" tersimpan.`, "success");
+      onNotify?.(`Template syarat "${saved.name}" tersimpan.`, "success");
     } catch {
       onNotify?.("Gagal menghubungi server.", "error");
     } finally {
@@ -158,12 +158,12 @@ export function CriteriaPanel({
       );
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        onNotify?.(data?.error || "Gagal menghapus preset.", "error");
+        onNotify?.(data?.error || "Gagal menghapus template syarat.", "error");
         return;
       }
       setPresets((prev) => prev.filter((p) => p.id !== selectedPresetId));
       setSelectedPresetId("");
-      onNotify?.("Preset dihapus.", "success");
+      onNotify?.("Template syarat dihapus.", "success");
     } catch {
       onNotify?.("Gagal menghubungi server.", "error");
     } finally {
@@ -347,11 +347,14 @@ export function CriteriaPanel({
                     const found = presets.find((p) => p.id === nextId);
                     if (found) {
                       onChange(mergeCriteria(found.criteria));
-                      onNotify?.(`Preset "${found.name}" diterapkan.`, "info");
+                      onNotify?.(
+                        `Template syarat "${found.name}" diterapkan.`,
+                        "info"
+                      );
                     }
                   }}
                 >
-                  <option value="">Terapkan Preset...</option>
+                  <option value="">Pilih Template Syarat...</option>
                   {presets.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -364,8 +367,8 @@ export function CriteriaPanel({
                   variant="ghost"
                   size="icon"
                   disabled={deletingPreset}
-                  aria-label="Hapus preset terpilih"
-                  title="Hapus preset terpilih"
+                  aria-label="Hapus template terpilih"
+                  title="Hapus template terpilih"
                   onClick={() => void handleDeletePreset()}
                 >
                   <Trash2 className="h-3.5 w-3.5 text-rose-600" />
@@ -377,7 +380,7 @@ export function CriteriaPanel({
                 onClick={() => setSavePresetOpen((v) => !v)}
               >
                 <Bookmark className="h-3.5 w-3.5" />
-                <span>Simpan Preset</span>
+                <span>Simpan Template</span>
               </Button>
               {jobId ? (
                 <Button
@@ -403,7 +406,7 @@ export function CriteriaPanel({
                   compact
                   value={presetName}
                   onChange={(e) => setPresetName(e.target.value)}
-                  placeholder="Nama preset, mis. Finance Cabang"
+                  placeholder="Nama template, mis. Finance Cabang"
                   className="sm:w-52"
                 />
                 <Button
@@ -717,7 +720,8 @@ export function CriteriaPanel({
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
-                    3. Skill / Software (dukung &quot;/&quot; untuk OR)
+                    3. Skill / Software (pakai &quot;/&quot; jika boleh salah
+                    satu)
                   </label>
                   <div className="flex items-center gap-1">
                     {renderRequiredToggle("skill")}
@@ -741,8 +745,8 @@ export function CriteriaPanel({
                     updateField("skill_mode", e.target.value as "all" | "any")
                   }
                 >
-                  <option value="all">AND (Wajib Ada Semua Skill)</option>
-                  <option value="any">OR (Cukup Ada Salah Satu)</option>
+                  <option value="all">Wajib punya semua skill</option>
+                  <option value="any">Cukup punya salah satu skill</option>
                 </Select>
               </div>
 

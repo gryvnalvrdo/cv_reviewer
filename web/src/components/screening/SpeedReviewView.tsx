@@ -28,6 +28,11 @@ import { isExternalJobPortal } from "@/lib/constants";
 import { buildCandidateMetaLine } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
+import {
+  buildWhatsAppUrl,
+  DEFAULT_WA_SETTINGS,
+  type WorkspaceWaSettings,
+} from "@/lib/wa-templates";
 
 interface LastActionSnapshot {
   candidateId: string;
@@ -60,6 +65,7 @@ export function SpeedReviewView({
   candidates,
   jobTitle,
   highlightKeywords,
+  waSettings = DEFAULT_WA_SETTINGS,
   onToggleShortlist,
   onChangeStage,
   onToggleTalentPool,
@@ -70,6 +76,7 @@ export function SpeedReviewView({
   candidates: ScoredCandidate[];
   jobTitle: string;
   highlightKeywords: string[];
+  waSettings?: WorkspaceWaSettings;
   onToggleShortlist: (id: string, next: boolean) => Promise<void>;
   onChangeStage: (
     id: string,
@@ -398,9 +405,11 @@ export function SpeedReviewView({
 
   const normalizedPhone = normalizePhone(active.phone);
   const waHref = normalizedPhone
-    ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(
-        `Halo ${active.nama}, kami dari tim HR ingin mengundang Anda ke tahap interview untuk posisi ${jobTitle}. Apakah Anda bersedia?`
-      )}`
+    ? buildWhatsAppUrl(
+        normalizedPhone,
+        `Halo ${active.nama}, kami dari ${waSettings.company_name} ingin mengundang Anda ke tahap interview untuk posisi ${jobTitle}. Apakah Anda bersedia?`,
+        "app"
+      )
     : null;
 
   return (
@@ -487,7 +496,7 @@ export function SpeedReviewView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <aside className="lg:col-span-3 lg:sticky lg:top-16 rounded-xl border border-zinc-200 bg-white overflow-hidden">
+        <aside className="lg:col-span-3 lg:sticky lg:top-4 rounded-xl border border-zinc-200 bg-white overflow-hidden">
           <div className="p-2.5 border-b border-zinc-200 bg-zinc-50 flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
@@ -520,7 +529,7 @@ export function SpeedReviewView({
             ref={railScrollRef}
             className={`${
               mobileQueueOpen ? "block max-h-64 overflow-y-auto" : "hidden"
-            } lg:block divide-y divide-zinc-100 lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto custom-scroll`}
+            } lg:block divide-y divide-zinc-100 lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto custom-scroll`}
           >
             {visibleRail.map((c, idx) => {
               const isSelected = c.id === active.id;
@@ -622,13 +631,13 @@ export function SpeedReviewView({
             </div>
           </div>
 
-          <div className="sticky top-14 lg:top-16 z-20 -mx-4 sm:-mx-5 px-4 sm:px-5 py-2.5 bg-white/95 backdrop-blur-xs border-b border-zinc-200 flex flex-wrap items-center gap-2">
+          <div className="sticky top-14 lg:top-0 z-20 -mx-4 sm:-mx-5 px-4 sm:px-5 py-2.5 bg-white border-b border-zinc-200 shadow-2xs flex flex-wrap items-center gap-2">
             <button
               type="button"
               title={
                 active.shortlisted
-                  ? "Klik atau tekan S lagi untuk membatalkan Shortlist"
-                  : "Tandai Shortlist (S)"
+                  ? "Klik atau tekan S untuk membatalkan Shortlist"
+                  : "Tandai Shortlist (atau tekan tombol S)"
               }
               onClick={() => void decide("shortlist")}
               className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
@@ -645,7 +654,7 @@ export function SpeedReviewView({
                 }`}
               />
               <span>
-                {active.shortlisted ? "Shortlisted (S)" : "Shortlist (S)"}
+                {active.shortlisted ? "Shortlisted" : "Shortlist"}
               </span>
             </button>
 
@@ -653,8 +662,8 @@ export function SpeedReviewView({
               type="button"
               title={
                 active.stage === "interview"
-                  ? "Klik atau tekan I lagi untuk kembali ke tahap sebelumnya"
-                  : "Pindah ke Interview (I)"
+                  ? "Klik atau tekan I untuk kembali ke tahap sebelumnya"
+                  : "Pindah ke Interview (atau tekan tombol I)"
               }
               onClick={() => void decide("interview")}
               className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
@@ -664,7 +673,7 @@ export function SpeedReviewView({
               }`}
             >
               <MessageCircle className="h-3.5 w-3.5 text-sky-600" />
-              <span>Interview (I)</span>
+              <span>Interview</span>
             </button>
 
             <button
@@ -689,8 +698,8 @@ export function SpeedReviewView({
               type="button"
               title={
                 active.stage === "rejected"
-                  ? "Klik atau tekan R lagi untuk kembali ke tahap sebelumnya"
-                  : "Tolak kandidat (R)"
+                  ? "Klik atau tekan R untuk kembali ke tahap sebelumnya"
+                  : "Tolak kandidat (atau tekan tombol R)"
               }
               onClick={() => void decide("reject")}
               className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
@@ -706,15 +715,15 @@ export function SpeedReviewView({
                     : "text-rose-500"
                 }`}
               />
-              <span>Tolak (R)</span>
+              <span>Tolak</span>
             </button>
 
             <button
               type="button"
               title={
                 active.talent_pool
-                  ? "Klik atau tekan T lagi untuk keluar dari Talent Pool"
-                  : "Simpan ke Talent Pool (T)"
+                  ? "Klik atau tekan T untuk keluar dari Talent Pool"
+                  : "Simpan sebagai cadangan untuk lowongan lain (atau tekan tombol T)"
               }
               onClick={() => void decide("talent_pool")}
               className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
@@ -730,7 +739,7 @@ export function SpeedReviewView({
                     : "text-zinc-500"
                 }`}
               />
-              <span>Talent Pool (T)</span>
+              <span>Talent Pool</span>
             </button>
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -821,7 +830,7 @@ export function SpeedReviewView({
                 {active.ai_summary ? (
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
-                      Ringkasan AI CV Parser
+                      Ringkasan Otomatis CV
                     </div>
                     <p className="text-xs text-zinc-800 leading-relaxed">
                       {active.ai_summary}
@@ -843,7 +852,7 @@ export function SpeedReviewView({
             if (cvUrl && reviewView === "split") {
               return (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                  <div className="xl:col-span-6 space-y-2 xl:sticky xl:top-32">
+                  <div className="xl:col-span-6 space-y-2 xl:sticky xl:top-16">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-zinc-700">
                         Lampiran Dokumen CV (PDF)
@@ -861,7 +870,7 @@ export function SpeedReviewView({
                     <iframe
                       src={`${cvUrl}#navpanes=0&view=FitH`}
                       title={`PDF ${active.nama}`}
-                      className="w-full h-[60vh] xl:h-[calc(100vh-14rem)] rounded-lg border border-zinc-200 bg-zinc-50"
+                      className="w-full h-[60vh] xl:h-[calc(100vh-8.5rem)] rounded-lg border border-zinc-200 bg-zinc-50"
                     />
                   </div>
                   <div className="xl:col-span-6">{detailsBlock}</div>

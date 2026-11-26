@@ -584,14 +584,17 @@ export function CandidateDrawer({
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Gagal menyimpan scorecard.", "error");
+        showToast(
+          data.error || "Gagal menyimpan penilaian interview.",
+          "error"
+        );
         return;
       }
       setScorecards((prev) => [
         data.scorecard,
         ...prev.filter((s) => s.reviewer_id !== data.scorecard.reviewer_id),
       ]);
-      showToast("Scorecard interview tersimpan.", "success");
+      showToast("Penilaian interview tersimpan.", "success");
     } catch {
       showToast("Gagal menghubungi server.", "error");
     } finally {
@@ -1296,7 +1299,7 @@ export function CandidateDrawer({
             {candidate.ai_summary ? (
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
-                  Ringkasan AI CV Parser
+                  Ringkasan Otomatis CV
                 </div>
                 <p className="text-xs text-zinc-800 leading-relaxed">
                   {candidate.ai_summary}
@@ -1476,7 +1479,7 @@ export function CandidateDrawer({
               <div className="py-12 text-center text-xs text-zinc-500 space-y-3">
                 <FileText className="h-8 w-8 mx-auto text-zinc-300" />
                 <p>
-                  Kandidat ini berasal dari scrape profil{" "}
+                  Kandidat ini berasal dari profil{" "}
                   {PLATFORM_META[candidate.source_platform]?.label} tanpa
                   lampiran file PDF.
                 </p>
@@ -1896,7 +1899,7 @@ export function CandidateDrawer({
             >
               <div className="flex items-center justify-between">
                 <div className="text-xs font-semibold text-zinc-900">
-                  Scorecard Penilaian Interview (Skala 1 sampai 5)
+                  Penilaian Interview (Skala 1 sampai 5)
                 </div>
                 {avgScorecard ? (
                   <span className="font-mono-num text-xs font-bold text-zinc-900 bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-full">
@@ -1907,8 +1910,7 @@ export function CandidateDrawer({
 
               {scoreNeedsMigration ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  Jalankan migrasi SQL Fase 2 untuk mengaktifkan Scorecard
-                  Interview.
+                  Fitur penilaian interview belum aktif pada sistem ini.
                 </div>
               ) : (
                 <>
@@ -1976,7 +1978,7 @@ export function CandidateDrawer({
                       size="sm"
                       loading={savingScorecard}
                     >
-                      Simpan Scorecard
+                      Simpan Penilaian
                     </Button>
                   </div>
 
