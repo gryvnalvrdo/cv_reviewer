@@ -492,8 +492,11 @@ export async function parseCvDocument(input: {
 }): Promise<{ data: ParsedCvData; usedAi: boolean }> {
   let plainText = "";
   if (input.ext === "docx") {
-    const res = await mammoth.extractRawText({ buffer: input.buffer });
-    plainText = cleanExtractedText(res.value || "").slice(0, 24000);
+    try {
+      const res = await mammoth.extractRawText({ buffer: input.buffer });
+      plainText = cleanExtractedText(res.value || "").slice(0, 24000);
+    } catch {
+    }
   } else {
     plainText = await extractPdfPlainText(input.buffer);
   }

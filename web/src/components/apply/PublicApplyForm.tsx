@@ -42,6 +42,48 @@ export function PublicApplyForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [submitted, setSubmitted] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  async function handlePickCvFile(picked: File | null) {
+    if (!picked) return;
+    if (picked.size === 0) {
+      setErrorMsg("File CV kosong. Silakan pilih file lain.");
+      return;
+    }
+    if (picked.size > 5 * 1024 * 1024) {
+      setErrorMsg("Ukuran file CV maksimal 5 MB.");
+      return;
+    }
+    const lowerName = picked.name.toLowerCase();
+    const isPdf =
+      lowerName.endsWith(".pdf") || picked.type === "application/pdf";
+    const isDocx =
+      lowerName.endsWith(".docx") ||
+      picked.type ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (!isPdf && !isDocx) {
+      setErrorMsg("Hanya file PDF atau DOCX yang diperbolehkan.");
+      return;
+    }
+
+    try {
+      const bytes = await picked.arrayBuffer();
+      const stableFile = new File([bytes], picked.name, {
+        type:
+          picked.type ||
+          (isPdf
+            ? "application/pdf"
+            : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+      });
+      setCvFile(stableFile);
+      setErrorMsg(null);
+    } catch {
+      setCvFile(null);
+      setErrorMsg(
+        "File tidak dapat dibaca dari perangkat. Simpan file CV ke penyimpanan lokal lalu pilih ulang."
+      );
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -86,14 +128,31 @@ export function PublicApplyForm({
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { ok?: boolean; error?: string } | null = null;
+      try {
+        data = rawText
+          ? (JSON.parse(rawText) as { ok?: boolean; error?: string })
+          : null;
+      } catch {
+        data = null;
+      }
       if (!res.ok) {
-        setErrorMsg(data.error || "Gagal mengirim lamaran.");
+        setErrorMsg(
+          data?.error ||
+            (res.status === 413
+              ? "Ukuran file CV terlalu besar (maks. 5 MB)."
+              : res.status === 504
+                ? "Waktu pemrosesan CV habis. Silakan coba kirim ulang."
+                : `Gagal mengirim lamaran (HTTP ${res.status}). Silakan coba lagi.`)
+        );
         return;
       }
       setSubmitted(true);
     } catch {
-      setErrorMsg("Koneksi gagal. Silakan coba beberapa saat lagi.");
+      setErrorMsg(
+        "Koneksi gagal atau terputus saat mengunggah CV. Pastikan internet stabil lalu coba lagi."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -190,6 +249,18 @@ export function PublicApplyForm({
             aria-hidden="true"
           />
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(e) => {
+              const picked = e.target.files?.[0] || null;
+              void handlePickCvFile(picked);
+              e.target.value = "";
+            }}
+            className="hidden"
+          />
+
           {quickCvOnly ? (
             <div className="space-y-4">
               <div className="space-y-1">
@@ -220,8 +291,8 @@ export function PublicApplyForm({
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => setCvFile(null)}
-                    aria-label="Hapus file CV"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Ganti file CV"
                     className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -229,17 +300,16 @@ export function PublicApplyForm({
                   </button>
                 </div>
               ) : (
-                <label
+                <button
+                  type="button"
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const dropped = e.dataTransfer.files?.[0];
-                    if (dropped) {
-                      setCvFile(dropped);
-                      setErrorMsg(null);
-                    }
+                    const dropped = e.dataTransfer.files?.[0] || null;
+                    void handlePickCvFile(dropped);
                   }}
-                  className="block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-8 text-center cursor-pointer"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-8 text-center cursor-pointer"
                 >
                   <FileUp className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
                   <div className="text-sm font-semibold text-zinc-900">
@@ -248,17 +318,7 @@ export function PublicApplyForm({
                   <div className="text-xs text-zinc-500 mt-1">
                     atau klik untuk memilih file PDF / DOCX (maks. 5 MB)
                   </div>
-                  <input
-                    type="file"
-                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    onChange={(e) => {
-                      const picked = e.target.files?.[0] || null;
-                      setCvFile(picked);
-                      if (picked) setErrorMsg(null);
-                    }}
-                    className="hidden"
-                  />
-                </label>
+                </button>
               )}
 
               <Button
@@ -440,20 +500,18 @@ export function PublicApplyForm({
             <label className="text-xs font-medium text-zinc-700 block">
               Upload CV (PDF atau DOCX, maks. 5 MB)
             </label>
-            <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 p-4 text-xs text-zinc-600 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 p-4 text-xs text-zinc-600 cursor-pointer"
+            >
               <FileUp className="h-4 w-4 text-zinc-700" />
               <span>
                 {cvFile
                   ? `${cvFile.name} (${(cvFile.size / 1024).toFixed(0)} KB)`
                   : "Klik untuk memilih file CV Anda"}
               </span>
-              <input
-                type="file"
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(e) => setCvFile(e.target.files?.[0] || null)}
-                className="hidden"
-              />
-            </label>
+            </button>
           </div>
 
               <Button
