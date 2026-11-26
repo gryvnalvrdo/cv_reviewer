@@ -569,81 +569,118 @@ export function JobIntakePanel({
         <div className="space-y-4">
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-zinc-900">
-              Bagikan Link &amp; QR Drop CV (Tautan Acak Aman)
+              Bagikan Link &amp; QR Drop CV
             </h2>
             <p className="text-xs text-zinc-500">
-              URL memakai kode acak tanpa nama lowongan agar pelamar hanya bisa
-              mengirim CV tanpa menebak posisi lain. Tautan pada tombol Salin
-              Link, daftar Lowongan, dan QR Code kini selalu konsisten dan cukup
-              unggah CV (PDF atau DOCX) saja.
+              Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar cukup
+              unggah file CV (PDF atau DOCX) tanpa mengisi formulir panjang.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-            <div className="md:col-span-8 space-y-3.5">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <Input
-                  readOnly
-                  value={applyUrl}
-                  aria-label="URL Drop CV lamaran"
-                  className="font-mono-num text-xs bg-zinc-50"
-                />
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-                  <Button variant="primary" size="md" onClick={copyApplyLink}>
-                    {copiedLink ? (
-                      <Check className="h-4 w-4" />
-                    ) : (
-                      <Copy className="h-4 w-4" />
-                    )}
-                    <span>{copiedLink ? "Tersalin" : "Salin Link"}</span>
-                  </Button>
-                  <Link href={applyPath} target="_blank">
-                    <Button variant="secondary" size="md" title="Buka Halaman">
-                      <ExternalLink className="h-4 w-4" />
-                      <span>Buka</span>
-                    </Button>
-                  </Link>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+            <div className="md:col-span-7 flex flex-col gap-3.5">
+              <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-900">
+                    Tautan Drop CV
+                  </span>
+                  <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
+                    Kode Acak Aman
+                  </span>
                 </div>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <Input
+                    readOnly
+                    value={applyUrl}
+                    aria-label="URL Drop CV lamaran"
+                    className="font-mono-num text-xs bg-zinc-50"
+                  />
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="primary"
+                      size="md"
+                      className="w-full sm:w-auto justify-center"
+                      onClick={copyApplyLink}
+                    >
+                      {copiedLink ? (
+                        <Check className="h-4 w-4" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                      <span>{copiedLink ? "Tersalin" : "Salin Link"}</span>
+                    </Button>
+                    <Link
+                      href={applyPath}
+                      target="_blank"
+                      className="w-full sm:w-auto"
+                    >
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        className="w-full sm:w-auto justify-center"
+                        title="Buka Halaman"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        <span>Buka</span>
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Cocok dibagikan ke WhatsApp, Instagram, LinkedIn, atau bio
+                  media sosial.
+                </p>
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-800">
-                    Contoh Caption Siap Pakai
-                  </span>
-                  <Button variant="secondary" size="sm" onClick={copyCaption}>
-                    {copiedCaption ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>Salin Teks</span>
-                  </Button>
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-800">
+                      Contoh Caption Siap Pakai
+                    </span>
+                    <Button variant="secondary" size="sm" onClick={copyCaption}>
+                      {copiedCaption ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedCaption ? "Tersalin" : "Salin Teks"}</span>
+                    </Button>
+                  </div>
+                  <pre className="whitespace-pre-wrap text-xs text-zinc-700 font-sans leading-relaxed">
+                    {sampleCaption}
+                  </pre>
                 </div>
-                <pre className="whitespace-pre-wrap text-xs text-zinc-700 font-sans">
-                  {sampleCaption}
-                </pre>
+
+                <p className="pt-2.5 border-t border-zinc-200/80 text-[11px] text-zinc-500 leading-relaxed">
+                  Pelamar yang masuk melalui tautan atau QR ini otomatis
+                  tercatat di{" "}
+                  <strong className="text-zinc-800">{job.title}</strong> dan
+                  langsung dinilai oleh mesin screening.
+                </p>
               </div>
             </div>
 
-            <div className="md:col-span-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 flex flex-col items-center text-center gap-3">
-              <div className="space-y-0.5">
+            <div className="md:col-span-5 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 flex flex-col items-center justify-between text-center gap-3.5">
+              <div className="space-y-0.5 max-w-full">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
                   <QrCode className="h-3.5 w-3.5 text-zinc-700" />
                   <span>QR Code Drop CV</span>
                 </div>
-                <div className="text-[11px] text-zinc-500">Drop CV Resmi</div>
+                <div className="text-[11px] text-zinc-500 truncate max-w-full">
+                  Drop CV Resmi · {job.title}
+                </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-200 bg-white p-2.5 flex items-center justify-center">
+              <div className="rounded-xl border border-zinc-200 bg-white p-3 flex items-center justify-center shadow-2xs">
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
                     alt={`QR Code ${job.title}`}
-                    className="w-40 h-40 rounded"
+                    className="w-44 h-44 rounded"
                   />
                 ) : (
-                  <div className="w-40 h-40 flex items-center justify-center text-[11px] text-zinc-400">
+                  <div className="w-44 h-44 flex items-center justify-center text-[11px] text-zinc-400">
                     Membuat QR...
                   </div>
                 )}
@@ -680,12 +717,6 @@ export function JobIntakePanel({
             jobTitle={job.title}
             publicApplyCode={publicApplyCode}
           />
-
-          <p className="text-[11px] text-zinc-500 leading-relaxed">
-            Pelamar yang masuk melalui tautan atau QR ini otomatis tercatat di{" "}
-            <strong className="text-zinc-800">{job.title}</strong> dan langsung
-            dinilai oleh mesin screening.
-          </p>
         </div>
       )}
 
