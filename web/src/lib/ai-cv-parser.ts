@@ -412,11 +412,10 @@ export function deterministicFallbackFromText(
       )
     )
     .slice(0, 16);
-  const pengalamanKerja = (
-    structuredWork ||
-    expFallbackLines.join("\n") ||
-    text
-  ).slice(0, 4500);
+  const pengalamanKerja = trimAtWordBoundary(
+    structuredWork || expFallbackLines.join("\n") || text,
+    4500
+  );
 
   const cleanFilename = filename
     .replace(/\.(pdf|docx)$/i, "")
@@ -463,6 +462,10 @@ export function deterministicFallbackFromText(
         ? "CV terbaca oleh sistem dari dokumen yang diunggah."
         : "Dokumen berupa scan gambar tanpa teks atau format belum terbaca otomatis.";
 
+  const rawAbout = sections.summary
+    ? normalizeProseParagraphs(sections.summary)
+    : extractIntroFromHeader(sections.header);
+
   return {
     nama: fallbackName.slice(0, 120),
     email: emailMatch ? emailMatch[0] : "",
@@ -474,15 +477,117 @@ export function deterministicFallbackFromText(
     pengalaman_raw:
       expYears > 0 ? `${expYears} tahun pengalaman` : "",
     pengalaman_tahun: expYears,
-    tentang_saya: (sections.summary || text).slice(0, 1500),
+    tentang_saya: trimAtWordBoundary(rawAbout, 1500),
     pengalaman_kerja: pengalamanKerja,
-    pendidikan: pendidikanText,
+    pendidikan: trimAtWordBoundary(pendidikanText, 1500),
     skills_list: skillsList,
     preferensi_kerja: "",
-    sertifikat: sections.certificates.slice(0, 1500),
-    organisasi: sections.organizations.slice(0, 1500),
+    sertifikat: trimAtWordBoundary(sections.certificates, 1500),
+    organisasi: trimAtWordBoundary(sections.organizations, 1500),
     ai_summary: summaryText,
   };
+}
+
+function trimAtWordBoundary(value: string, maxLen: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  const sliced = trimmed.slice(0, maxLen);
+  const lastBreak = Math.max(
+    sliced.lastIndexOf(" "),
+    sliced.lastIndexOf("\n")
+  );
+  if (lastBreak > Math.floor(maxLen * 0.6)) {
+    return sliced.slice(0, lastBreak).trimEnd();
+  }
+  return sliced.trimEnd();
+}
+
+function normalizeProseParagraphs(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+
+  const joined: string[] = [];
+  for (const line of lines) {
+    if (joined.length === 0) {
+      joined.push(line);
+      continue;
+    }
+    const prev = joined[joined.length - 1];
+    const startsBullet = /^[\u2022\u25CF\u25CB\-*]/.test(line);
+    if (startsBullet || /[:;]$/.test(prev)) {
+      joined.push(line);
+    } else if (/[.!?]$/.test(prev) && line.length < 40) {
+      joined.push(line);
+    } else {
+      joined[joined.length - 1] = `${prev} ${line}`;
+    }
+  }
+  return joined.join("\n\n").trim();
+}
+
+function extractIntroFromHeader(headerText: string): string {
+  if (!headerText.trim()) return "";
+  const lines = headerText
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  const proseLines: string[] = [];
+  let inProse = false;
+
+  for (const line of lines) {
+    const isContactOrMeta =
+      /[@]|https?:\/\/|linkedin\.com|github\.com|wa\.me|\+62|\b08\d{7,}/i.test(
+        line
+      ) ||
+      (line.includes("|") && line.length < 90);
+
+    if (!inProse) {
+      if (isContactOrMeta) continue;
+      const wordCount = line.split(/\s+/).length;
+      const hasLower = /[a-z]/.test(line);
+      const looksLikeSentence =
+        hasLower &&
+        (line.length >= 38 ||
+          wordCount >= 6 ||
+          (/[.,]/.test(line) && wordCount >= 4));
+      if (!looksLikeSentence) continue;
+      inProse = true;
+    } else if (isContactOrMeta && proseLines.length > 0) {
+      break;
+    }
+
+    proseLines.push(line);
+  }
+
+  return normalizeProseParagraphs(proseLines.join("\n"));
+}
+
+async function extractCvPlainText(input: {
+  buffer: Buffer;
+  ext: "pdf" | "docx";
+}): Promise<string> {
+  if (input.ext === "docx") {
+    try {
+      const res = await mammoth.extractRawText({ buffer: input.buffer });
+      return cleanExtractedText(res.value || "").slice(0, 24000);
+    } catch {
+      return "";
+    }
+  }
+  return extractPdfPlainText(input.buffer);
+}
+
+export async function extractQuickCvPreview(input: {
+  buffer: Buffer;
+  ext: "pdf" | "docx";
+  filename: string;
+}): Promise<ParsedCvData> {
+  const plainText = await extractCvPlainText(input);
+  return deterministicFallbackFromText(plainText, input.filename);
 }
 
 export async function parseCvDocument(input: {
@@ -490,16 +595,7 @@ export async function parseCvDocument(input: {
   ext: "pdf" | "docx";
   filename: string;
 }): Promise<{ data: ParsedCvData; usedAi: boolean }> {
-  let plainText = "";
-  if (input.ext === "docx") {
-    try {
-      const res = await mammoth.extractRawText({ buffer: input.buffer });
-      plainText = cleanExtractedText(res.value || "").slice(0, 24000);
-    } catch {
-    }
-  } else {
-    plainText = await extractPdfPlainText(input.buffer);
-  }
+  const plainText = await extractCvPlainText(input);
 
   const hasGatewayAuth = Boolean(
     process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN

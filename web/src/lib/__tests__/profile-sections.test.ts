@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { deterministicFallbackFromText } from "../ai-cv-parser";
 import { resolveCleanEducationField } from "../format";
 import {
   cleanAboutText,
@@ -273,5 +274,37 @@ Immediately
       profil_lengkap_raw: "",
     });
     assert.equal(normal, "S1 Akuntansi\nUniversitas Hasanuddin\n2018 - 2022");
+  });
+
+  it("extracts intro bio without leaking PENGALAMAN KERJA into tentang_saya or slicing mid-word", () => {
+    const rawCv = `
+SYAHRUL RAMADHAN
+Kota Makassar · +62 812-3456-7890 · syahrul@example.com
+linkedin.com/in/syahrul-ramadhan | github.com/syahrul
+
+Mahasiswa Informatika yang memiliki pengalaman dalam pengembangan backend,
+aplikasi web, serta pengelolaan infrastruktur dan deployment aplikasi.
+Menguasai dasar pengembangan REST API menggunakan Golang, pengelolaan database PostgreSQL dan MySQL.
+
+PENGALAMAN KERJA
+PT Kota Cloud Indonesia - Kota Makassar
+Backend Engineer
+Mei 2025 - Mei 2026
+Bertanggung jawab dalam pengembangan layanan backend berbasis Golang dan perancangan REST API.
+
+PLN UP3 Makassar Selatan
+Administrasi Konstruksi
+Oktober 2025 - Desember 2025
+Melaksanakan kegiatan administrasi proyek dan pelaporan lapangan.
+`;
+
+    const parsed = deterministicFallbackFromText(rawCv, "CV_Syahrul.pdf");
+    assert.equal(parsed.nama, "SYAHRUL RAMADHAN");
+    assert.match(parsed.tentang_saya, /pengembangan backend/i);
+    assert.match(parsed.tentang_saya, /PostgreSQL dan MySQL/i);
+    assert.doesNotMatch(parsed.tentang_saya, /PENGALAMAN KERJA/i);
+    assert.doesNotMatch(parsed.tentang_saya, /PT Kota Cloud/i);
+    assert.doesNotMatch(parsed.tentang_saya, /Backend Engineer/i);
+    assert.match(parsed.pengalaman_kerja, /PT Kota Cloud Indonesia/i);
   });
 });

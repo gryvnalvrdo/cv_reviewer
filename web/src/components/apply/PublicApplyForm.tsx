@@ -43,6 +43,42 @@ export function PublicApplyForm({
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [submitted, setSubmitted] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const cvBytesRef = React.useRef<ArrayBuffer | null>(null);
+
+  function detectMagicKind(bytes: ArrayBuffer): "pdf" | "docx" | null {
+    const view = new Uint8Array(bytes.slice(0, 5));
+    if (
+      view.length >= 5 &&
+      view[0] === 0x25 &&
+      view[1] === 0x50 &&
+      view[2] === 0x44 &&
+      view[3] === 0x46 &&
+      view[4] === 0x2d
+    ) {
+      return "pdf";
+    }
+    if (
+      view.length >= 4 &&
+      view[0] === 0x50 &&
+      view[1] === 0x4b &&
+      view[2] === 0x03 &&
+      view[3] === 0x04
+    ) {
+      return "docx";
+    }
+    return null;
+  }
+
+  function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const chunkSize = 8192;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...slice);
+    }
+    return btoa(binary);
+  }
 
   async function handlePickCvFile(picked: File | null) {
     if (!picked) return;
@@ -50,39 +86,53 @@ export function PublicApplyForm({
       setErrorMsg("File CV kosong. Silakan pilih file lain.");
       return;
     }
-    if (picked.size > 5 * 1024 * 1024) {
-      setErrorMsg("Ukuran file CV maksimal 5 MB.");
-      return;
-    }
-    const lowerName = picked.name.toLowerCase();
-    const isPdf =
-      lowerName.endsWith(".pdf") || picked.type === "application/pdf";
-    const isDocx =
-      lowerName.endsWith(".docx") ||
-      picked.type ===
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    if (!isPdf && !isDocx) {
-      setErrorMsg("Hanya file PDF atau DOCX yang diperbolehkan.");
+    if (picked.size > 4 * 1024 * 1024) {
+      setErrorMsg("Ukuran file CV maksimal 4 MB.");
       return;
     }
 
+    let bytes: ArrayBuffer;
     try {
-      const bytes = await picked.arrayBuffer();
-      const stableFile = new File([bytes], picked.name, {
-        type:
-          picked.type ||
-          (isPdf
-            ? "application/pdf"
-            : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-      });
-      setCvFile(stableFile);
-      setErrorMsg(null);
+      bytes = await picked.arrayBuffer();
     } catch {
+      cvBytesRef.current = null;
       setCvFile(null);
       setErrorMsg(
         "File tidak dapat dibaca dari perangkat. Simpan file CV ke penyimpanan lokal lalu pilih ulang."
       );
+      return;
     }
+
+    const magicKind = detectMagicKind(bytes);
+    const lowerName = picked.name.toLowerCase();
+    const isPdfMime = picked.type === "application/pdf";
+    const isDocxMime =
+      picked.type ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const isPdf = magicKind === "pdf" || lowerName.endsWith(".pdf") || isPdfMime;
+    const isDocx =
+      magicKind === "docx" || lowerName.endsWith(".docx") || isDocxMime;
+
+    if (!magicKind || (!isPdf && !isDocx)) {
+      cvBytesRef.current = null;
+      setCvFile(null);
+      setErrorMsg("Hanya file PDF atau DOCX yang valid yang diperbolehkan.");
+      return;
+    }
+
+    const normalizedName =
+      lowerName.endsWith(".pdf") || lowerName.endsWith(".docx")
+        ? picked.name
+        : `${picked.name || "cv"}.${magicKind}`;
+    const resolvedType =
+      magicKind === "pdf"
+        ? "application/pdf"
+        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    cvBytesRef.current = bytes;
+    const stableFile = new File([bytes], normalizedName, { type: resolvedType });
+    setCvFile(stableFile);
+    setErrorMsg(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -124,10 +174,32 @@ export function PublicApplyForm({
         if (cvFile) form.append("cv_file", cvFile);
       }
 
-      const res = await fetch(`/api/public/apply/${slug}`, {
-        method: "POST",
-        body: form,
-      });
+      let res: Response;
+      try {
+        res = await fetch(`/api/public/apply/${slug}`, {
+          method: "POST",
+          body: form,
+        });
+      } catch (networkErr) {
+        if (quickCvOnly && cvFile && cvFile.size <= 3 * 1024 * 1024) {
+          const bytes = cvBytesRef.current ?? (await cvFile.arrayBuffer());
+          res = await fetch(`/api/public/apply/${slug}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "cv",
+              source: sourceParam || "apply_link",
+              company_website: honeypot,
+              fileName: cvFile.name,
+              fileType: cvFile.type,
+              fileBase64: arrayBufferToBase64(bytes),
+            }),
+          });
+        } else {
+          throw networkErr;
+        }
+      }
+
       const rawText = await res.text();
       let data: { ok?: boolean; error?: string } | null = null;
       try {
@@ -141,7 +213,7 @@ export function PublicApplyForm({
         setErrorMsg(
           data?.error ||
             (res.status === 413
-              ? "Ukuran file CV terlalu besar (maks. 5 MB)."
+              ? "Ukuran file CV terlalu besar (maks. 4 MB)."
               : res.status === 504
                 ? "Waktu pemrosesan CV habis. Silakan coba kirim ulang."
                 : `Gagal mengirim lamaran (HTTP ${res.status}). Silakan coba lagi.`)
@@ -149,9 +221,10 @@ export function PublicApplyForm({
         return;
       }
       setSubmitted(true);
-    } catch {
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
       setErrorMsg(
-        "Koneksi gagal atau terputus saat mengunggah CV. Pastikan internet stabil lalu coba lagi."
+        `Koneksi gagal atau terputus saat mengunggah CV${detail}. Pastikan internet stabil lalu coba lagi.`
       );
     } finally {
       setSubmitting(false);
@@ -268,7 +341,7 @@ export function PublicApplyForm({
                   Kirim CV Anda
                 </div>
                 <p className="text-xs text-zinc-500 leading-relaxed">
-                  Cukup unggah file CV Anda (PDF atau DOCX, maks. 5 MB). Tidak
+                  Cukup unggah file CV Anda (PDF atau DOCX, maks. 4 MB). Tidak
                   perlu mengisi formulir panjang.
                 </p>
               </div>
@@ -498,7 +571,7 @@ export function PublicApplyForm({
 
           <div className="pt-2 space-y-1.5">
             <label className="text-xs font-medium text-zinc-700 block">
-              Upload CV (PDF atau DOCX, maks. 5 MB)
+              Upload CV (PDF atau DOCX, maks. 4 MB)
             </label>
             <button
               type="button"

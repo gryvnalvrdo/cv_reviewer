@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
-import { parseCvDocument } from "@/lib/ai-cv-parser";
+import { extractQuickCvPreview, parseCvDocument } from "@/lib/ai-cv-parser";
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import {
   normalizeIncomingCandidate,
+  normalizePhone,
+  parseSalaryRp,
   validateFileMagicBytes,
 } from "@/lib/normalize";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -13,9 +15,18 @@ import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
 
-const MAX_PUBLIC_BYTES = 5 * 1024 * 1024;
+const MAX_PUBLIC_BYTES = 4 * 1024 * 1024;
 
 export const maxDuration = 60;
+
+const PublicQuickCvJsonSchema = z.object({
+  mode: z.literal("cv"),
+  source: z.string().trim().max(40).optional().default("apply_link"),
+  company_website: z.string().max(120).optional().default(""),
+  fileName: z.string().trim().min(1).max(200),
+  fileType: z.string().trim().max(150).optional().default(""),
+  fileBase64: z.string().min(8).max(6 * 1024 * 1024),
+});
 
 const PublicApplyFieldsSchema = z.object({
   nama: z.string().trim().min(2, "Nama lengkap wajib diisi").max(120),
@@ -33,6 +44,162 @@ const PublicApplyFieldsSchema = z.object({
   source: z.string().trim().max(40).optional().default("apply_link"),
   company_website: z.string().optional().default(""),
 });
+
+async function handleQuickCvUpload(params: {
+  admin: NonNullable<ReturnType<typeof createAdminClient>>;
+  jobId: string;
+  buffer: Buffer;
+  declaredMime: string;
+  filename: string;
+  sourceRaw: string;
+}) {
+  const { admin, jobId, buffer, declaredMime, filename, sourceRaw } = params;
+
+  if (buffer.length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "File CV (PDF atau DOCX) wajib diunggah." },
+      { status: 400 }
+    );
+  }
+  if (buffer.length > MAX_PUBLIC_BYTES) {
+    return NextResponse.json(
+      { ok: false, error: "Ukuran file CV maksimal 4 MB." },
+      { status: 400 }
+    );
+  }
+
+  const magic = validateFileMagicBytes(buffer, declaredMime, filename);
+  if (!magic.ok) {
+    return NextResponse.json(
+      { ok: false, error: magic.error },
+      { status: 400 }
+    );
+  }
+
+  const cvFilePath = `${jobId}/${crypto.randomUUID()}.${magic.ext}`;
+  const { error: uploadErr } = await admin.storage
+    .from("resumes")
+    .upload(cvFilePath, buffer, {
+      contentType: magic.contentType,
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Gagal mengunggah dokumen CV. Silakan coba lagi.",
+      },
+      { status: 500 }
+    );
+  }
+
+  const srcKey = sourceRaw.trim().toLowerCase().slice(0, 40);
+  const sourcePlatform = PUBLIC_SOURCE_MAP[srcKey] || "apply_link";
+
+  const parsedCv = await extractQuickCvPreview({
+    buffer,
+    ext: magic.ext,
+    filename,
+  });
+
+  const normalized = normalizeIncomingCandidate(
+    {
+      ...parsedCv,
+      skill_kriteria: (parsedCv.skills_list || []).join(", "),
+      tabel_pendidikan: parsedCv.pendidikan,
+      tabel_pengalaman: parsedCv.pengalaman_kerja,
+      cv_file_path: cvFilePath,
+      tanggal_melamar: new Date().toISOString().slice(0, 10),
+      terakhir_aktif: "Baru saja melamar",
+    },
+    jobId,
+    sourcePlatform
+  );
+
+  let summary;
+  try {
+    summary = await upsertCandidatesWithDedup(admin, jobId, [normalized], null);
+  } catch {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Gagal menyimpan data CV ke sistem. Silakan coba lagi.",
+      },
+      { status: 500 }
+    );
+  }
+
+  invalidateWorkspaceCache(jobId);
+
+  const candidateId = summary.ids[0];
+  if (candidateId) {
+    after(async () => {
+      try {
+        const { data: enriched, usedAi } = await parseCvDocument({
+          buffer,
+          ext: magic.ext,
+          filename,
+        });
+        if (usedAi) {
+          const gajiRaw = enriched.gaji_raw || parsedCv.gaji_raw;
+          const skillsList =
+            enriched.skills_list.length > 0
+              ? enriched.skills_list
+              : parsedCv.skills_list;
+          const pengalamanKerja =
+            enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
+          const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
+          const cleanPhone = normalizePhone(enriched.phone);
+          await admin
+            .from("candidates")
+            .update({
+              nama: enriched.nama || parsedCv.nama,
+              email: enriched.email || parsedCv.email,
+              phone: cleanPhone || normalizePhone(parsedCv.phone),
+              usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
+              gender: enriched.gender || parsedCv.gender,
+              lokasi: enriched.lokasi || parsedCv.lokasi,
+              gaji_raw: gajiRaw,
+              gaji_rp: parseSalaryRp(gajiRaw),
+              pengalaman_raw:
+                enriched.pengalaman_raw || parsedCv.pengalaman_raw,
+              pengalaman_tahun:
+                enriched.pengalaman_tahun > 0
+                  ? enriched.pengalaman_tahun
+                  : parsedCv.pengalaman_tahun,
+              tentang_saya: enriched.tentang_saya || parsedCv.tentang_saya,
+              pengalaman_kerja: pengalamanKerja,
+              tabel_pengalaman: pengalamanKerja,
+              pendidikan,
+              tabel_pendidikan: pendidikan,
+              skills_list: skillsList,
+              skill_kriteria: skillsList.join(", "),
+              preferensi_kerja:
+                enriched.preferensi_kerja || parsedCv.preferensi_kerja,
+              sertifikat: enriched.sertifikat || parsedCv.sertifikat,
+              organisasi: enriched.organisasi || parsedCv.organisasi,
+              ai_summary: enriched.ai_summary || parsedCv.ai_summary,
+            })
+            .eq("id", candidateId);
+        }
+        await translateImportedCandidatesInBackground(admin, jobId, [
+          candidateId,
+        ]);
+        invalidateWorkspaceCache(jobId);
+      } catch {
+      }
+    });
+  }
+
+  return NextResponse.json(
+    {
+      ok: true,
+      referenceCode: `CVR-${(candidateId || crypto.randomUUID()).slice(0, 8).toUpperCase()}`,
+    },
+    { status: 201 }
+  );
+}
 
 export async function POST(
   request: Request,
@@ -80,6 +247,33 @@ export async function POST(
       );
     }
 
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const body = await request.json().catch(() => null);
+      const parsedJson = PublicQuickCvJsonSchema.safeParse(body);
+      if (!parsedJson.success) {
+        return NextResponse.json(
+          { ok: false, error: "Format unggahan CV tidak valid." },
+          { status: 400 }
+        );
+      }
+      if (parsedJson.data.company_website.trim().length > 0) {
+        return NextResponse.json({ ok: true, referenceCode: "REF-OK" });
+      }
+      const base64Clean = parsedJson.data.fileBase64
+        .replace(/^data:[^;]+;base64,/, "")
+        .replace(/\s+/g, "");
+      const buffer = Buffer.from(base64Clean, "base64");
+      return handleQuickCvUpload({
+        admin,
+        jobId: job.id,
+        buffer,
+        declaredMime: parsedJson.data.fileType,
+        filename: parsedJson.data.fileName,
+        sourceRaw: parsedJson.data.source,
+      });
+    }
+
     const formData = await request.formData().catch(() => null);
     if (!formData) {
       return NextResponse.json(
@@ -104,7 +298,7 @@ export async function POST(
       }
       if (file.size > MAX_PUBLIC_BYTES) {
         return NextResponse.json(
-          { ok: false, error: "Ukuran file CV maksimal 5 MB." },
+          { ok: false, error: "Ukuran file CV maksimal 4 MB." },
           { status: 400 }
         );
       }
@@ -119,97 +313,14 @@ export async function POST(
         );
       }
 
-      const magic = validateFileMagicBytes(buffer, file.type, file.name);
-      if (!magic.ok) {
-        return NextResponse.json(
-          { ok: false, error: magic.error },
-          { status: 400 }
-        );
-      }
-
-      const cvFilePath = `${job.id}/${crypto.randomUUID()}.${magic.ext}`;
-      const { error: uploadErr } = await admin.storage
-        .from("resumes")
-        .upload(cvFilePath, buffer, {
-          contentType: magic.contentType,
-          upsert: false,
-        });
-
-      if (uploadErr) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "Gagal mengunggah dokumen CV. Silakan coba lagi.",
-          },
-          { status: 500 }
-        );
-      }
-
-      const srcKey = String(formData.get("source") || "apply_link")
-        .trim()
-        .toLowerCase()
-        .slice(0, 40);
-      const sourcePlatform = PUBLIC_SOURCE_MAP[srcKey] || "apply_link";
-
-      const { data: parsedCv } = await parseCvDocument({
+      return handleQuickCvUpload({
+        admin,
+        jobId: job.id,
         buffer,
-        ext: magic.ext,
+        declaredMime: file.type,
         filename: file.name,
+        sourceRaw: String(formData.get("source") || "apply_link"),
       });
-
-      const normalized = normalizeIncomingCandidate(
-        {
-          ...parsedCv,
-          skill_kriteria: (parsedCv.skills_list || []).join(", "),
-          tabel_pendidikan: parsedCv.pendidikan,
-          tabel_pengalaman: parsedCv.pengalaman_kerja,
-          cv_file_path: cvFilePath,
-          tanggal_melamar: new Date().toISOString().slice(0, 10),
-          terakhir_aktif: "Baru saja melamar",
-        },
-        job.id,
-        sourcePlatform
-      );
-
-      let summary;
-      try {
-        summary = await upsertCandidatesWithDedup(
-          admin,
-          job.id,
-          [normalized],
-          null
-        );
-      } catch {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "Gagal menyimpan data CV ke sistem. Silakan coba lagi.",
-          },
-          { status: 500 }
-        );
-      }
-
-      invalidateWorkspaceCache(job.id);
-
-      const candidateId = summary.ids[0];
-      if (candidateId) {
-        after(async () => {
-          try {
-            await translateImportedCandidatesInBackground(admin, job.id, [
-              candidateId,
-            ]);
-          } catch {
-          }
-        });
-      }
-
-      return NextResponse.json(
-        {
-          ok: true,
-          referenceCode: `CVR-${(candidateId || crypto.randomUUID()).slice(0, 8).toUpperCase()}`,
-        },
-        { status: 201 }
-      );
     }
 
     const rawFields: Record<string, unknown> = {};
@@ -258,7 +369,7 @@ export async function POST(
     if (file instanceof File && file.size > 0) {
       if (file.size > MAX_PUBLIC_BYTES) {
         return NextResponse.json(
-          { ok: false, error: "Ukuran file CV maksimal 5 MB." },
+          { ok: false, error: "Ukuran file CV maksimal 4 MB." },
           { status: 400 }
         );
       }
