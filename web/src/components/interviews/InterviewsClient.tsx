@@ -29,7 +29,9 @@ import {
   buildGoogleCalendarUrl,
   buildIcsContent,
   formatInterviewCancelledNote,
+  formatInterviewConfirmationNote,
   formatInterviewScheduleNote,
+  type InterviewConfirmationStatus,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
 import type { PlatformSource } from "@/lib/types";
@@ -55,6 +57,7 @@ export interface ScheduledInterviewItem {
   location: string;
   slotKey: string;
   whatsappInvitedAt: string | null;
+  confirmationStatus?: InterviewConfirmationStatus;
 }
 
 export interface UnscheduledInterviewCandidate {
@@ -160,6 +163,9 @@ export function InterviewsClient({
     "keep_interview" | "revert_shortlist"
   >("revert_shortlist");
   const [cancellingSched, setCancellingSched] = React.useState(false);
+  const [updatingConfirmId, setUpdatingConfirmId] = React.useState<string | null>(
+    null
+  );
   const [batchReminderOpen, setBatchReminderOpen] = React.useState(false);
   const [remindedIds, setRemindedIds] = React.useState<Set<string>>(
     () => new Set()
@@ -379,6 +385,53 @@ export function InterviewsClient({
     }
   }
 
+  async function handleUpdateConfirmation(
+    item: ScheduledInterviewItem,
+    nextStatus: Exclude<InterviewConfirmationStatus, "pending">
+  ) {
+    if (updatingConfirmId) return;
+    const prevList = scheduledList;
+    setUpdatingConfirmId(item.candidateId);
+    setScheduledList((list) =>
+      list.map((row) =>
+        row.candidateId === item.candidateId
+          ? { ...row, confirmationStatus: nextStatus }
+          : row
+      )
+    );
+    try {
+      const res = await fetch(`/api/candidates/${item.candidateId}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          note: formatInterviewConfirmationNote(nextStatus),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      const label =
+        nextStatus === "confirmed"
+          ? "Konfirmasi Hadir"
+          : nextStatus === "reschedule"
+            ? "Minta Reschedule"
+            : "Tidak Hadir";
+      showToast(
+        `Status kehadiran ${item.candidateName}: ${label}.`,
+        "success"
+      );
+      router.refresh();
+    } catch {
+      setScheduledList(prevList);
+      showToast("Gagal memperbarui status kehadiran.", "error");
+    } finally {
+      setUpdatingConfirmId(null);
+    }
+  }
+
+  const confirmedCount = React.useMemo(
+    () => upcoming.filter((s) => s.confirmationStatus === "confirmed").length,
+    [upcoming]
+  );
+
   return (
     <div className="w-full space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -395,6 +448,11 @@ export function InterviewsClient({
           <span className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5">
             Mendatang: <strong className="text-zinc-900">{upcoming.length}</strong>
           </span>
+          {upcoming.length > 0 && (
+            <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800">
+              Terkonfirmasi Hadir: <strong>{confirmedCount}</strong>
+            </span>
+          )}
           {conflictKeys.size > 0 && (
             <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-amber-800 font-semibold">
               {conflictKeys.size} slot bentrok
@@ -493,6 +551,25 @@ export function InterviewsClient({
                           {isExternalJobPortal(item.sourcePlatform) ? (
                             <PlatformBadge platform={item.sourcePlatform} />
                           ) : null}
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              item.confirmationStatus === "confirmed"
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                                : item.confirmationStatus === "reschedule"
+                                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                                  : item.confirmationStatus === "no_show"
+                                    ? "bg-rose-50 border-rose-200 text-rose-700"
+                                    : "bg-zinc-100 border-zinc-200 text-zinc-600"
+                            }`}
+                          >
+                            {item.confirmationStatus === "confirmed"
+                              ? "Konfirmasi Hadir"
+                              : item.confirmationStatus === "reschedule"
+                                ? "Minta Reschedule"
+                                : item.confirmationStatus === "no_show"
+                                  ? "Tidak Hadir"
+                                  : "Menunggu Konfirmasi"}
+                          </span>
                           {hasConflict && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                               <AlertTriangle className="h-3 w-3" />
@@ -532,6 +609,46 @@ export function InterviewsClient({
                             <MapPin className="h-3.5 w-3.5 text-zinc-500" />
                             <span>{item.location}</span>
                           </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                          <span className="text-zinc-500 mr-0.5">
+                            Kehadiran:
+                          </span>
+                          {(
+                            [
+                              ["confirmed", "Hadir"],
+                              ["reschedule", "Reschedule"],
+                              ["no_show", "Tidak Hadir"],
+                            ] as const
+                          ).map(([statusKey, statusLabel]) => {
+                            const active =
+                              item.confirmationStatus === statusKey;
+                            const activeCls =
+                              statusKey === "confirmed"
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : statusKey === "reschedule"
+                                  ? "bg-amber-500 text-white border-amber-500"
+                                  : "bg-rose-600 text-white border-rose-600";
+                            return (
+                              <button
+                                key={statusKey}
+                                type="button"
+                                disabled={
+                                  updatingConfirmId === item.candidateId
+                                }
+                                onClick={() =>
+                                  void handleUpdateConfirmation(item, statusKey)
+                                }
+                                className={`rounded-md border px-2 py-0.5 font-medium transition cursor-pointer disabled:opacity-50 ${
+                                  active
+                                    ? activeCls
+                                    : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-100"
+                                }`}
+                              >
+                                {statusLabel}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 

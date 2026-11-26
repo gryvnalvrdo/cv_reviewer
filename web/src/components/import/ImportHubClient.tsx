@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Input";
@@ -35,6 +35,13 @@ export function ImportHubClient({
     <div className="w-full space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
+          <Link
+            href="/jobs"
+            className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-900 mb-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Kembali ke Daftar Lowongan</span>
+          </Link>
           <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
             Tambah Pelamar
           </h1>

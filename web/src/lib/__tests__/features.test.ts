@@ -12,7 +12,9 @@ import { normalizeWaSettings, renderWaTemplate } from "../wa-templates";
 import { buildShortlistPrintHtml } from "../print-shortlist";
 import {
   formatInterviewCancelledNote,
+  formatInterviewConfirmationNote,
   isInterviewCancelledNote,
+  parseInterviewConfirmationNote,
   parseInterviewScheduleNote,
 } from "../interview-schedule";
 
@@ -200,5 +202,16 @@ describe("feature helpers", () => {
     assert.equal(isInterviewCancelledNote(noReason), true);
     assert.equal(parseInterviewScheduleNote(withReason, "WITA"), null);
     assert.equal(parseInterviewScheduleNote(noReason, "WITA"), null);
+  });
+
+  it("formats and parses interview attendance confirmation notes", () => {
+    const confirmed = formatInterviewConfirmationNote("confirmed");
+    const reschedule = formatInterviewConfirmationNote("reschedule");
+    const noShow = formatInterviewConfirmationNote("no_show");
+
+    assert.equal(parseInterviewConfirmationNote(confirmed), "confirmed");
+    assert.equal(parseInterviewConfirmationNote(reschedule), "reschedule");
+    assert.equal(parseInterviewConfirmationNote(noShow), "no_show");
+    assert.equal(parseInterviewConfirmationNote("Catatan biasa"), null);
   });
 });

@@ -26,13 +26,13 @@ import {
   MoreHorizontal,
   Paperclip,
   Printer,
+  QrCode,
   RefreshCw,
   Search,
   Share2,
   Sparkles,
   Star,
   Trash2,
-  UploadCloud,
   X,
   XCircle,
   Zap,
@@ -62,6 +62,7 @@ import {
   extractCleanRole,
 } from "@/lib/format";
 import { openShortlistPrintWindow } from "@/lib/print-shortlist";
+import { normalizePhone } from "@/lib/normalize";
 import {
   getActiveHighlightKeywords,
   matchKeywordInText,
@@ -77,6 +78,7 @@ import type {
   ScreeningCriteria,
 } from "@/lib/types";
 import {
+  buildWhatsAppUrl,
   DEFAULT_WA_SETTINGS,
   type WorkspaceWaSettings,
 } from "@/lib/wa-templates";
@@ -275,6 +277,9 @@ export function ScreeningWorkspace({
   const [onlyWithCv, setOnlyWithCv] = React.useState(
     () => searchParams.get("cv") === "1"
   );
+  const [onlyWithPhone, setOnlyWithPhone] = React.useState(
+    () => searchParams.get("wa") === "1"
+  );
   const [onlyUninvitedWa, setOnlyUninvitedWa] = React.useState(
     () => searchParams.get("unwa") === "1"
   );
@@ -386,6 +391,7 @@ export function ScreeningWorkspace({
     (redFlagFilter !== "all" ? 1 : 0) +
     (onlyMustPass ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
+    (onlyWithPhone ? 1 : 0) +
     (onlyUninvitedWa ? 1 : 0);
 
   const availablePlatforms = React.useMemo(() => {
@@ -553,6 +559,13 @@ export function ScreeningWorkspace({
     [criteriaFiltered]
   );
 
+  const withPhoneCount = React.useMemo(
+    () =>
+      criteriaFiltered.filter((c) => normalizePhone(c.phone).length >= 9)
+        .length,
+    [criteriaFiltered]
+  );
+
   const inBudgetCount = React.useMemo(() => {
     if (!(criteria.max_salary_rp > 0)) return 0;
     return criteriaFiltered.filter(
@@ -640,6 +653,9 @@ export function ScreeningWorkspace({
 
     if (onlyWithCv) {
       list = list.filter((c) => Boolean(c.cv_file_path));
+    }
+    if (onlyWithPhone) {
+      list = list.filter((c) => normalizePhone(c.phone).length >= 9);
     }
     if (onlyUninvitedWa) {
       list = list.filter((c) => !c.whatsapp_invited_at);
@@ -741,6 +757,7 @@ export function ScreeningWorkspace({
     criteriaFiltered,
     stagePreset,
     onlyWithCv,
+    onlyWithPhone,
     onlyUninvitedWa,
     onlyMustPass,
     hasRequiredCriteria,
@@ -772,6 +789,7 @@ export function ScreeningWorkspace({
     redFlagFilter,
     onlyMustPass,
     onlyWithCv,
+    onlyWithPhone,
     onlyUninvitedWa,
     quickQuery,
     stagePreset,
@@ -802,6 +820,7 @@ export function ScreeningWorkspace({
     if (onlyMustPass) params.set("req", "1");
     if (sortBy !== "score") params.set("sort", sortBy);
     if (onlyWithCv) params.set("cv", "1");
+    if (onlyWithPhone) params.set("wa", "1");
     if (onlyUninvitedWa) params.set("unwa", "1");
     if (quickQuery.trim()) params.set("q", quickQuery.trim());
     if (page > 1) params.set("page", String(page));
@@ -828,6 +847,7 @@ export function ScreeningWorkspace({
     onlyMustPass,
     sortBy,
     onlyWithCv,
+    onlyWithPhone,
     onlyUninvitedWa,
     quickQuery,
     page,
@@ -1439,6 +1459,7 @@ export function ScreeningWorkspace({
     setRedFlagFilter("all");
     setOnlyMustPass(false);
     setOnlyWithCv(false);
+    setOnlyWithPhone(false);
     setOnlyUninvitedWa(false);
     setQuickQuery("");
   }
@@ -1594,8 +1615,8 @@ export function ScreeningWorkspace({
               className="w-full sm:w-auto justify-center"
               onClick={() => setIntakeModalOpen(true)}
             >
-              <UploadCloud className="h-3.5 w-3.5" />
-              <span>Tambah Pelamar</span>
+              <QrCode className="h-3.5 w-3.5" />
+              <span>QR &amp; Tambah CV</span>
             </Button>
           )}
 
@@ -2101,6 +2122,20 @@ export function ScreeningWorkspace({
                       <span>Ada File CV ({withCvCount})</span>
                     </button>
                   )}
+                  {withPhoneCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyWithPhone((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                        onlyWithPhone
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                      }`}
+                    >
+                      <MessageCircle className="h-3 w-3 text-emerald-600" />
+                      <span>Punya No. WA ({withPhoneCount})</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setOnlyUninvitedWa((v) => !v)}
@@ -2293,6 +2328,16 @@ export function ScreeningWorkspace({
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
                   <span>Ada File CV</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {onlyWithPhone && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyWithPhone(false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>Punya No. WA</span>
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -2792,6 +2837,22 @@ export function ScreeningWorkspace({
                         {activeMaxPoints === 0 ? "Belum dinilai" : `${c.score}%`}
                       </span>
                       <div className="flex items-center gap-1">
+                        {normalizePhone(c.phone).length >= 9 ? (
+                          <a
+                            href={buildWhatsAppUrl(
+                              normalizePhone(c.phone),
+                              `Halo ${c.nama}, kami dari tim HR ${waSettings.company_name} terkait lamaran Anda untuk posisi ${job.title}.`,
+                              "app"
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Chat WhatsApp ${c.nama} (${c.phone})`}
+                            aria-label={`Chat WhatsApp ${c.nama}`}
+                            className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() =>
@@ -3350,8 +3411,8 @@ export function ScreeningWorkspace({
         open={intakeModalOpen}
         onClose={() => setIntakeModalOpen(false)}
         maxWidthClass="max-w-3xl"
-        title={`Tambah Pelamar: ${job.title}`}
-        subtitle="Upload file CV, bagikan Link & QR Drop CV, atau tarik otomatis dari Glints & JobStreet."
+        title={`QR & Tambah CV: ${job.title}`}
+        subtitle="Bagikan Link & QR Drop CV, ganti QR pada poster, unggah CV langsung, atau tarik dari Glints & JobStreet."
         footer={
           <Button variant="secondary" onClick={() => setIntakeModalOpen(false)}>
             Tutup

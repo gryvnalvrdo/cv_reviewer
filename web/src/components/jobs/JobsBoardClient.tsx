@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,7 +24,16 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import type { IntakeTab } from "@/components/import/JobIntakePanel";
 import { JobFormModal } from "@/components/jobs/JobFormModal";
+
+const JobIntakePanel = dynamic(
+  () =>
+    import("@/components/import/JobIntakePanel").then(
+      (m) => m.JobIntakePanel
+    ),
+  { ssr: false }
+);
 import {
   JobStatusBadge,
   PlatformBadge,
@@ -116,6 +126,9 @@ export function JobsBoardClient({
   const [statusBusy, setStatusBusy] = React.useState(false);
   const [deletingJob, setDeletingJob] = React.useState<JobRecord | null>(null);
   const [deletingBusy, setDeletingBusy] = React.useState(false);
+  const [intakeJob, setIntakeJob] = React.useState<JobRecord | null>(null);
+  const [intakeInitialTab, setIntakeInitialTab] =
+    React.useState<IntakeTab>("link");
   const [openMenuJobId, setOpenMenuJobId] = React.useState<string | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -659,16 +672,15 @@ export function JobsBoardClient({
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="min-w-[92px] justify-center"
-                        onClick={() => copyApplyLink(job)}
-                        title="Salin link Drop CV yang sama dengan QR Code"
+                        className="min-w-[108px] justify-center"
+                        onClick={() => {
+                          setIntakeInitialTab("link");
+                          setIntakeJob(job);
+                        }}
+                        title="Bagikan QR Code, ganti QR di poster, salin link Drop CV, atau unggah CV"
                       >
-                        {copiedJobId === job.id ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span>Link CV</span>
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Bagikan QR</span>
                       </Button>
                       <Link
                         href={`/jobs/${job.slug}`}
@@ -703,14 +715,37 @@ export function JobsBoardClient({
                         </Button>
                         {openMenuJobId === job.id && (
                           <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
-                            <Link
-                              href={`/import?job=${job.id}&tab=link`}
-                              onClick={() => setOpenMenuJobId(null)}
-                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuJobId(null);
+                                void copyApplyLink(job);
+                              }}
+                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
                             >
-                              <QrCode className="h-3.5 w-3.5 text-zinc-500" />
-                              <span>Lihat QR &amp; Link CV</span>
-                            </Link>
+                              {copiedJobId === job.id ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5 text-zinc-500" />
+                              )}
+                              <span>
+                                {copiedJobId === job.id
+                                  ? "Link Tersalin"
+                                  : "Salin Link Drop CV"}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuJobId(null);
+                                setIntakeInitialTab("files");
+                                setIntakeJob(job);
+                              }}
+                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                            >
+                              <Upload className="h-3.5 w-3.5 text-zinc-500" />
+                              <span>Upload CV Manual</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -933,6 +968,8 @@ export function JobsBoardClient({
             setJobs((prev) => prev.map((j) => (j.id === saved.id ? saved : j)));
           } else {
             setJobs((prev) => [saved, ...prev]);
+            setIntakeInitialTab("link");
+            setIntakeJob(saved);
           }
           router.refresh();
         }}
@@ -1035,6 +1072,54 @@ export function JobsBoardClient({
             pelamarnya, tutup lowongan dengan tombol <strong>Tandai Terisi</strong>.
           </p>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(intakeJob)}
+        onClose={() => setIntakeJob(null)}
+        maxWidthClass="max-w-3xl"
+        title={
+          intakeJob
+            ? `Bagikan QR & Tambah CV: ${intakeJob.title}`
+            : "Bagikan QR & Tambah CV"
+        }
+        subtitle="Salin link Drop CV, unduh Kartu QR, ganti QR di poster loker, atau unggah CV langsung."
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+            {intakeJob ? (
+              <Link
+                href={`/jobs/${intakeJob.slug}`}
+                onClick={() => setIntakeJob(null)}
+              >
+                <Button variant="primary" size="sm">
+                  <span>Buka Daftar Pelamar</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
+            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIntakeJob(null)}
+            >
+              Tutup
+            </Button>
+          </div>
+        }
+      >
+        {intakeJob ? (
+          <JobIntakePanel
+            key={`${intakeJob.id}-${intakeInitialTab}`}
+            job={{
+              id: intakeJob.id,
+              slug: intakeJob.slug,
+              title: intakeJob.title,
+              public_apply_code: intakeJob.public_apply_code,
+            }}
+            initialTab={intakeInitialTab}
+            onCandidatesAdded={() => router.refresh()}
+          />
+        ) : null}
       </Modal>
     </div>
   );

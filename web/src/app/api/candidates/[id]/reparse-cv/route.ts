@@ -76,7 +76,9 @@ export async function POST(
 
   const patch: Record<string, unknown> = {
     pendidikan: normalized.pendidikan,
+    tabel_pendidikan: normalized.pendidikan,
     pengalaman_kerja: normalized.pengalaman_kerja,
+    tabel_pengalaman: normalized.pengalaman_kerja,
     pengalaman_raw: normalized.pengalaman_raw,
     pengalaman_tahun: normalized.pengalaman_tahun,
     skills_list: normalized.skills_list,
@@ -87,6 +89,15 @@ export async function POST(
     organisasi: normalized.organisasi,
     ai_summary: normalized.ai_summary,
   };
+  if (normalized.nama && normalized.nama !== "Pelamar Tanpa Nama") {
+    patch.nama = normalized.nama;
+  }
+  if (normalized.usia > 0) patch.usia = normalized.usia;
+  if (normalized.gender) patch.gender = normalized.gender;
+  if (normalized.gaji_raw) {
+    patch.gaji_raw = normalized.gaji_raw;
+    patch.gaji_rp = normalized.gaji_rp;
+  }
   if (normalized.email) patch.email = normalized.email;
   if (normalized.phone) patch.phone = normalized.phone;
 

@@ -5,7 +5,9 @@ import {
 } from "@/components/interviews/InterviewsClient";
 import {
   isInterviewCancelledNote,
+  parseInterviewConfirmationNote,
   parseInterviewScheduleNote,
+  type InterviewConfirmationStatus,
 } from "@/lib/interview-schedule";
 import { getCachedJobs } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -20,9 +22,9 @@ export default async function InterviewsPage() {
     supabase
       .from("candidate_notes")
       .select("id, candidate_id, note, created_at")
-      .ilike("note", "%[Jadwal Interview]%")
+      .or("note.ilike.%[Jadwal Interview]%,note.ilike.%[Konfirmasi Interview]%")
       .order("created_at", { ascending: false })
-      .limit(200),
+      .limit(400),
     supabase
       .from("candidates")
       .select(
@@ -84,11 +86,19 @@ export default async function InterviewsPage() {
   }
 
   const latestByCand = new Map<string, ScheduledInterviewItem>();
+  const confirmationByCand = new Map<string, InterviewConfirmationStatus>();
   const seenCands = new Set<string>();
   for (const noteRow of notesRes.data || []) {
     const candId = String(noteRow.candidate_id || "");
     if (!candId || seenCands.has(candId)) continue;
     const rawNote = String(noteRow.note || "");
+    const parsedConfirm = parseInterviewConfirmationNote(rawNote);
+    if (parsedConfirm) {
+      if (!confirmationByCand.has(candId)) {
+        confirmationByCand.set(candId, parsedConfirm);
+      }
+      continue;
+    }
     if (isInterviewCancelledNote(rawNote)) {
       seenCands.add(candId);
       continue;
@@ -115,6 +125,7 @@ export default async function InterviewsPage() {
       location: parsed.location,
       slotKey: parsed.slotKey,
       whatsappInvitedAt: cand.whatsapp_invited_at,
+      confirmationStatus: confirmationByCand.get(candId) || "pending",
     });
   }
 

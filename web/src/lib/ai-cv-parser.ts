@@ -625,6 +625,7 @@ export async function parseCvDocument(input: {
   }
 
   const modelId = process.env.AI_CV_PARSER_MODEL || "google/gemini-2.5-flash";
+  const isMinimalText = plainText.length < 180;
 
   try {
     const content =
@@ -632,7 +633,9 @@ export async function parseCvDocument(input: {
         ? [
             {
               type: "text" as const,
-              text: `Ekstrak seluruh profil kandidat dari dokumen CV PDF (${input.filename}) ini ke skema JSON.`,
+              text: isMinimalText
+                ? `Dokumen CV PDF (${input.filename}) ini kemungkinan berupa scan gambar atau desain grafis tanpa lapisan teks. Lakukan pembacaan visual (OCR) secara teliti pada seluruh halaman untuk mengekstrak nama lengkap, nomor WhatsApp atau HP Indonesia (08xx atau +628xx), email, kota domisili, pendidikan, pengalaman kerja, dan keahlian ke skema JSON.`
+                : `Ekstrak seluruh profil kandidat dari dokumen CV PDF (${input.filename}) ini ke skema JSON. Pastikan nama lengkap, nomor WhatsApp atau HP, domisili, pendidikan, dan pengalaman kerja terbaca lengkap.`,
             },
             {
               type: "file" as const,
@@ -667,6 +670,33 @@ export async function parseCvDocument(input: {
       usedAi: true,
     };
   } catch {
+    if (input.ext === "pdf" && plainText.length >= 60) {
+      try {
+        const { output } = await generateText({
+          model: modelId,
+          system: SYSTEM_INSTRUCTIONS,
+          output: Output.object({
+            schema: CandidateExtractionSchema,
+          }),
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "text",
+                  text: `Ekstrak seluruh profil kandidat dari teks CV (${input.filename}) berikut:\n\n${plainText}`,
+                },
+              ],
+            },
+          ],
+        });
+        return {
+          data: output,
+          usedAi: true,
+        };
+      } catch {
+      }
+    }
     return {
       data: deterministicFallbackFromText(plainText, input.filename),
       usedAi: false,

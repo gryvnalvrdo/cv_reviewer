@@ -8,6 +8,35 @@ export interface ParsedInterviewSchedule {
   slotKey: string;
 }
 
+export type InterviewConfirmationStatus =
+  | "pending"
+  | "confirmed"
+  | "reschedule"
+  | "no_show";
+
+export function formatInterviewConfirmationNote(
+  status: Exclude<InterviewConfirmationStatus, "pending">
+): string {
+  if (status === "confirmed") return "[Konfirmasi Interview] Status: Hadir";
+  if (status === "reschedule") {
+    return "[Konfirmasi Interview] Status: Reschedule";
+  }
+  return "[Konfirmasi Interview] Status: Tidak Hadir";
+}
+
+export function parseInterviewConfirmationNote(
+  note: string
+): InterviewConfirmationStatus | null {
+  if (!note || !note.includes("[Konfirmasi Interview]")) return null;
+  const match = note.match(/\[Konfirmasi Interview\]\s*Status:\s*([^\n·]+)/i);
+  if (!match) return null;
+  const raw = match[1].trim().toLowerCase();
+  if (raw.includes("tidak hadir")) return "no_show";
+  if (raw.includes("reschedule")) return "reschedule";
+  if (raw.includes("hadir")) return "confirmed";
+  return null;
+}
+
 export function formatInterviewScheduleNote(
   date: string,
   time: string,

@@ -100,7 +100,7 @@ export function AppShell({
 
   function isNavActive(href: string, mini: boolean) {
     if (href === "/jobs") {
-      if (pathname === "/jobs") return true;
+      if (pathname === "/jobs" || pathname === "/import") return true;
       if (pathname.startsWith("/jobs/")) {
         const currentSlug = pathname.slice("/jobs/".length).split("/")[0];
         return mini || !activeJobs.some((j) => j.slug === currentSlug);
