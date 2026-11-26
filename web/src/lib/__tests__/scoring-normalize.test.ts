@@ -142,16 +142,40 @@ describe("normalization, red-flags & security", () => {
     assert.equal(normalizePhone("+62 0812-3456-7890"), "6281234567890");
   });
 
-  it("produces stable dedup_hash prioritizing email > phone > name+city", () => {
+  it("produces stable dedup_hash prioritizing email > phone > name+city and avoids generic name collisions", () => {
     const h1 = computeDedupHash({ email: "Budi@Example.com", nama: "Budi" });
     const h2 = computeDedupHash({ email: "budi@example.com", nama: "Budi S" });
     assert.equal(h1, h2);
+
+    const genericA = computeDedupHash({
+      nama: "CV",
+      uniqueFallback: "sha-file-a",
+    });
+    const genericB = computeDedupHash({
+      nama: "Pelamar Tanpa Nama",
+      uniqueFallback: "sha-file-b",
+    });
+    assert.notEqual(genericA, genericB);
+
+    const sameEmailStillMerges = computeDedupHash({
+      email: "budi@example.com",
+      nama: "CV",
+      uniqueFallback: "sha-file-c",
+    });
+    assert.equal(sameEmailStillMerges, h1);
   });
 
   it("validates PDF & DOCX magic bytes and rejects spoofed files", () => {
     const validPdf = Buffer.from("%PDF-1.7\n...");
     const spoofPdf = Buffer.from("<script>alert(1)</script>");
-    const validDocx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const validDocx = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]),
+      Buffer.from("word/document.xml"),
+    ]);
+    const spoofZipAsDocx = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]),
+      Buffer.from("xl/workbook.xml"),
+    ]);
 
     assert.equal(
       validateFileMagicBytes(validPdf, "application/pdf", "cv.pdf").ok,
@@ -168,6 +192,14 @@ describe("normalization, red-flags & security", () => {
         "cv.docx"
       ).ok,
       true
+    );
+    assert.equal(
+      validateFileMagicBytes(
+        spoofZipAsDocx,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "palsu.docx"
+      ).ok,
+      false
     );
   });
 

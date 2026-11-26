@@ -73,11 +73,41 @@ export function normalizePhone(raw: string): string {
   return digits;
 }
 
+const GENERIC_CANDIDATE_NAMES = new Set([
+  "",
+  "pelamar tanpa nama",
+  "cv",
+  "resume",
+  "curriculum vitae",
+  "daftar riwayat hidup",
+  "lamaran",
+  "berkas",
+  "dokumen",
+  "file",
+  "document",
+  "untitled",
+  "new document",
+  "cv terbaru",
+  "cv update",
+  "my cv",
+  "my resume",
+]);
+
+function isGenericCandidateName(name: string): boolean {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return GENERIC_CANDIDATE_NAMES.has(cleaned);
+}
+
 export function computeDedupHash(input: {
   email?: string;
   phone?: string;
   nama?: string;
   lokasi?: string;
+  uniqueFallback?: string;
 }): string {
   const email = (input.email || "").trim().toLowerCase();
   if (email && email.includes("@") && !email.includes("*")) {
@@ -86,6 +116,12 @@ export function computeDedupHash(input: {
   const phone = normalizePhone(input.phone || "");
   if (phone.length >= 9) {
     return crypto.createHash("sha256").update(`phone:${phone}`).digest("hex");
+  }
+  if (isGenericCandidateName(input.nama || "") && input.uniqueFallback) {
+    return crypto
+      .createHash("sha256")
+      .update(`file:${input.uniqueFallback}`)
+      .digest("hex");
   }
   const normName = (input.nama || "")
     .trim()
@@ -147,6 +183,13 @@ export function validateFileMagicBytes(
       lower.endsWith(".docx")) &&
     isZipHeader
   ) {
+    if (!buffer.includes(Buffer.from("word/document.xml"))) {
+      return {
+        ok: false,
+        error:
+          "Format DOCX tidak valid. Pastikan file adalah dokumen Word (.docx) asli.",
+      };
+    }
     return {
       ok: true,
       ext: "docx",
@@ -218,7 +261,13 @@ export function normalizeIncomingCandidate(
       : null;
 
   const externalKey = str(raw.key) || str(raw.external_key) || null;
-  const dedupHash = computeDedupHash({ email, phone, nama, lokasi });
+  const dedupHash = computeDedupHash({
+    email,
+    phone,
+    nama,
+    lokasi,
+    uniqueFallback: str(raw.file_sha256) || str(raw.cv_file_path) || undefined,
+  });
 
   const stageRaw = str(raw.stage);
   const stage = (

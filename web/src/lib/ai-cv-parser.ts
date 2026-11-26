@@ -204,7 +204,9 @@ function cleanExtractedText(input: string): string {
     .trim();
 }
 
-async function extractPdfPlainText(buffer: Buffer): Promise<string> {
+async function extractPdfPlainText(
+  buffer: Buffer
+): Promise<{ text: string; encrypted: boolean }> {
   try {
     const result = await extractText(new Uint8Array(buffer), {
       mergePages: true,
@@ -213,12 +215,20 @@ async function extractPdfPlainText(buffer: Buffer): Promise<string> {
       ? result.text.join("\n")
       : String(result.text || "");
     const cleaned = cleanExtractedText(text);
-    if (cleaned.length > 20) {
-      return cleaned.slice(0, 24000);
-    }
-  } catch {
+    return {
+      text: cleaned.length > 20 ? cleaned.slice(0, 24000) : "",
+      encrypted: false,
+    };
+  } catch (err) {
+    const errName =
+      err && typeof err === "object" && "name" in err
+        ? String((err as { name?: unknown }).name)
+        : "";
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const isEncrypted =
+      errName === "PasswordException" || /password/i.test(errMsg);
+    return { text: "", encrypted: isEncrypted };
   }
-  return "";
 }
 
 function escapeRegExp(value: string): string {
@@ -569,13 +579,16 @@ function extractIntroFromHeader(headerText: string): string {
 async function extractCvPlainText(input: {
   buffer: Buffer;
   ext: "pdf" | "docx";
-}): Promise<string> {
+}): Promise<{ text: string; encrypted: boolean }> {
   if (input.ext === "docx") {
     try {
       const res = await mammoth.extractRawText({ buffer: input.buffer });
-      return cleanExtractedText(res.value || "").slice(0, 24000);
+      return {
+        text: cleanExtractedText(res.value || "").slice(0, 24000),
+        encrypted: false,
+      };
     } catch {
-      return "";
+      return { text: "", encrypted: false };
     }
   }
   return extractPdfPlainText(input.buffer);
@@ -585,9 +598,12 @@ export async function extractQuickCvPreview(input: {
   buffer: Buffer;
   ext: "pdf" | "docx";
   filename: string;
-}): Promise<ParsedCvData> {
-  const plainText = await extractCvPlainText(input);
-  return deterministicFallbackFromText(plainText, input.filename);
+}): Promise<{ data: ParsedCvData; encrypted: boolean }> {
+  const extracted = await extractCvPlainText(input);
+  return {
+    data: deterministicFallbackFromText(extracted.text, input.filename),
+    encrypted: extracted.encrypted,
+  };
 }
 
 export async function parseCvDocument(input: {
@@ -595,7 +611,7 @@ export async function parseCvDocument(input: {
   ext: "pdf" | "docx";
   filename: string;
 }): Promise<{ data: ParsedCvData; usedAi: boolean }> {
-  const plainText = await extractCvPlainText(input);
+  const { text: plainText } = await extractCvPlainText(input);
 
   const hasGatewayAuth = Boolean(
     process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN

@@ -6,6 +6,7 @@ const PROTECTED_PREFIXES = [
   "/candidates",
   "/interviews",
   "/import",
+  "/analytics",
   "/panduan",
   "/settings",
 ];

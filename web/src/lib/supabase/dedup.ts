@@ -210,15 +210,56 @@ export function upsertCandidatesWithDedup(
       return { inserted, merged, ids };
     }
 
-    const { data: existingRows } = await supabase
-      .from("candidates")
-      .select(EXISTING_DEDUP_SELECT)
-      .eq("job_id", jobId);
+    const rowMap = new Map<string, CandidateRecord>();
+    if (batch.length <= 20) {
+      const extKeys = Array.from(
+        new Set(batch.map((i) => i.external_key).filter((k): k is string => Boolean(k)))
+      );
+      const hashes = Array.from(
+        new Set(batch.map((i) => i.dedup_hash).filter((h): h is string => Boolean(h)))
+      );
+
+      const lookups: Array<PromiseLike<{ data: unknown[] | null }>> = [];
+      if (extKeys.length > 0) {
+        lookups.push(
+          supabase
+            .from("candidates")
+            .select(EXISTING_DEDUP_SELECT)
+            .eq("job_id", jobId)
+            .in("external_key", extKeys)
+        );
+      }
+      if (hashes.length > 0) {
+        lookups.push(
+          supabase
+            .from("candidates")
+            .select(EXISTING_DEDUP_SELECT)
+            .eq("job_id", jobId)
+            .in("dedup_hash", hashes)
+        );
+      }
+      if (lookups.length > 0) {
+        const results = await Promise.all(lookups);
+        for (const res of results) {
+          for (const row of (res.data || []) as CandidateRecord[]) {
+            rowMap.set(row.id, row);
+          }
+        }
+      }
+    } else {
+      const { data: allRows } = await supabase
+        .from("candidates")
+        .select(EXISTING_DEDUP_SELECT)
+        .eq("job_id", jobId);
+      for (const row of (allRows || []) as CandidateRecord[]) {
+        rowMap.set(row.id, row);
+      }
+    }
 
     const byExternalKey = new Map<string, CandidateRecord>();
     const byDedupHash = new Map<string, CandidateRecord>();
 
-    for (const row of (existingRows || []) as CandidateRecord[]) {
+    for (const row of rowMap.values()) {
       if (row.external_key) byExternalKey.set(row.external_key, row);
       if (row.dedup_hash && !byDedupHash.has(row.dedup_hash)) {
         byDedupHash.set(row.dedup_hash, row);

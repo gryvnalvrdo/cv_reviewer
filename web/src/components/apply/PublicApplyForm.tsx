@@ -55,8 +55,55 @@ export function PublicApplyForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [submitted, setSubmitted] = React.useState(false);
+  const [referenceCode, setReferenceCode] = React.useState<string | null>(null);
+  const [submittedLabel, setSubmittedLabel] = React.useState("");
+  const [submittedAt, setSubmittedAt] = React.useState("");
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const cvBytesRef = React.useRef<ArrayBuffer | null>(null);
+  const storageKey = `cvr_applied_${slug}`;
+
+  React.useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        referenceCode?: string;
+        submittedLabel?: string;
+        submittedAt?: string;
+      };
+      if (saved?.referenceCode) {
+        setReferenceCode(saved.referenceCode);
+        setSubmittedLabel(saved.submittedLabel || "");
+        setSubmittedAt(saved.submittedAt || "");
+        setSubmitted(true);
+      }
+    } catch {
+    }
+  }, [storageKey]);
+
+  React.useEffect(() => {
+    if (!submitting) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [submitting]);
+
+  async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
 
   function detectMagicKind(bytes: ArrayBuffer): "pdf" | "docx" | null {
     const view = new Uint8Array(bytes.slice(0, 5));
@@ -163,6 +210,13 @@ export function PublicApplyForm({
       return;
     }
 
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setErrorMsg(
+        "Perangkat sedang tidak terhubung ke internet. Periksa koneksi Anda lalu coba lagi."
+      );
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -195,35 +249,48 @@ export function PublicApplyForm({
 
       let res: Response;
       try {
-        res = await fetch(`/api/public/apply/${slug}`, {
-          method: "POST",
-          body: form,
-        });
+        res = await fetchWithTimeout(
+          `/api/public/apply/${slug}`,
+          {
+            method: "POST",
+            body: form,
+          },
+          25_000
+        );
       } catch (networkErr) {
         if (quickCvOnly && cvFile && cvFile.size <= 3 * 1024 * 1024) {
           const bytes = cvBytesRef.current ?? (await cvFile.arrayBuffer());
-          res = await fetch(`/api/public/apply/${slug}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mode: "cv",
-              source: sourceParam || "apply_link",
-              company_website: honeypot,
-              fileName: cvFile.name,
-              fileType: cvFile.type,
-              fileBase64: arrayBufferToBase64(bytes),
-            }),
-          });
+          res = await fetchWithTimeout(
+            `/api/public/apply/${slug}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                mode: "cv",
+                source: sourceParam || "apply_link",
+                company_website: honeypot,
+                fileName: cvFile.name,
+                fileType: cvFile.type,
+                fileBase64: arrayBufferToBase64(bytes),
+              }),
+            },
+            25_000
+          );
         } else {
           throw networkErr;
         }
       }
 
       const rawText = await res.text();
-      let data: { ok?: boolean; error?: string } | null = null;
+      let data: { ok?: boolean; error?: string; referenceCode?: string } | null =
+        null;
       try {
         data = rawText
-          ? (JSON.parse(rawText) as { ok?: boolean; error?: string })
+          ? (JSON.parse(rawText) as {
+              ok?: boolean;
+              error?: string;
+              referenceCode?: string;
+            })
           : null;
       } catch {
         data = null;
@@ -239,8 +306,35 @@ export function PublicApplyForm({
         );
         return;
       }
+      const receivedDate = new Date().toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+      const label = quickCvOnly ? cvFile?.name || "CV Terunggah" : nama.trim();
+      const refCode = data?.referenceCode || null;
+      setReferenceCode(refCode);
+      setSubmittedLabel(label);
+      setSubmittedAt(receivedDate);
       setSubmitted(true);
+      try {
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            referenceCode: refCode,
+            submittedLabel: label,
+            submittedAt: receivedDate,
+          })
+        );
+      } catch {
+      }
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setErrorMsg(
+          "Waktu unggah habis karena koneksi lambat. Pastikan sinyal internet stabil lalu coba kirim ulang."
+        );
+        return;
+      }
       const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
       setErrorMsg(
         `Koneksi gagal atau terputus saat mengunggah CV${detail}. Pastikan internet stabil lalu coba lagi.`
@@ -250,12 +344,28 @@ export function PublicApplyForm({
     }
   }
 
+  function handleResetForAnother() {
+    try {
+      window.sessionStorage.removeItem(storageKey);
+    } catch {
+    }
+    cvBytesRef.current = null;
+    setCvFile(null);
+    setReferenceCode(null);
+    setSubmittedLabel("");
+    setSubmittedAt("");
+    setErrorMsg(null);
+    setSubmitted(false);
+  }
+
   if (submitted) {
-    const receivedDate = new Date().toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
+    const receivedDate =
+      submittedAt ||
+      new Date().toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
     return (
       <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl border border-zinc-200 bg-white p-6 text-center space-y-4 shadow-xs">
@@ -271,6 +381,14 @@ export function PublicApplyForm({
             WhatsApp atau Email apabila sesuai kualifikasi.
           </p>
           <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 text-left text-xs space-y-1.5">
+            {referenceCode ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-zinc-500">Kode Referensi</span>
+                <span className="font-mono-num font-semibold text-zinc-900 text-right">
+                  {referenceCode}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-2">
               <span className="text-zinc-500">Posisi</span>
               <span className="font-semibold text-zinc-900 text-right">
@@ -282,7 +400,8 @@ export function PublicApplyForm({
                 {quickCvOnly ? "Dokumen CV" : "Nama Pelamar"}
               </span>
               <span className="font-semibold text-zinc-900 text-right truncate max-w-[240px]">
-                {quickCvOnly ? cvFile?.name || "CV Terunggah" : nama}
+                {submittedLabel ||
+                  (quickCvOnly ? cvFile?.name || "CV Terunggah" : nama)}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -292,6 +411,15 @@ export function PublicApplyForm({
               </span>
             </div>
           </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleResetForAnother}
+            className="min-h-[36px]"
+          >
+            Kirim lamaran lain
+          </Button>
         </div>
       </div>
     );

@@ -36,8 +36,9 @@ export async function GET(
     .createSignedUrl(candidate.cv_file_path, 300);
 
   if (signErr || !signed) {
+    console.error("[cv-url] signed_url_failed", { candidateId: id });
     return NextResponse.json(
-      { ok: false, error: signErr?.message || "Gagal membuat tautan CV." },
+      { ok: false, error: "Gagal membuat tautan CV." },
       { status: 500 }
     );
   }

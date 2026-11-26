@@ -50,6 +50,24 @@ const PublicApplyFieldsSchema = z.object({
   company_website: z.string().optional().default(""),
 });
 
+function logPublicApplyError(stage: string, meta: Record<string, unknown>) {
+  console.error("[public-apply]", JSON.stringify({ stage, ...meta }));
+}
+
+async function removeStorageFileQuietly(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  path: string
+) {
+  try {
+    await admin.storage.from("resumes").remove([path]);
+  } catch (err) {
+    logPublicApplyError("storage_cleanup_failed", {
+      path,
+      message: err instanceof Error ? err.message : "unknown",
+    });
+  }
+}
+
 async function handleQuickCvUpload(params: {
   admin: NonNullable<ReturnType<typeof createAdminClient>>;
   jobId: string;
@@ -81,6 +99,43 @@ async function handleQuickCvUpload(params: {
     );
   }
 
+  const fileSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+  const fileRl = checkRateLimit(
+    `public-apply-file:${jobId}:${fileSha256}`,
+    3,
+    15 * 60_000
+  );
+  if (!fileRl.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "File CV yang sama baru saja dikirim berulang kali. Tunggu beberapa menit sebelum mencoba lagi.",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(fileRl.retryAfterSec) },
+      }
+    );
+  }
+
+  const preview = await extractQuickCvPreview({
+    buffer,
+    ext: magic.ext,
+    filename,
+  });
+  if (preview.encrypted) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "File PDF Anda terkunci password. Hapus password PDF terlebih dahulu lalu unggah ulang.",
+      },
+      { status: 400 }
+    );
+  }
+  const parsedCv = preview.data;
+
   const cvFilePath = `${jobId}/${crypto.randomUUID()}.${magic.ext}`;
   const { error: uploadErr } = await admin.storage
     .from("resumes")
@@ -90,6 +145,12 @@ async function handleQuickCvUpload(params: {
     });
 
   if (uploadErr) {
+    logPublicApplyError("storage_upload", {
+      jobId,
+      ext: magic.ext,
+      size: buffer.length,
+      message: uploadErr.message,
+    });
     return NextResponse.json(
       {
         ok: false,
@@ -102,15 +163,10 @@ async function handleQuickCvUpload(params: {
   const srcKey = sourceRaw.trim().toLowerCase().slice(0, 40);
   const sourcePlatform = PUBLIC_SOURCE_MAP[srcKey] || "apply_link";
 
-  const parsedCv = await extractQuickCvPreview({
-    buffer,
-    ext: magic.ext,
-    filename,
-  });
-
   const normalized = normalizeIncomingCandidate(
     {
       ...parsedCv,
+      file_sha256: fileSha256,
       skill_kriteria: (parsedCv.skills_list || []).join(", "),
       tabel_pendidikan: parsedCv.pendidikan,
       tabel_pengalaman: parsedCv.pengalaman_kerja,
@@ -125,7 +181,14 @@ async function handleQuickCvUpload(params: {
   let summary;
   try {
     summary = await upsertCandidatesWithDedup(admin, jobId, [normalized], null);
-  } catch {
+  } catch (err) {
+    logPublicApplyError("db_upsert", {
+      jobId,
+      ext: magic.ext,
+      size: buffer.length,
+      message: err instanceof Error ? err.message : "unknown",
+    });
+    await removeStorageFileQuietly(admin, cvFilePath);
     return NextResponse.json(
       {
         ok: false,
@@ -138,61 +201,86 @@ async function handleQuickCvUpload(params: {
   invalidateWorkspaceCache(jobId);
 
   const candidateId = summary.ids[0];
+  let shouldEnrichAi = true;
+  if (candidateId && summary.merged > 0) {
+    const { data: existingRow } = await admin
+      .from("candidates")
+      .select("cv_file_path, ai_summary")
+      .eq("id", candidateId)
+      .maybeSingle();
+    if (
+      existingRow?.cv_file_path &&
+      existingRow.cv_file_path !== cvFilePath
+    ) {
+      await removeStorageFileQuietly(admin, cvFilePath);
+    }
+    shouldEnrichAi = !(
+      existingRow?.ai_summary && existingRow.ai_summary.trim().length > 0
+    );
+  }
+
   if (candidateId) {
     after(async () => {
       try {
-        const { data: enriched, usedAi } = await parseCvDocument({
-          buffer,
-          ext: magic.ext,
-          filename,
-        });
-        if (usedAi) {
-          const gajiRaw = enriched.gaji_raw || parsedCv.gaji_raw;
-          const skillsList =
-            enriched.skills_list.length > 0
-              ? enriched.skills_list
-              : parsedCv.skills_list;
-          const pengalamanKerja =
-            enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
-          const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
-          const cleanPhone = normalizePhone(enriched.phone);
-          await admin
-            .from("candidates")
-            .update({
-              nama: enriched.nama || parsedCv.nama,
-              email: enriched.email || parsedCv.email,
-              phone: cleanPhone || normalizePhone(parsedCv.phone),
-              usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
-              gender: enriched.gender || parsedCv.gender,
-              lokasi: enriched.lokasi || parsedCv.lokasi,
-              gaji_raw: gajiRaw,
-              gaji_rp: parseSalaryRp(gajiRaw),
-              pengalaman_raw:
-                enriched.pengalaman_raw || parsedCv.pengalaman_raw,
-              pengalaman_tahun:
-                enriched.pengalaman_tahun > 0
-                  ? enriched.pengalaman_tahun
-                  : parsedCv.pengalaman_tahun,
-              tentang_saya: enriched.tentang_saya || parsedCv.tentang_saya,
-              pengalaman_kerja: pengalamanKerja,
-              tabel_pengalaman: pengalamanKerja,
-              pendidikan,
-              tabel_pendidikan: pendidikan,
-              skills_list: skillsList,
-              skill_kriteria: skillsList.join(", "),
-              preferensi_kerja:
-                enriched.preferensi_kerja || parsedCv.preferensi_kerja,
-              sertifikat: enriched.sertifikat || parsedCv.sertifikat,
-              organisasi: enriched.organisasi || parsedCv.organisasi,
-              ai_summary: enriched.ai_summary || parsedCv.ai_summary,
-            })
-            .eq("id", candidateId);
+        if (shouldEnrichAi) {
+          const { data: enriched, usedAi } = await parseCvDocument({
+            buffer,
+            ext: magic.ext,
+            filename,
+          });
+          if (usedAi) {
+            const gajiRaw = enriched.gaji_raw || parsedCv.gaji_raw;
+            const skillsList =
+              enriched.skills_list.length > 0
+                ? enriched.skills_list
+                : parsedCv.skills_list;
+            const pengalamanKerja =
+              enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
+            const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
+            const cleanPhone = normalizePhone(enriched.phone);
+            await admin
+              .from("candidates")
+              .update({
+                nama: enriched.nama || parsedCv.nama,
+                email: enriched.email || parsedCv.email,
+                phone: cleanPhone || normalizePhone(parsedCv.phone),
+                usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
+                gender: enriched.gender || parsedCv.gender,
+                lokasi: enriched.lokasi || parsedCv.lokasi,
+                gaji_raw: gajiRaw,
+                gaji_rp: parseSalaryRp(gajiRaw),
+                pengalaman_raw:
+                  enriched.pengalaman_raw || parsedCv.pengalaman_raw,
+                pengalaman_tahun:
+                  enriched.pengalaman_tahun > 0
+                    ? enriched.pengalaman_tahun
+                    : parsedCv.pengalaman_tahun,
+                tentang_saya: enriched.tentang_saya || parsedCv.tentang_saya,
+                pengalaman_kerja: pengalamanKerja,
+                tabel_pengalaman: pengalamanKerja,
+                pendidikan,
+                tabel_pendidikan: pendidikan,
+                skills_list: skillsList,
+                skill_kriteria: skillsList.join(", "),
+                preferensi_kerja:
+                  enriched.preferensi_kerja || parsedCv.preferensi_kerja,
+                sertifikat: enriched.sertifikat || parsedCv.sertifikat,
+                organisasi: enriched.organisasi || parsedCv.organisasi,
+                ai_summary: enriched.ai_summary || parsedCv.ai_summary,
+              })
+              .eq("id", candidateId);
+          }
         }
         await translateImportedCandidatesInBackground(admin, jobId, [
           candidateId,
         ]);
         invalidateWorkspaceCache(jobId);
-      } catch {
+      } catch (err) {
+        logPublicApplyError("background_enrich", {
+          jobId,
+          candidateId,
+          message: err instanceof Error ? err.message : "unknown",
+        });
       }
     });
   }
@@ -211,16 +299,20 @@ export async function POST(
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const { slug } = await context.params;
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`public-apply:${ip}`, 10, 15 * 60_000);
+    const rl = checkRateLimit(`public-apply:${slug}:${ip}`, 25, 15 * 60_000);
     if (!rl.allowed) {
+      const waitMin = Math.max(1, Math.ceil(rl.retryAfterSec / 60));
       return NextResponse.json(
         {
           ok: false,
-          error:
-            "Terlalu banyak percobaan pengiriman. Silakan tunggu beberapa menit.",
+          error: `Terlalu banyak percobaan pengiriman dari jaringan ini. Silakan tunggu sekitar ${waitMin} menit lalu coba lagi.`,
         },
-        { status: 429 }
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSec) },
+        }
       );
     }
 
@@ -235,7 +327,6 @@ export async function POST(
       );
     }
 
-    const { slug } = await context.params;
     const { data: job } = await admin
       .from("jobs")
       .select("id, status, title")
@@ -365,6 +456,7 @@ export async function POST(
 
     const file = formData.get("cv_file");
     let cvFilePath: string | null = null;
+    let fileSha256: string | null = null;
     let pdfBufferForEnrich: {
       buffer: Buffer;
       ext: "pdf" | "docx";
@@ -397,6 +489,23 @@ export async function POST(
         );
       }
 
+      const preview = await extractQuickCvPreview({
+        buffer,
+        ext: magic.ext,
+        filename: file.name,
+      });
+      if (preview.encrypted) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "File PDF Anda terkunci password. Hapus password PDF terlebih dahulu lalu unggah ulang.",
+          },
+          { status: 400 }
+        );
+      }
+
+      fileSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
       cvFilePath = `${job.id}/${crypto.randomUUID()}.${magic.ext}`;
       const { error: uploadErr } = await admin.storage
         .from("resumes")
@@ -406,6 +515,12 @@ export async function POST(
         });
 
       if (uploadErr) {
+        logPublicApplyError("storage_upload_full", {
+          jobId: job.id,
+          ext: magic.ext,
+          size: buffer.length,
+          message: uploadErr.message,
+        });
         return NextResponse.json(
           {
             ok: false,
@@ -424,6 +539,7 @@ export async function POST(
     const normalized = normalizeIncomingCandidate(
       {
         ...parsed.data,
+        file_sha256: fileSha256 || undefined,
         pengalaman_raw:
           parsed.data.pengalaman_tahun > 0
             ? `${parsed.data.pengalaman_tahun} tahun pengalaman`
@@ -446,7 +562,14 @@ export async function POST(
         [normalized],
         null
       );
-    } catch {
+    } catch (err) {
+      logPublicApplyError("db_upsert_full", {
+        jobId: job.id,
+        message: err instanceof Error ? err.message : "unknown",
+      });
+      if (cvFilePath) {
+        await removeStorageFileQuietly(admin, cvFilePath);
+      }
       return NextResponse.json(
         {
           ok: false,
@@ -459,8 +582,27 @@ export async function POST(
     invalidateWorkspaceCache(job.id);
 
     const candidateId = summary.ids[0];
+    let shouldEnrichAi = true;
+    if (candidateId && summary.merged > 0) {
+      const { data: existingRow } = await admin
+        .from("candidates")
+        .select("cv_file_path, ai_summary")
+        .eq("id", candidateId)
+        .maybeSingle();
+      if (
+        cvFilePath &&
+        existingRow?.cv_file_path &&
+        existingRow.cv_file_path !== cvFilePath
+      ) {
+        await removeStorageFileQuietly(admin, cvFilePath);
+      }
+      shouldEnrichAi = !(
+        existingRow?.ai_summary && existingRow.ai_summary.trim().length > 0
+      );
+    }
+
     if (candidateId) {
-      const fileToParse = pdfBufferForEnrich;
+      const fileToParse = shouldEnrichAi ? pdfBufferForEnrich : null;
       after(async () => {
         try {
           if (fileToParse) {
@@ -478,7 +620,12 @@ export async function POST(
           await translateImportedCandidatesInBackground(admin, job.id, [
             candidateId,
           ]);
-        } catch {
+        } catch (err) {
+          logPublicApplyError("background_enrich_full", {
+            jobId: job.id,
+            candidateId,
+            message: err instanceof Error ? err.message : "unknown",
+          });
         }
       });
     }
@@ -490,7 +637,10 @@ export async function POST(
       },
       { status: 201 }
     );
-  } catch {
+  } catch (err) {
+    logPublicApplyError("unhandled", {
+      message: err instanceof Error ? err.message : "unknown",
+    });
     return NextResponse.json(
       {
         ok: false,
