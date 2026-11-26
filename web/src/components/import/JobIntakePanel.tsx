@@ -10,6 +10,7 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ClipboardList,
   Copy,
   Download,
   ExternalLink,
@@ -18,10 +19,12 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  Plus,
   Puzzle,
   QrCode,
   RotateCcw,
   SlidersHorizontal,
+  Trash2,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -32,15 +35,25 @@ import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
 import {
+  APPLY_FIELD_META,
+  APPLY_FIELD_ORDER,
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
+  type JobIntakePatch,
+  normalizeApplyFields,
+  normalizeScreeningQuestions,
+  SCREENING_QUESTION_TEMPLATES,
+  summarizeApplyFormConfig,
 } from "@/lib/job-intake";
 import { renderLabeledQrCardDataUrl } from "@/lib/poster-qr";
 import type {
+  ApplyFieldKey,
+  ApplyFieldsSettings,
   JobIntakeSettings,
   JobRecord,
   JobStatus,
   PlatformSource,
+  ScreeningQuestion,
 } from "@/lib/types";
 import type { TimezoneCode } from "@/lib/wa-templates";
 
@@ -85,6 +98,7 @@ export function JobIntakePanel({
   job: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code"> & {
     status?: JobStatus;
     criteria?: JobRecord["criteria"];
+    screening_questions?: ScreeningQuestion[];
   };
   applicantCount?: number;
   timezone?: TimezoneCode;
@@ -129,7 +143,19 @@ export function JobIntakePanel({
   const [draftShowOtherJobs, setDraftShowOtherJobs] = React.useState(
     savedIntake.show_other_jobs
   );
+  const [savedQuestions, setSavedQuestions] = React.useState<ScreeningQuestion[]>(
+    () => normalizeScreeningQuestions(job.screening_questions)
+  );
+  const [draftApplyFields, setDraftApplyFields] =
+    React.useState<ApplyFieldsSettings>(() =>
+      normalizeApplyFields(savedIntake.apply_fields)
+    );
+  const [draftQuestions, setDraftQuestions] = React.useState<ScreeningQuestion[]>(
+    () => normalizeScreeningQuestions(job.screening_questions)
+  );
+  const [newQuestionText, setNewQuestionText] = React.useState("");
   const [showScheduleEditor, setShowScheduleEditor] = React.useState(false);
+  const [showFormEditor, setShowFormEditor] = React.useState(false);
   const [savingIntake, setSavingIntake] = React.useState(false);
 
   React.useEffect(() => {
@@ -139,6 +165,7 @@ export function JobIntakePanel({
   React.useEffect(() => {
     setJobStatus(job.status || "active");
     const nextIntake = extractJobIntakeSettings(job.criteria);
+    const nextQuestions = normalizeScreeningQuestions(job.screening_questions);
     setSavedIntake(nextIntake);
     setDraftClosesAt(nextIntake.closes_at);
     setDraftMaxApplicants(
@@ -146,7 +173,10 @@ export function JobIntakePanel({
     );
     setDraftClosedMessage(nextIntake.closed_message);
     setDraftShowOtherJobs(nextIntake.show_other_jobs);
-  }, [job.id, job.status, job.criteria]);
+    setSavedQuestions(nextQuestions);
+    setDraftApplyFields(normalizeApplyFields(nextIntake.apply_fields));
+    setDraftQuestions(nextQuestions);
+  }, [job.id, job.status, job.criteria, job.screening_questions]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -168,7 +198,26 @@ export function JobIntakePanel({
   const applyPath = buildPublicApplyPath(publicApplyCode);
   const applyUrl = origin ? `${origin}${applyPath}` : applyPath;
 
-  const sampleCaption = `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX/Foto) Anda langsung melalui tautan berikut:\n${applyUrl}${
+  const activeApplyKeys = APPLY_FIELD_ORDER.filter(
+    (key) => savedIntake.apply_fields[key]?.enabled
+  );
+  const hasOnlyPhoneField =
+    activeApplyKeys.length === 1 &&
+    activeApplyKeys[0] === "phone" &&
+    savedQuestions.length === 0;
+  const hasAnyFormField = activeApplyKeys.length > 0 || savedQuestions.length > 0;
+  const formConfigSummary = summarizeApplyFormConfig(
+    savedIntake.apply_fields,
+    savedQuestions
+  );
+
+  const sampleCaptionIntro = hasOnlyPhoneField
+    ? "Cukup isi nomor WhatsApp aktif dan unggah CV (PDF/DOCX/Foto) Anda langsung melalui tautan berikut:"
+    : hasAnyFormField
+      ? "Lengkapi data singkat dan unggah CV (PDF/DOCX/Foto) Anda langsung melalui tautan berikut:"
+      : "Cukup unggah CV (PDF/DOCX/Foto) Anda langsung melalui tautan berikut:";
+
+  const sampleCaption = `Dibutuhkan posisi ${job.title}. ${sampleCaptionIntro}\n${applyUrl}${
     intakeStatus.deadlineLongLabel
       ? `\nBatas kirim CV: ${intakeStatus.deadlineLongLabel}`
       : ""
@@ -199,7 +248,8 @@ export function JobIntakePanel({
 
   async function patchJobIntake(payload: {
     status?: JobStatus;
-    intake_settings?: Partial<JobIntakeSettings>;
+    intake_settings?: JobIntakePatch;
+    screening_questions?: ScreeningQuestion[];
     successMessage: string;
   }) {
     setSavingIntake(true);
@@ -211,6 +261,9 @@ export function JobIntakePanel({
           ...(payload.status ? { status: payload.status } : {}),
           ...(payload.intake_settings
             ? { intake_settings: payload.intake_settings }
+            : {}),
+          ...(payload.screening_questions !== undefined
+            ? { screening_questions: payload.screening_questions }
             : {}),
         }),
       });
@@ -225,6 +278,9 @@ export function JobIntakePanel({
       if (data.job) {
         setJobStatus(data.job.status as JobStatus);
         const updatedIntake = extractJobIntakeSettings(data.job.criteria);
+        const updatedQuestions = normalizeScreeningQuestions(
+          data.job.screening_questions
+        );
         setSavedIntake(updatedIntake);
         setDraftClosesAt(updatedIntake.closes_at);
         setDraftMaxApplicants(
@@ -234,6 +290,9 @@ export function JobIntakePanel({
         );
         setDraftClosedMessage(updatedIntake.closed_message);
         setDraftShowOtherJobs(updatedIntake.show_other_jobs);
+        setSavedQuestions(updatedQuestions);
+        setDraftApplyFields(normalizeApplyFields(updatedIntake.apply_fields));
+        setDraftQuestions(updatedQuestions);
         onJobUpdated?.(data.job as JobRecord);
       }
       router.refresh();
@@ -244,6 +303,98 @@ export function JobIntakePanel({
       return false;
     } finally {
       setSavingIntake(false);
+    }
+  }
+
+  function updateDraftField(
+    key: ApplyFieldKey,
+    patch: { enabled?: boolean; required?: boolean }
+  ) {
+    setDraftApplyFields((prev) => {
+      const current = prev[key];
+      const nextEnabled =
+        patch.enabled !== undefined ? patch.enabled : current.enabled;
+      const nextRequired = nextEnabled
+        ? patch.required !== undefined
+          ? patch.required
+          : current.required
+        : false;
+      return {
+        ...prev,
+        [key]: {
+          enabled: nextEnabled,
+          required: nextRequired,
+        },
+      };
+    });
+  }
+
+  function applyQuickPreset(preset: "drop_only" | "wa_and_cv") {
+    if (preset === "drop_only") {
+      setDraftApplyFields({
+        phone: { enabled: false, required: false },
+        full_name: { enabled: false, required: false },
+        location: { enabled: false, required: false },
+        expected_salary: { enabled: false, required: false },
+        email: { enabled: false, required: false },
+      });
+      setDraftQuestions([]);
+      return;
+    }
+    setDraftApplyFields({
+      phone: { enabled: true, required: true },
+      full_name: { enabled: false, required: false },
+      location: { enabled: false, required: false },
+      expected_salary: { enabled: false, required: false },
+      email: { enabled: false, required: false },
+    });
+    setDraftQuestions([]);
+  }
+
+  function addCustomQuestionText(rawText: string) {
+    const label = rawText.trim().slice(0, 300);
+    if (!label) return;
+    if (
+      draftQuestions.some((q) => q.label.toLowerCase() === label.toLowerCase())
+    ) {
+      showToast("Pertanyaan yang sama sudah ada di daftar.", "info");
+      return;
+    }
+    if (draftQuestions.length >= 15) {
+      showToast("Maksimal 15 pertanyaan tambahan per lowongan.", "info");
+      return;
+    }
+    const id = `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    setDraftQuestions((prev) => [...prev, { id, label, required: false }]);
+    setNewQuestionText("");
+  }
+
+  function toggleTemplateQuestion(templateText: string) {
+    const exists = draftQuestions.some(
+      (q) => q.label.toLowerCase() === templateText.toLowerCase()
+    );
+    if (exists) {
+      setDraftQuestions((prev) =>
+        prev.filter((q) => q.label.toLowerCase() !== templateText.toLowerCase())
+      );
+      return;
+    }
+    addCustomQuestionText(templateText);
+  }
+
+  async function handleSaveApplyForm(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanedQuestions = normalizeScreeningQuestions(draftQuestions);
+    const ok = await patchJobIntake({
+      intake_settings: {
+        apply_fields: draftApplyFields,
+      },
+      screening_questions: cleanedQuestions,
+      successMessage:
+        "Formulir QR berhasil disimpan. Perubahan langsung aktif pada link & QR yang sudah dibagikan.",
+    });
+    if (ok) {
+      setShowFormEditor(false);
     }
   }
 
@@ -749,6 +900,9 @@ export function JobIntakePanel({
                       Kuota: {applicantCount} / {savedIntake.max_applicants}
                     </span>
                   ) : null}
+                  <span className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] text-zinc-700 font-medium">
+                    Form: {formConfigSummary}
+                  </span>
                 </div>
                 <p className="text-[11px] text-zinc-500">
                   Menghentikan atau menjeda QR hanya menutup CV baru yang masuk;
@@ -812,9 +966,24 @@ export function JobIntakePanel({
                 )}
 
                 <Button
+                  variant={showFormEditor ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => {
+                    setShowFormEditor((v) => !v);
+                    setShowScheduleEditor(false);
+                  }}
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  <span>Atur Formulir QR</span>
+                </Button>
+
+                <Button
                   variant={showScheduleEditor ? "primary" : "secondary"}
                   size="sm"
-                  onClick={() => setShowScheduleEditor((v) => !v)}
+                  onClick={() => {
+                    setShowScheduleEditor((v) => !v);
+                    setShowFormEditor(false);
+                  }}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   <span>Atur Batas &amp; Kuota</span>
@@ -835,6 +1004,306 @@ export function JobIntakePanel({
                         : "Status lowongan saat ini tidak aktif sehingga pelamar tidak bisa mengirim CV lewat QR ini."}
                 </span>
               </div>
+            )}
+
+            {showFormEditor && (
+              <form
+                onSubmit={handleSaveApplyForm}
+                className="rounded-lg border border-zinc-200 bg-white p-4 space-y-4 text-xs"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-zinc-100">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900">
+                      Formulir Saat Pelamar Scan QR
+                    </div>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Perubahan langsung berlaku pada tautan &amp; QR yang sudah
+                      dibagikan tanpa perlu ganti poster.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => applyQuickPreset("drop_only")}
+                    >
+                      Drop CV Saja
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => applyQuickPreset("wa_and_cv")}
+                    >
+                      No. WA + CV
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                    Kolom Data Pelamar
+                  </div>
+                  <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 bg-zinc-50/40">
+                    {APPLY_FIELD_ORDER.map((fieldKey) => {
+                      const meta = APPLY_FIELD_META[fieldKey];
+                      const cfg = draftApplyFields[fieldKey];
+                      return (
+                        <div
+                          key={fieldKey}
+                          className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <label className="flex items-start gap-2.5 cursor-pointer min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={cfg.enabled}
+                              onChange={(e) =>
+                                updateDraftField(fieldKey, {
+                                  enabled: e.target.checked,
+                                  required: e.target.checked
+                                    ? cfg.required
+                                    : false,
+                                })
+                              }
+                              className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-zinc-900 cursor-pointer shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-zinc-900">
+                                {meta.label}
+                              </div>
+                              <div className="text-[11px] text-zinc-500">
+                                {meta.description}
+                              </div>
+                            </div>
+                          </label>
+
+                          {cfg.enabled ? (
+                            <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white p-0.5 self-start sm:self-auto shrink-0 ml-6 sm:ml-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraftField(fieldKey, { required: true })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                  cfg.required
+                                    ? "bg-zinc-900 text-white"
+                                    : "text-zinc-600 hover:text-zinc-900"
+                                }`}
+                              >
+                                Wajib
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraftField(fieldKey, { required: false })
+                                }
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                  !cfg.required
+                                    ? "bg-zinc-900 text-white"
+                                    : "text-zinc-600 hover:text-zinc-900"
+                                }`}
+                              >
+                                Opsional
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-zinc-400 ml-6 sm:ml-0 shrink-0">
+                              Tidak ditampilkan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                      Pertanyaan Tambahan ({draftQuestions.length}/15)
+                    </div>
+                    {draftQuestions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftQuestions([])}
+                        className="text-[11px] font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+                      >
+                        Kosongkan semua
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-zinc-500">
+                      Template umum (klik untuk menambah atau menghapus):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SCREENING_QUESTION_TEMPLATES.map((tpl) => {
+                        const added = draftQuestions.some(
+                          (q) => q.label.toLowerCase() === tpl.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={tpl}
+                            type="button"
+                            onClick={() => toggleTemplateQuestion(tpl)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition cursor-pointer ${
+                              added
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-medium"
+                                : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 hover:bg-zinc-100"
+                            }`}
+                          >
+                            {added ? (
+                              <Check className="h-3 w-3 text-emerald-600 shrink-0" />
+                            ) : (
+                              <Plus className="h-3 w-3 text-zinc-500 shrink-0" />
+                            )}
+                            <span>{tpl}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Input
+                      compact
+                      value={newQuestionText}
+                      onChange={(e) => setNewQuestionText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addCustomQuestionText(newQuestionText);
+                        }
+                      }}
+                      maxLength={300}
+                      placeholder="Tulis pertanyaan sendiri untuk pelamar..."
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0"
+                      disabled={!newQuestionText.trim()}
+                      onClick={() => addCustomQuestionText(newQuestionText)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Tambah</span>
+                    </Button>
+                  </div>
+
+                  {draftQuestions.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-500">
+                      Belum ada pertanyaan tambahan. Pelamar cukup mengisi kolom
+                      yang dicentang di atas lalu mengunggah file CV.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {draftQuestions.map((q, idx) => (
+                        <div
+                          key={q.id}
+                          className="rounded-lg border border-zinc-200 bg-zinc-50/50 p-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
+                        >
+                          <span className="font-mono-num text-[11px] font-semibold text-zinc-400 shrink-0 hidden sm:inline">
+                            {idx + 1}.
+                          </span>
+                          <Input
+                            compact
+                            maxLength={300}
+                            value={q.label}
+                            aria-label={`Pertanyaan ${idx + 1}`}
+                            onChange={(e) =>
+                              setDraftQuestions((prev) =>
+                                prev.map((item) =>
+                                  item.id === q.id
+                                    ? { ...item, label: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                          <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white p-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item) =>
+                                      item.id === q.id
+                                        ? { ...item, required: true }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                  q.required
+                                    ? "bg-zinc-900 text-white"
+                                    : "text-zinc-600 hover:text-zinc-900"
+                                }`}
+                              >
+                                Wajib
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftQuestions((prev) =>
+                                    prev.map((item) =>
+                                      item.id === q.id
+                                        ? { ...item, required: false }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className={`px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                  !q.required
+                                    ? "bg-zinc-900 text-white"
+                                    : "text-zinc-600 hover:text-zinc-900"
+                                }`}
+                              >
+                                Opsional
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Hapus pertanyaan"
+                              title="Hapus pertanyaan"
+                              onClick={() =>
+                                setDraftQuestions((prev) =>
+                                  prev.filter((item) => item.id !== q.id)
+                                )
+                              }
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={savingIntake}
+                    onClick={() => setShowFormEditor(false)}
+                  >
+                    Tutup
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    loading={savingIntake}
+                  >
+                    Simpan Formulir QR
+                  </Button>
+                </div>
+              </form>
             )}
 
             {showScheduleEditor && (
@@ -950,9 +1419,11 @@ export function JobIntakePanel({
               Bagikan Link &amp; QR Drop CV
             </h2>
             <p className="text-xs text-zinc-500">
-              Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar cukup
-              unggah file CV (PDF, DOCX, atau foto JPG/PNG) tanpa mengisi formulir
-              panjang.
+              {hasOnlyPhoneField
+                ? "Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar diminta mengisi nomor WhatsApp aktif lalu mengunggah CV (PDF, DOCX, atau foto JPG/PNG)."
+                : hasAnyFormField
+                  ? "Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar mengisi kolom singkat pilihan HR lalu mengunggah CV (PDF, DOCX, atau foto JPG/PNG)."
+                  : "Satu tautan acak aman dan QR Code untuk posisi ini. Pelamar cukup unggah file CV (PDF, DOCX, atau foto JPG/PNG) tanpa mengisi formulir panjang."}
             </p>
           </div>
 

@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  DEFAULT_APPLY_FIELDS,
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
   formatRelativeAppliedTime,
+  formatScreeningAnswersBlock,
   mergeIntakeSettingsIntoCriteria,
+  normalizeApplyFields,
   normalizeJobIntakeSettings,
+  normalizeScreeningQuestions,
   stripIntakeSettingsFromCriteria,
+  summarizeApplyFormConfig,
 } from "../job-intake";
 import { validateFileMagicBytes } from "../normalize";
+import { parseHrQaItems } from "../profile-sections";
 
 describe("job QR intake controls & image CV validation", () => {
   it("evaluates open, paused, deadline_passed, quota_reached, closed, and draft states cleanly", () => {
@@ -101,10 +107,87 @@ describe("job QR intake controls & image CV validation", () => {
     assert.equal(extracted.max_applicants, 100);
     assert.equal(extracted.show_other_jobs, true);
     assert.equal(extracted.paused, false);
+    assert.equal(extracted.apply_fields.phone.enabled, true);
+    assert.equal(extracted.apply_fields.phone.required, true);
 
     const duplicatedCriteria = stripIntakeSettingsFromCriteria(merged);
     assert.equal(duplicatedCriteria.min_education_level, "S1");
     assert.equal("intake_settings" in duplicatedCriteria, false);
+  });
+
+  it("normalizes and deep-merges flexible QR apply fields without clobbering existing config", () => {
+    const defaults = normalizeApplyFields(undefined);
+    assert.deepEqual(defaults, DEFAULT_APPLY_FIELDS);
+
+    const disabledPhone = normalizeApplyFields({
+      phone: { enabled: false, required: true },
+      location: { enabled: true, required: false },
+    });
+    assert.equal(disabledPhone.phone.enabled, false);
+    assert.equal(disabledPhone.phone.required, false);
+    assert.equal(disabledPhone.location.enabled, true);
+    assert.equal(disabledPhone.location.required, false);
+
+    const withLocation = mergeIntakeSettingsIntoCriteria(
+      { min_education_level: "SMA" },
+      {
+        apply_fields: {
+          location: { enabled: true, required: true },
+        },
+      }
+    );
+    const afterPauseToggle = mergeIntakeSettingsIntoCriteria(withLocation, {
+      paused: true,
+    });
+    const extracted = extractJobIntakeSettings(afterPauseToggle);
+    assert.equal(extracted.paused, true);
+    assert.equal(extracted.apply_fields.phone.enabled, true);
+    assert.equal(extracted.apply_fields.location.enabled, true);
+    assert.equal(extracted.apply_fields.location.required, true);
+  });
+
+  it("normalizes screening questions, formats HR Q&A blocks, and summarizes QR form config", () => {
+    const questions = normalizeScreeningQuestions([
+      { id: "q1", label: "Bersedia penempatan di Kasongan?", required: true },
+      { id: "q2", label: "  ", required: false },
+      { id: "", label: "Memiliki SIM C aktif?", required: false },
+    ]);
+    assert.equal(questions.length, 2);
+    assert.equal(questions[1].id, "q_3");
+
+    const block = formatScreeningAnswersBlock(questions, {
+      q1: "Ya, bersedia",
+      q_3: "Ada SIM C aktif",
+    });
+    const parsedQa = parseHrQaItems(block);
+    assert.equal(parsedQa.length, 2);
+    assert.equal(parsedQa[0].question, "Bersedia penempatan di Kasongan?");
+    assert.deepEqual(parsedQa[0].answers, ["Ya, bersedia"]);
+
+    assert.equal(
+      summarizeApplyFormConfig(
+        normalizeApplyFields({
+          phone: { enabled: false, required: false },
+          full_name: { enabled: false, required: false },
+          location: { enabled: false, required: false },
+          expected_salary: { enabled: false, required: false },
+          email: { enabled: false, required: false },
+        }),
+        []
+      ),
+      "Drop CV saja"
+    );
+    assert.equal(
+      summarizeApplyFormConfig(normalizeApplyFields(undefined), []),
+      "No. WA Wajib + CV"
+    );
+    assert.equal(
+      summarizeApplyFormConfig(
+        normalizeApplyFields(undefined),
+        questions
+      ),
+      "No. WA Wajib · +2 pertanyaan + CV"
+    );
   });
 
   it("validates JPG, PNG, and WebP CV magic bytes and rejects spoofed image uploads", () => {

@@ -15,7 +15,13 @@ export function ImportHubClient({
 }: {
   jobs: Pick<
     JobRecord,
-    "id" | "slug" | "title" | "public_apply_code" | "status" | "criteria"
+    | "id"
+    | "slug"
+    | "title"
+    | "public_apply_code"
+    | "status"
+    | "criteria"
+    | "screening_questions"
   >[];
   initialJobId?: string;
   initialTab?: string;

@@ -12,6 +12,8 @@ import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import {
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
+  formatScreeningAnswersBlock,
+  normalizeScreeningQuestions,
 } from "@/lib/job-intake";
 import {
   normalizeIncomingCandidate,
@@ -21,11 +23,15 @@ import {
 } from "@/lib/normalize";
 import { findJobByPublicApplyCode } from "@/lib/public-apply-code";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
-import type { JobStatus } from "@/lib/types";
+import type {
+  ApplyFieldsSettings,
+  JobStatus,
+  ScreeningQuestion,
+} from "@/lib/types";
 
 const MAX_PUBLIC_BYTES = 4 * 1024 * 1024;
 
@@ -43,7 +49,156 @@ const PublicQuickCvJsonSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   fileType: z.string().trim().max(150).optional().default(""),
   fileBase64: z.string().min(8).max(6 * 1024 * 1024),
+  applicant_phone: z.string().trim().max(40).optional().default(""),
+  applicant_name: z.string().trim().max(150).optional().default(""),
+  applicant_email: z.string().trim().max(150).optional().default(""),
+  applicant_location: z.string().trim().max(140).optional().default(""),
+  applicant_salary: z.string().trim().max(80).optional().default(""),
+  question_answers: z
+    .record(z.string(), z.string().max(1000))
+    .optional()
+    .default({}),
 });
+
+interface SubmittedApplyExtras {
+  phone: string;
+  fullName: string;
+  email: string;
+  location: string;
+  expectedSalary: string;
+  answersBlock: string;
+}
+
+function parseAnswersRecord(raw: unknown): Record<string, string> {
+  if (!raw) return {};
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return {};
+  const clean: Record<string, string> = {};
+  for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
+    if (typeof value === "string") {
+      const trimmed = value.trim().slice(0, 1000);
+      if (trimmed) clean[key] = trimmed;
+    }
+  }
+  return clean;
+}
+
+function validateAndNormalizeExtras(params: {
+  applyFields: ApplyFieldsSettings;
+  questions: ScreeningQuestion[];
+  rawPhone: string;
+  rawName: string;
+  rawEmail: string;
+  rawLocation: string;
+  rawSalary: string;
+  rawAnswers: unknown;
+}):
+  | { ok: true; value: SubmittedApplyExtras }
+  | { ok: false; error: string } {
+  const {
+    applyFields,
+    questions,
+    rawPhone,
+    rawName,
+    rawEmail,
+    rawLocation,
+    rawSalary,
+    rawAnswers,
+  } = params;
+
+  let cleanPhone = "";
+  if (applyFields.phone.enabled) {
+    const trimmedPhone = rawPhone.trim();
+    const digitsOnly = normalizePhone(trimmedPhone);
+    if (applyFields.phone.required && !trimmedPhone) {
+      return { ok: false, error: "Nomor WhatsApp aktif wajib diisi." };
+    }
+    if (
+      trimmedPhone &&
+      (digitsOnly.length < 9 || digitsOnly.length > 15)
+    ) {
+      return {
+        ok: false,
+        error:
+          "Nomor WhatsApp tidak valid. Masukkan 9 hingga 15 digit nomor aktif (contoh: 081234567890).",
+      };
+    }
+    if (digitsOnly.length >= 9 && digitsOnly.length <= 15) {
+      cleanPhone = digitsOnly;
+    }
+  }
+
+  let cleanName = "";
+  if (applyFields.full_name.enabled) {
+    const trimmedName = rawName.trim().slice(0, 150);
+    if (applyFields.full_name.required && trimmedName.length < 2) {
+      return { ok: false, error: "Nama lengkap wajib diisi." };
+    }
+    cleanName = trimmedName;
+  }
+
+  let cleanEmail = "";
+  if (applyFields.email.enabled) {
+    const trimmedEmail = rawEmail.trim().slice(0, 150);
+    if (applyFields.email.required && !trimmedEmail) {
+      return { ok: false, error: "Email aktif wajib diisi." };
+    }
+    if (
+      trimmedEmail &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
+    ) {
+      return { ok: false, error: "Format alamat email tidak valid." };
+    }
+    cleanEmail = trimmedEmail;
+  }
+
+  let cleanLocation = "";
+  if (applyFields.location.enabled) {
+    const trimmedLocation = rawLocation.trim().slice(0, 140);
+    if (applyFields.location.required && trimmedLocation.length < 2) {
+      return { ok: false, error: "Domisili atau kota saat ini wajib diisi." };
+    }
+    cleanLocation = trimmedLocation;
+  }
+
+  let cleanSalary = "";
+  if (applyFields.expected_salary.enabled) {
+    const trimmedSalary = rawSalary.trim().slice(0, 80);
+    if (applyFields.expected_salary.required && !trimmedSalary) {
+      return { ok: false, error: "Ekspektasi gaji wajib diisi." };
+    }
+    cleanSalary = trimmedSalary;
+  }
+
+  const parsedAnswers = parseAnswersRecord(rawAnswers);
+  for (const q of questions) {
+    if (q.required && !parsedAnswers[q.id]) {
+      return {
+        ok: false,
+        error: `Pertanyaan wajib dijawab: ${q.label}`,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      phone: cleanPhone,
+      fullName: cleanName,
+      email: cleanEmail,
+      location: cleanLocation,
+      expectedSalary: cleanSalary,
+      answersBlock: formatScreeningAnswersBlock(questions, parsedAnswers),
+    },
+  };
+}
 
 function logPublicApplyError(stage: string, meta: Record<string, unknown>) {
   console.error("[public-apply]", JSON.stringify({ stage, ...meta }));
@@ -70,8 +225,10 @@ async function handleQuickCvUpload(params: {
   declaredMime: string;
   filename: string;
   sourceRaw: string;
+  extras: SubmittedApplyExtras;
 }) {
-  const { admin, jobId, buffer, declaredMime, filename, sourceRaw } = params;
+  const { admin, jobId, buffer, declaredMime, filename, sourceRaw, extras } =
+    params;
 
   if (buffer.length === 0) {
     return NextResponse.json(
@@ -158,9 +315,17 @@ async function handleQuickCvUpload(params: {
   const srcKey = sourceRaw.trim().toLowerCase().slice(0, 40);
   const sourcePlatform = PUBLIC_SOURCE_MAP[srcKey] || "apply_link";
 
+  const resolvedGajiRaw = extras.expectedSalary || parsedCv.gaji_raw;
   const normalized = normalizeIncomingCandidate(
     {
       ...parsedCv,
+      nama: extras.fullName || parsedCv.nama,
+      phone: extras.phone || parsedCv.phone,
+      email: extras.email || parsedCv.email,
+      lokasi: extras.location || parsedCv.lokasi,
+      gaji_raw: resolvedGajiRaw,
+      gaji_rp: parseSalaryRp(resolvedGajiRaw),
+      informasi_tambahan: extras.answersBlock,
       file_sha256: fileSha256,
       skill_kriteria: (parsedCv.skills_list || []).join(", "),
       tabel_pendidikan: parsedCv.pendidikan,
@@ -209,6 +374,26 @@ async function handleQuickCvUpload(params: {
     ) {
       await removeStorageFileQuietly(admin, cvFilePath);
     }
+
+    const explicitPatch: Record<string, unknown> = {};
+    if (extras.phone) explicitPatch.phone = extras.phone;
+    if (extras.fullName && !isSuspiciousCandidateName(extras.fullName)) {
+      explicitPatch.nama = extras.fullName;
+    }
+    if (extras.email) explicitPatch.email = extras.email;
+    if (extras.location) explicitPatch.lokasi = extras.location;
+    if (extras.expectedSalary) {
+      explicitPatch.gaji_raw = extras.expectedSalary;
+      const parsedSal = parseSalaryRp(extras.expectedSalary);
+      if (parsedSal > 0) explicitPatch.gaji_rp = parsedSal;
+    }
+    if (extras.answersBlock) {
+      explicitPatch.informasi_tambahan = extras.answersBlock;
+    }
+    if (Object.keys(explicitPatch).length > 0) {
+      await admin.from("candidates").update(explicitPatch).eq("id", candidateId);
+    }
+
     shouldEnrichAi =
       !existingRow?.ai_summary?.trim() ||
       isDeterministicFallbackSummary(existingRow.ai_summary) ||
@@ -225,7 +410,8 @@ async function handleQuickCvUpload(params: {
             filename,
           });
           if (usedAi) {
-            const gajiRaw = enriched.gaji_raw || parsedCv.gaji_raw;
+            const gajiRaw =
+              extras.expectedSalary || enriched.gaji_raw || parsedCv.gaji_raw;
             const skillsList =
               enriched.skills_list.length > 0
                 ? enriched.skills_list
@@ -234,18 +420,21 @@ async function handleQuickCvUpload(params: {
               enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
             const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
             const cleanPhone = normalizePhone(enriched.phone);
-            const cleanName = !isSuspiciousCandidateName(enriched.nama)
-              ? enriched.nama
-              : parsedCv.nama;
+            const cleanName = extras.fullName
+              ? extras.fullName
+              : !isSuspiciousCandidateName(enriched.nama)
+                ? enriched.nama
+                : parsedCv.nama;
             await admin
               .from("candidates")
               .update({
                 nama: cleanName,
-                email: enriched.email || parsedCv.email,
-                phone: cleanPhone || normalizePhone(parsedCv.phone),
+                email: extras.email || enriched.email || parsedCv.email,
+                phone:
+                  extras.phone || cleanPhone || normalizePhone(parsedCv.phone),
                 usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
                 gender: enriched.gender,
-                lokasi: enriched.lokasi || parsedCv.lokasi,
+                lokasi: extras.location || enriched.lokasi || parsedCv.lokasi,
                 gaji_raw: gajiRaw,
                 gaji_rp: parseSalaryRp(gajiRaw),
                 pengalaman_raw:
@@ -266,6 +455,9 @@ async function handleQuickCvUpload(params: {
                 sertifikat: enriched.sertifikat || parsedCv.sertifikat,
                 organisasi: enriched.organisasi || parsedCv.organisasi,
                 ai_summary: enriched.ai_summary || parsedCv.ai_summary,
+                ...(extras.answersBlock
+                  ? { informasi_tambahan: extras.answersBlock }
+                  : {}),
               })
               .eq("id", candidateId);
           }
@@ -327,7 +519,10 @@ export async function POST(
     }
 
     const [{ data: activeJobs }, waSettings] = await Promise.all([
-      admin.from("jobs").select("id, status, title, criteria").eq("status", "active"),
+      admin
+        .from("jobs")
+        .select("id, status, title, criteria, screening_questions")
+        .eq("status", "active"),
       getWorkspaceWaSettings(admin),
     ]);
 
@@ -344,6 +539,10 @@ export async function POST(
     }
 
     const intakeSettings = extractJobIntakeSettings(job.criteria);
+    const screeningQuestions = normalizeScreeningQuestions(
+      job.screening_questions
+    );
+
     const { count: applicantCount } = await admin
       .from("candidates")
       .select("id", { count: "exact", head: true })
@@ -384,6 +583,22 @@ export async function POST(
       if (parsedJson.data.company_website.trim().length > 0) {
         return NextResponse.json({ ok: true, referenceCode: "REF-OK" });
       }
+      const extrasCheck = validateAndNormalizeExtras({
+        applyFields: intakeSettings.apply_fields,
+        questions: screeningQuestions,
+        rawPhone: parsedJson.data.applicant_phone,
+        rawName: parsedJson.data.applicant_name,
+        rawEmail: parsedJson.data.applicant_email,
+        rawLocation: parsedJson.data.applicant_location,
+        rawSalary: parsedJson.data.applicant_salary,
+        rawAnswers: parsedJson.data.question_answers,
+      });
+      if (!extrasCheck.ok) {
+        return NextResponse.json(
+          { ok: false, error: extrasCheck.error },
+          { status: 400 }
+        );
+      }
       const base64Clean = parsedJson.data.fileBase64
         .replace(/^data:[^;]+;base64,/, "")
         .replace(/\s+/g, "");
@@ -395,6 +610,7 @@ export async function POST(
         declaredMime: parsedJson.data.fileType,
         filename: parsedJson.data.fileName,
         sourceRaw: parsedJson.data.source,
+        extras: extrasCheck.value,
       });
     }
 
@@ -408,6 +624,23 @@ export async function POST(
 
     if (String(formData.get("company_website") || "").trim().length > 0) {
       return NextResponse.json({ ok: true, referenceCode: "REF-OK" });
+    }
+
+    const extrasCheck = validateAndNormalizeExtras({
+      applyFields: intakeSettings.apply_fields,
+      questions: screeningQuestions,
+      rawPhone: String(formData.get("applicant_phone") || ""),
+      rawName: String(formData.get("applicant_name") || ""),
+      rawEmail: String(formData.get("applicant_email") || ""),
+      rawLocation: String(formData.get("applicant_location") || ""),
+      rawSalary: String(formData.get("applicant_salary") || ""),
+      rawAnswers: formData.get("question_answers"),
+    });
+    if (!extrasCheck.ok) {
+      return NextResponse.json(
+        { ok: false, error: extrasCheck.error },
+        { status: 400 }
+      );
     }
 
     const file = formData.get("cv_file");
@@ -441,6 +674,7 @@ export async function POST(
       declaredMime: file.type,
       filename: file.name,
       sourceRaw: String(formData.get("source") || "apply_link"),
+      extras: extrasCheck.value,
     });
   } catch (err) {
     logPublicApplyError("unhandled", {
@@ -449,7 +683,8 @@ export async function POST(
     return NextResponse.json(
       {
         ok: false,
-        error: "Terjadi kendala saat memproses CV. Silakan coba beberapa saat lagi.",
+        error:
+          "Terjadi kendala saat memproses CV. Silakan coba beberapa saat lagi.",
       },
       { status: 500 }
     );

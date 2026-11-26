@@ -2638,6 +2638,7 @@ export function ScreeningWorkspace({
                 public_apply_code: jobState.public_apply_code,
                 status: jobState.status,
                 criteria: jobState.criteria,
+                screening_questions: jobState.screening_questions,
               }}
               applicantCount={candidates.length}
               timezone={waSettings.timezone}
@@ -3852,6 +3853,7 @@ export function ScreeningWorkspace({
             public_apply_code: jobState.public_apply_code,
             status: jobState.status,
             criteria: jobState.criteria,
+            screening_questions: jobState.screening_questions,
           }}
           applicantCount={candidates.length}
           timezone={waSettings.timezone}

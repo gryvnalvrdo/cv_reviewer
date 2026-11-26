@@ -13,12 +13,26 @@ import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
 
+const ApplyFieldConfigSchema = z.object({
+  enabled: z.boolean(),
+  required: z.boolean(),
+});
+
+const ApplyFieldsInputSchema = z.object({
+  phone: ApplyFieldConfigSchema.optional(),
+  full_name: ApplyFieldConfigSchema.optional(),
+  location: ApplyFieldConfigSchema.optional(),
+  expected_salary: ApplyFieldConfigSchema.optional(),
+  email: ApplyFieldConfigSchema.optional(),
+});
+
 const IntakeSettingsInputSchema = z.object({
   paused: z.boolean().optional(),
   closes_at: z.string().max(20).optional(),
   max_applicants: z.number().int().min(0).max(100_000).optional(),
   closed_message: z.string().max(400).optional(),
   show_other_jobs: z.boolean().optional(),
+  apply_fields: ApplyFieldsInputSchema.optional(),
 });
 
 const CreateJobSchema = z.object({

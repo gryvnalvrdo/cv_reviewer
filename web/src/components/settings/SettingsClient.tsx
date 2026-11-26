@@ -1425,7 +1425,7 @@ export function SettingsClient({
             <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-600 leading-relaxed">
               {newRole === "admin"
                 ? "HR Admin memiliki akses penuh untuk mengelola anggota tim, melihat laporan analitik, mengatur template WA, serta menghapus lowongan."
-                : "HR Staff dapat menyaring pelamar, mengubah tahap seleksi, menjadwalkan interview, dan mengelola syarat lowongan tanpa akses admin."}
+                : "HR Staff dapat menyaring pelamar, mengubah tahap seleksi, menjadwalkan interview, serta mengelola syarat, QR, dan formulir lowongan tanpa akses admin."}
             </div>
           </div>
         </form>

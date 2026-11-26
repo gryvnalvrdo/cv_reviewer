@@ -4,6 +4,7 @@ import { recordActivity } from "@/lib/activity";
 import {
   extractJobIntakeSettings,
   mergeIntakeSettingsIntoCriteria,
+  normalizeScreeningQuestions,
 } from "@/lib/job-intake";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,12 +12,26 @@ import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
 
+const ApplyFieldConfigSchema = z.object({
+  enabled: z.boolean(),
+  required: z.boolean(),
+});
+
+const ApplyFieldsPatchSchema = z.object({
+  phone: ApplyFieldConfigSchema.optional(),
+  full_name: ApplyFieldConfigSchema.optional(),
+  location: ApplyFieldConfigSchema.optional(),
+  expected_salary: ApplyFieldConfigSchema.optional(),
+  email: ApplyFieldConfigSchema.optional(),
+});
+
 const IntakeSettingsPatchSchema = z.object({
   paused: z.boolean().optional(),
   closes_at: z.string().max(20).optional(),
   max_applicants: z.number().int().min(0).max(100_000).optional(),
   closed_message: z.string().max(400).optional(),
   show_other_jobs: z.boolean().optional(),
+  apply_fields: ApplyFieldsPatchSchema.optional(),
 });
 
 const PatchJobSchema = z.object({
@@ -68,6 +83,12 @@ export async function PATCH(
   const { archive_shortlisted_to_pool, intake_settings, ...jobPatch } =
     parsed.data;
   const supabase = await createClient();
+
+  if (jobPatch.screening_questions !== undefined) {
+    jobPatch.screening_questions = normalizeScreeningQuestions(
+      jobPatch.screening_questions
+    );
+  }
 
   if (jobPatch.criteria || intake_settings) {
     const { data: existingRow } = await supabase

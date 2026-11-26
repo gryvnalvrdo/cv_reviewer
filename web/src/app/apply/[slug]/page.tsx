@@ -7,6 +7,7 @@ import { buildPublicApplyPath } from "@/lib/apply-link";
 import {
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
+  normalizeScreeningQuestions,
 } from "@/lib/job-intake";
 import {
   derivePublicApplyCode,
@@ -94,7 +95,9 @@ export default async function PublicApplyPage({
   const [{ data: rows }, waSettings] = await Promise.all([
     admin
       .from("jobs")
-      .select("id, slug, title, department, location, description, status, criteria")
+      .select(
+        "id, slug, title, department, location, description, status, criteria, screening_questions"
+      )
       .neq("status", "draft"),
     getWorkspaceWaSettings(admin),
   ]);
@@ -262,6 +265,8 @@ export default async function PublicApplyPage({
       description={job.description || ""}
       sourceParam={sp.src || "apply_link"}
       closesAtLabel={intakeStatus.deadlineLongLabel || undefined}
+      applyFields={intakeSettings.apply_fields}
+      screeningQuestions={normalizeScreeningQuestions(job.screening_questions)}
     />
   );
 }

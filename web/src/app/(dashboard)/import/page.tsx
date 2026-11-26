@@ -11,7 +11,13 @@ export default async function ImportPage({
 
   const lightJobs: Pick<
     JobRecord,
-    "id" | "slug" | "title" | "public_apply_code" | "status" | "criteria"
+    | "id"
+    | "slug"
+    | "title"
+    | "public_apply_code"
+    | "status"
+    | "criteria"
+    | "screening_questions"
   >[] = jobs
     .filter((j) => j.status !== "closed" || j.id === sp.job)
     .sort((a, b) => {
@@ -26,6 +32,7 @@ export default async function ImportPage({
       public_apply_code: j.public_apply_code,
       status: j.status,
       criteria: j.criteria,
+      screening_questions: j.screening_questions,
     }));
 
   return (

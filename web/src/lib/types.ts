@@ -109,12 +109,27 @@ export interface ScreeningQuestion {
   required: boolean;
 }
 
+export type ApplyFieldKey =
+  | "phone"
+  | "full_name"
+  | "location"
+  | "expected_salary"
+  | "email";
+
+export interface ApplyFieldConfig {
+  enabled: boolean;
+  required: boolean;
+}
+
+export type ApplyFieldsSettings = Record<ApplyFieldKey, ApplyFieldConfig>;
+
 export interface JobIntakeSettings {
   paused: boolean;
   closes_at: string;
   max_applicants: number;
   closed_message: string;
   show_other_jobs: boolean;
+  apply_fields: ApplyFieldsSettings;
 }
 
 export interface JobRecord {
@@ -127,7 +142,9 @@ export interface JobRecord {
   description: string;
   status: JobStatus;
   criteria: Partial<ScreeningCriteria> & {
-    intake_settings?: Partial<JobIntakeSettings>;
+    intake_settings?: Partial<Omit<JobIntakeSettings, "apply_fields">> & {
+      apply_fields?: Partial<ApplyFieldsSettings>;
+    };
   };
   screening_questions: ScreeningQuestion[];
   created_by: string | null;

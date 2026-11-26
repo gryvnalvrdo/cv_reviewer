@@ -1,5 +1,83 @@
-import type { JobIntakeSettings, JobStatus } from "./types";
+import type {
+  ApplyFieldConfig,
+  ApplyFieldKey,
+  ApplyFieldsSettings,
+  JobIntakeSettings,
+  JobStatus,
+  ScreeningQuestion,
+} from "./types";
 import type { TimezoneCode } from "./wa-templates";
+
+export const APPLY_FIELD_ORDER: ApplyFieldKey[] = [
+  "phone",
+  "full_name",
+  "location",
+  "expected_salary",
+  "email",
+];
+
+export const APPLY_FIELD_META: Record<
+  ApplyFieldKey,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    placeholder: string;
+  }
+> = {
+  phone: {
+    label: "Nomor WhatsApp Aktif",
+    shortLabel: "No. WA",
+    description:
+      "Memastikan nomor WA bisa langsung dihubungi untuk undangan interview.",
+    placeholder: "Contoh: 081234567890",
+  },
+  full_name: {
+    label: "Nama Lengkap",
+    shortLabel: "Nama",
+    description:
+      "Berguna jika CV berupa foto scan agar nama kandidat tetap terbaca jelas.",
+    placeholder: "Tulis nama lengkap sesuai KTP",
+  },
+  location: {
+    label: "Domisili / Kota Saat Ini",
+    shortLabel: "Domisili",
+    description:
+      "Membantu HR menyaring pelamar yang sudah berdomisili di area penempatan.",
+    placeholder: "Contoh: Makassar / Kasongan",
+  },
+  expected_salary: {
+    label: "Ekspektasi Gaji",
+    shortLabel: "Gaji",
+    description:
+      "Menampilkan perkiraan gaji yang diharapkan sebelum proses wawancara.",
+    placeholder: "Contoh: Rp 4.500.000",
+  },
+  email: {
+    label: "Email Aktif",
+    shortLabel: "Email",
+    description:
+      "Opsional apabila tim HR juga mengirim konfirmasi seleksi via email.",
+    placeholder: "nama@email.com",
+  },
+};
+
+export const SCREENING_QUESTION_TEMPLATES: string[] = [
+  "Apakah bersedia ditempatkan di lokasi kerja yang tertera?",
+  "Apakah memiliki kendaraan pribadi dan SIM aktif?",
+  "Kapan Anda siap mulai bergabung jika diterima?",
+  "Berapa lama pengalaman Anda di posisi serupa?",
+  "Apakah bersedia bekerja dengan sistem shift atau hari libur?",
+  "Software atau keahlian utama apa yang Anda kuasai?",
+];
+
+export const DEFAULT_APPLY_FIELDS: ApplyFieldsSettings = {
+  phone: { enabled: true, required: true },
+  full_name: { enabled: false, required: false },
+  location: { enabled: false, required: false },
+  expected_salary: { enabled: false, required: false },
+  email: { enabled: false, required: false },
+};
 
 export const DEFAULT_JOB_INTAKE_SETTINGS: JobIntakeSettings = {
   paused: false,
@@ -7,13 +85,46 @@ export const DEFAULT_JOB_INTAKE_SETTINGS: JobIntakeSettings = {
   max_applicants: 0,
   closed_message: "",
   show_other_jobs: false,
+  apply_fields: {
+    phone: { ...DEFAULT_APPLY_FIELDS.phone },
+    full_name: { ...DEFAULT_APPLY_FIELDS.full_name },
+    location: { ...DEFAULT_APPLY_FIELDS.location },
+    expected_salary: { ...DEFAULT_APPLY_FIELDS.expected_salary },
+    email: { ...DEFAULT_APPLY_FIELDS.email },
+  },
 };
 
-const TIMEZONE_OFFSET_MAP: Record<TimezoneCode, string> = {
-  WIB: "+07:00",
-  WITA: "+08:00",
-  WIT: "+09:00",
-};
+function cloneDefaultApplyFields(): ApplyFieldsSettings {
+  return {
+    phone: { ...DEFAULT_APPLY_FIELDS.phone },
+    full_name: { ...DEFAULT_APPLY_FIELDS.full_name },
+    location: { ...DEFAULT_APPLY_FIELDS.location },
+    expected_salary: { ...DEFAULT_APPLY_FIELDS.expected_salary },
+    email: { ...DEFAULT_APPLY_FIELDS.email },
+  };
+}
+
+export function normalizeApplyFields(raw: unknown): ApplyFieldsSettings {
+  if (!raw || typeof raw !== "object") {
+    return cloneDefaultApplyFields();
+  }
+  const src = raw as Record<string, unknown>;
+  const out = cloneDefaultApplyFields();
+
+  for (const key of APPLY_FIELD_ORDER) {
+    const entry = src[key];
+    if (entry && typeof entry === "object") {
+      const obj = entry as Partial<ApplyFieldConfig>;
+      const enabled = Boolean(obj.enabled);
+      out[key] = {
+        enabled,
+        required: enabled ? Boolean(obj.required) : false,
+      };
+    }
+  }
+
+  return out;
+}
 
 export function normalizeJobIntakeSettings(raw: unknown): JobIntakeSettings {
   const src =
@@ -42,12 +153,13 @@ export function normalizeJobIntakeSettings(raw: unknown): JobIntakeSettings {
     max_applicants: maxApplicants,
     closed_message: closedMessage,
     show_other_jobs: Boolean(src.show_other_jobs),
+    apply_fields: normalizeApplyFields(src.apply_fields),
   };
 }
 
 export function extractJobIntakeSettings(criteria: unknown): JobIntakeSettings {
   if (!criteria || typeof criteria !== "object") {
-    return { ...DEFAULT_JOB_INTAKE_SETTINGS };
+    return normalizeJobIntakeSettings({});
   }
   const obj = criteria as Record<string, unknown>;
   return normalizeJobIntakeSettings(obj.intake_settings);
@@ -61,23 +173,110 @@ export function stripIntakeSettingsFromCriteria(
   return copy;
 }
 
+export type JobIntakePatch = Partial<Omit<JobIntakeSettings, "apply_fields">> & {
+  apply_fields?: Partial<ApplyFieldsSettings>;
+};
+
 export function mergeIntakeSettingsIntoCriteria(
   existingCriteria: unknown,
-  intakePatch: Partial<JobIntakeSettings>
+  intakePatch: JobIntakePatch
 ): Record<string, unknown> {
   const base =
     existingCriteria && typeof existingCriteria === "object"
       ? { ...(existingCriteria as Record<string, unknown>) }
       : {};
   const prev = extractJobIntakeSettings(base);
+  const mergedApplyFields = intakePatch.apply_fields
+    ? normalizeApplyFields({
+        ...prev.apply_fields,
+        ...intakePatch.apply_fields,
+      })
+    : prev.apply_fields;
+
   const next = normalizeJobIntakeSettings({
     ...prev,
     ...intakePatch,
+    apply_fields: mergedApplyFields,
   });
+
   return {
     ...base,
     intake_settings: next,
   };
+}
+
+export function normalizeScreeningQuestions(raw: unknown): ScreeningQuestion[] {
+  if (!Array.isArray(raw)) return [];
+  const results: ScreeningQuestion[] = [];
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const label =
+      typeof obj.label === "string" ? obj.label.trim().slice(0, 300) : "";
+    if (!label) continue;
+    const rawId =
+      typeof obj.id === "string" && obj.id.trim()
+        ? obj.id.trim().slice(0, 80)
+        : `q_${i + 1}`;
+    const id = seenIds.has(rawId) ? `${rawId}_${i + 1}` : rawId;
+    seenIds.add(id);
+    results.push({
+      id,
+      label,
+      required: Boolean(obj.required),
+    });
+    if (results.length >= 15) break;
+  }
+
+  return results;
+}
+
+export function formatScreeningAnswersBlock(
+  questions: ScreeningQuestion[],
+  answers: Record<string, string>
+): string {
+  const blocks: string[] = [];
+  for (const q of questions) {
+    const cleanLabel = q.label.trim();
+    const rawAns = answers[q.id];
+    const cleanAnswer = typeof rawAns === "string" ? rawAns.trim() : "";
+    if (!cleanLabel || !cleanAnswer) continue;
+    blocks.push(`${cleanLabel}\n${cleanAnswer}`);
+  }
+  return blocks.join("\n\n");
+}
+
+export function summarizeApplyFormConfig(
+  applyFields: ApplyFieldsSettings,
+  questions: ScreeningQuestion[]
+): string {
+  const activeKeys = APPLY_FIELD_ORDER.filter((key) => applyFields[key]?.enabled);
+  const qCount = questions.length;
+
+  if (activeKeys.length === 0 && qCount === 0) {
+    return "Drop CV saja";
+  }
+
+  const parts: string[] = [];
+  if (activeKeys.length === 1 && activeKeys[0] === "phone") {
+    parts.push(applyFields.phone.required ? "No. WA Wajib" : "No. WA Opsional");
+  } else if (activeKeys.length > 0) {
+    const lead = APPLY_FIELD_META[activeKeys[0]].shortLabel;
+    parts.push(
+      activeKeys.length === 1
+        ? `${lead}${applyFields[activeKeys[0]].required ? " Wajib" : ""}`
+        : `${activeKeys.length} kolom data`
+    );
+  }
+
+  if (qCount > 0) {
+    parts.push(`+${qCount} pertanyaan`);
+  }
+
+  return `${parts.join(" · ")} + CV`;
 }
 
 export function formatIntakeDateShort(ymd: string): string {
@@ -231,3 +430,9 @@ export function formatRelativeAppliedTime(
     month: "short",
   }).format(new Date(ms));
 }
+
+const TIMEZONE_OFFSET_MAP: Record<TimezoneCode, string> = {
+  WIB: "+07:00",
+  WITA: "+08:00",
+  WIT: "+09:00",
+};
