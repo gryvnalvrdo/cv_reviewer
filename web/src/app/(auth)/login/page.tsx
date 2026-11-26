@@ -2,79 +2,42 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Mail, UserCheck } from "lucide-react";
+import { Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput } from "@/components/ui/Input";
 import { createClient } from "@/lib/supabase/client";
-
-const DEMO_ACCOUNTS = [
-  {
-    label: "HR Admin",
-    desc: "Kelola akun tim, semua lowongan, audit & cleanup PDF",
-    email: "admin@cvreviewer.demo",
-    password: "DemoAdmin123!",
-  },
-  {
-    label: "HR Staff",
-    desc: "Screening CV, tambah pelamar, undang WA & scorecard",
-    email: "hr@cvreviewer.demo",
-    password: "DemoHR123!",
-  },
-];
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
-  const [demoLoadingEmail, setDemoLoadingEmail] = React.useState<string | null>(
-    null
-  );
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-
-  const demoEnabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN !== "false";
-
-  async function signInWithCredentials(targetEmail: string, targetPass: string) {
-    setErrorMsg(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
-      email: targetEmail.trim(),
-      password: targetPass,
-    });
-    if (error) {
-      setErrorMsg(
-        error.message === "Invalid login credentials"
-          ? "Email atau kata sandi salah. Silakan periksa kembali."
-          : error.message
-      );
-      return;
-    }
-    router.push("/jobs");
-    router.refresh();
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setErrorMsg(null);
     setLoading(true);
     try {
-      await signInWithCredentials(email, password);
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        setErrorMsg(
+          error.message === "Invalid login credentials"
+            ? "Email atau kata sandi salah. Silakan periksa kembali."
+            : error.message
+        );
+        return;
+      }
+      router.push("/jobs");
+      router.refresh();
     } catch {
       setErrorMsg("Terjadi kesalahan koneksi ke layanan login.");
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function handleDemoLogin(acc: (typeof DEMO_ACCOUNTS)[number]) {
-    setDemoLoadingEmail(acc.email);
-    setEmail(acc.email);
-    setPassword(acc.password);
-    try {
-      await signInWithCredentials(acc.email, acc.password);
-    } catch {
-      setErrorMsg("Gagal masuk dengan akun demo.");
-    } finally {
-      setDemoLoadingEmail(null);
     }
   }
 
@@ -145,45 +108,6 @@ export default function LoginPage() {
             Masuk
           </Button>
         </form>
-
-        {demoEnabled ? (
-          <div className="pt-5 border-t border-zinc-200 space-y-2.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-              Masuk Cepat Akun Demo
-            </div>
-            <div className="grid grid-cols-1 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  disabled={demoLoadingEmail !== null}
-                  onClick={() => handleDemoLogin(acc)}
-                  className="w-full text-left rounded-xl border border-zinc-200 hover:border-zinc-400 hover:bg-zinc-50 px-3.5 py-2.5 transition flex items-center justify-between gap-3 cursor-pointer disabled:opacity-60"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-900">
-                        {acc.label}
-                      </span>
-                      <span className="font-mono-num text-[11px] text-zinc-600 truncate">
-                        {acc.email}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-zinc-500 mt-1 truncate">
-                      {acc.desc}
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-zinc-900 shrink-0 inline-flex items-center gap-1">
-                    <UserCheck className="h-3.5 w-3.5 text-zinc-500" />
-                    <span>
-                      {demoLoadingEmail === acc.email ? "Masuk..." : "Masuk"}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
 
         <p className="text-[11px] text-zinc-400 leading-relaxed">
           Portal ini bersifat privat. Pembuatan akun baru dikelola oleh HR Admin
