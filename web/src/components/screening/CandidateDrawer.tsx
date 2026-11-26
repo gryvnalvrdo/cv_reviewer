@@ -663,6 +663,18 @@ export function CandidateDrawer({
 
   async function handleAttachCvFile(file: File | undefined) {
     if (!candidate || !file) return;
+    if (file.size === 0) {
+      showToast("File CV kosong. Silakan pilih file lain.", "error");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace(".", ",");
+      showToast(
+        `Ukuran file "${file.name}" (${sizeMb} MB) sudah melebihi batas maksimal 10 MB.`,
+        "error"
+      );
+      return;
+    }
     setUploadingCv(true);
     try {
       const form = new FormData();
@@ -671,14 +683,39 @@ export function CandidateDrawer({
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: {
+        error?: string;
+        url?: string;
+        isPdf?: boolean;
+        cv_file_path?: string;
+      } | null = null;
+      try {
+        data = rawText
+          ? (JSON.parse(rawText) as {
+              error?: string;
+              url?: string;
+              isPdf?: boolean;
+              cv_file_path?: string;
+            })
+          : null;
+      } catch {
+        data = null;
+      }
       if (!res.ok) {
-        showToast(data.error || "Gagal mengunggah berkas CV.", "error");
+        showToast(
+          res.status === 413
+            ? "Ukuran file CV sudah melebihi batas maksimal upload server. Silakan kompres file CV terlebih dahulu."
+            : data?.error || "Gagal mengunggah berkas CV.",
+          "error"
+        );
         return;
       }
-      setCvUrl(data.url || null);
-      setCvIsPdf(Boolean(data.isPdf));
-      onUpdateCandidate(candidate.id, { cv_file_path: data.cv_file_path });
+      setCvUrl(data?.url || null);
+      setCvIsPdf(Boolean(data?.isPdf));
+      if (data?.cv_file_path) {
+        onUpdateCandidate(candidate.id, { cv_file_path: data.cv_file_path });
+      }
       showToast("File CV berhasil dilampirkan ke profil pelamar.", "success");
     } catch {
       showToast("Gagal mengunggah file CV.", "error");

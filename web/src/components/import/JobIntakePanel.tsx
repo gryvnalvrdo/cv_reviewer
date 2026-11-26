@@ -26,6 +26,12 @@ import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import type { JobRecord, PlatformSource } from "@/lib/types";
 
+const MAX_HR_CV_BYTES = 10 * 1024 * 1024;
+
+function formatFileSizeMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
 interface QueueItem {
   id: string;
   file: File;
@@ -144,15 +150,37 @@ export function JobIntakePanel({
           method: "POST",
           body: form,
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data: {
+          error?: string;
+          candidateName?: string;
+          merged?: boolean;
+          usedAi?: boolean;
+        } | null = null;
+        try {
+          data = rawText
+            ? (JSON.parse(rawText) as {
+                error?: string;
+                candidateName?: string;
+                merged?: boolean;
+                usedAi?: boolean;
+              })
+            : null;
+        } catch {
+          data = null;
+        }
         if (!res.ok) {
+          const message =
+            res.status === 413
+              ? "Ukuran file sudah melebihi batas maksimal upload server. Silakan kompres file CV terlebih dahulu."
+              : data?.error || "Gagal memproses file";
           setQueue((prev) =>
             prev.map((q) =>
               q.id === item.id
                 ? {
                     ...q,
                     status: "error",
-                    message: data.error || "Gagal memproses file",
+                    message,
                   }
                 : q
             )
@@ -165,9 +193,9 @@ export function JobIntakePanel({
                 ? {
                     ...q,
                     status: "done",
-                    message: `${data.candidateName} (${
-                      data.merged ? "Duplikat digabungkan" : "Masuk ke lowongan"
-                    }${data.usedAi ? " · AI" : ""})`,
+                    message: `${data?.candidateName || item.file.name} (${
+                      data?.merged ? "Duplikat digabungkan" : "Masuk ke lowongan"
+                    }${data?.usedAi ? " · AI" : ""})`,
                   }
                 : q
             )
@@ -209,21 +237,75 @@ export function JobIntakePanel({
       return;
     }
 
-    const next: QueueItem[] = incoming.map((file) => ({
-      id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 6)}`,
-      file,
-      status: "waiting",
-      message: "Menunggu antrean",
-    }));
+    if (fileList.length > availableSlots) {
+      showToast(
+        `Jumlah file melebihi batas maksimal 50 file. Hanya ${availableSlots} file pertama yang diproses.`,
+        "info"
+      );
+    }
+
+    const oversized: File[] = [];
+    const next: QueueItem[] = incoming.map((file) => {
+      const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 6)}`;
+      if (file.size === 0) {
+        return {
+          id,
+          file,
+          status: "error",
+          message: "File CV kosong.",
+        };
+      }
+      if (file.size > MAX_HR_CV_BYTES) {
+        oversized.push(file);
+        return {
+          id,
+          file,
+          status: "error",
+          message: `Ukuran file (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal 10 MB.`,
+        };
+      }
+      return {
+        id,
+        file,
+        status: "waiting",
+        message: "Menunggu antrean",
+      };
+    });
 
     setQueue((prev) => [...prev, ...next]);
-    void uploadItems(next);
+
+    if (oversized.length === 1) {
+      showToast(
+        `Ukuran file "${oversized[0].name}" (${formatFileSizeMb(oversized[0].size)}) sudah melebihi batas maksimal 10 MB.`,
+        "error"
+      );
+    } else if (oversized.length > 1) {
+      showToast(
+        `${oversized.length} file sudah melebihi batas maksimal 10 MB dan tidak diunggah.`,
+        "error"
+      );
+    }
+
+    const validItems = next.filter((q) => q.status === "waiting");
+    if (validItems.length > 0) {
+      void uploadItems(validItems);
+    }
   }
 
   function retryFailed() {
+    if (running) return;
     const failed = queue.filter((q) => q.status === "error");
-    if (failed.length > 0 && !running) {
-      void uploadItems(failed);
+    if (failed.length === 0) return;
+    const retryable = failed.filter(
+      (q) => q.file.size > 0 && q.file.size <= MAX_HR_CV_BYTES
+    );
+    if (retryable.length > 0) {
+      void uploadItems(retryable);
+    } else {
+      showToast(
+        "File yang gagal sudah melebihi batas maksimal 10 MB atau kosong. Silakan pilih file yang lebih kecil.",
+        "error"
+      );
     }
   }
 

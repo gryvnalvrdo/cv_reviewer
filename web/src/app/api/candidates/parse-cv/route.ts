@@ -64,9 +64,19 @@ export async function POST(request: Request) {
   const platParsed = PlatformEnum.safeParse(sourceRaw);
   const sourcePlatform = platParsed.success ? platParsed.data : "manual_upload";
 
-  if (file.size === 0 || file.size > MAX_BYTES) {
+  if (file.size === 0) {
     return NextResponse.json(
-      { ok: false, error: "Ukuran file CV harus di antara 1 byte hingga 10 MB." },
+      { ok: false, error: "File CV kosong. Silakan pilih file dokumen CV yang valid." },
+      { status: 400 }
+    );
+  }
+  if (file.size > MAX_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace(".", ",");
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 10 MB.`,
+      },
       { status: 400 }
     );
   }

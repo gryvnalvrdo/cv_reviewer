@@ -17,6 +17,11 @@ import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
 
 const MAX_PUBLIC_BYTES = 4 * 1024 * 1024;
 
+function formatPublicSizeExceededMessage(bytes: number): string {
+  const sizeMb = (bytes / (1024 * 1024)).toFixed(1).replace(".", ",");
+  return `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 4 MB.`;
+}
+
 export const maxDuration = 60;
 
 const PublicQuickCvJsonSchema = z.object({
@@ -63,7 +68,7 @@ async function handleQuickCvUpload(params: {
   }
   if (buffer.length > MAX_PUBLIC_BYTES) {
     return NextResponse.json(
-      { ok: false, error: "Ukuran file CV maksimal 4 MB." },
+      { ok: false, error: formatPublicSizeExceededMessage(buffer.length) },
       { status: 400 }
     );
   }
@@ -298,7 +303,7 @@ export async function POST(
       }
       if (file.size > MAX_PUBLIC_BYTES) {
         return NextResponse.json(
-          { ok: false, error: "Ukuran file CV maksimal 4 MB." },
+          { ok: false, error: formatPublicSizeExceededMessage(file.size) },
           { status: 400 }
         );
       }
@@ -369,7 +374,7 @@ export async function POST(
     if (file instanceof File && file.size > 0) {
       if (file.size > MAX_PUBLIC_BYTES) {
         return NextResponse.json(
-          { ok: false, error: "Ukuran file CV maksimal 4 MB." },
+          { ok: false, error: formatPublicSizeExceededMessage(file.size) },
           { status: 400 }
         );
       }

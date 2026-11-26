@@ -1,10 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, FileText, FileUp, MapPin, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  FileUp,
+  MapPin,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import type { ScreeningQuestion } from "@/lib/types";
+
+const MAX_PUBLIC_CV_BYTES = 4 * 1024 * 1024;
+
+function formatFileSizeMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
 
 export function PublicApplyForm({
   slug,
@@ -83,11 +96,17 @@ export function PublicApplyForm({
   async function handlePickCvFile(picked: File | null) {
     if (!picked) return;
     if (picked.size === 0) {
+      cvBytesRef.current = null;
+      setCvFile(null);
       setErrorMsg("File CV kosong. Silakan pilih file lain.");
       return;
     }
-    if (picked.size > 4 * 1024 * 1024) {
-      setErrorMsg("Ukuran file CV maksimal 4 MB.");
+    if (picked.size > MAX_PUBLIC_CV_BYTES) {
+      cvBytesRef.current = null;
+      setCvFile(null);
+      setErrorMsg(
+        `Ukuran file "${picked.name}" (${formatFileSizeMb(picked.size)}) sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
+      );
       return;
     }
 
@@ -213,7 +232,7 @@ export function PublicApplyForm({
         setErrorMsg(
           data?.error ||
             (res.status === 413
-              ? "Ukuran file CV terlalu besar (maks. 4 MB)."
+              ? "Ukuran file CV sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil."
               : res.status === 504
                 ? "Waktu pemrosesan CV habis. Silakan coba kirim ulang."
                 : `Gagal mengirim lamaran (HTTP ${res.status}). Silakan coba lagi.`)
@@ -307,8 +326,15 @@ export function PublicApplyForm({
           className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4 shadow-xs"
         >
           {errorMsg ? (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-              {errorMsg}
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+            >
+              <AlertCircle
+                className="h-4 w-4 shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <span>{errorMsg}</span>
             </div>
           ) : null}
 
@@ -389,7 +415,7 @@ export function PublicApplyForm({
                     Tarik &amp; lepas file CV Anda di sini
                   </div>
                   <div className="text-xs text-zinc-500 mt-1">
-                    atau klik untuk memilih file PDF / DOCX (maks. 5 MB)
+                    atau klik untuk memilih file PDF / DOCX (maks. 4 MB)
                   </div>
                 </button>
               )}
