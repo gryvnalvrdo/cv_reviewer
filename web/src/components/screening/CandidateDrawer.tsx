@@ -93,6 +93,7 @@ export function CandidateDrawer({
   onUpdateCandidate: (
     id: string,
     patch: {
+      nama?: string;
       stage?: CandidateStage;
       phone?: string;
       talent_pool?: boolean;
@@ -170,6 +171,8 @@ export function CandidateDrawer({
   const [generatingQuestions, setGeneratingQuestions] = React.useState(false);
 
   const [tagDraft, setTagDraft] = React.useState("");
+  const [quickNameDraft, setQuickNameDraft] = React.useState("");
+  const [savingQuickCvInfo, setSavingQuickCvInfo] = React.useState(false);
   const [moveJobId, setMoveJobId] = React.useState("");
   const [movingJob, setMovingJob] = React.useState(false);
   const [uploadingCv, setUploadingCv] = React.useState(false);
@@ -198,6 +201,7 @@ export function CandidateDrawer({
     setScorecards([]);
     setCvUrl(null);
     setNewNote("");
+    setQuickNameDraft(candidate.nama || "");
     setPhoneDraft(candidate.phone || "");
     setQuestions(
       Array.isArray(candidate.interview_questions)
@@ -314,6 +318,41 @@ export function CandidateDrawer({
       showToast("Gagal menyimpan nomor WhatsApp.", "error");
     } finally {
       setSavingPhone(false);
+    }
+  }
+
+  async function handleSaveQuickCvInfo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!candidate) return;
+    const trimmedName = quickNameDraft.trim();
+    const cleanedPhone = phoneDraft.trim() ? normalizePhone(phoneDraft) : "";
+    if (!trimmedName || trimmedName.length < 2) {
+      showToast("Nama lengkap minimal 2 karakter.", "error");
+      return;
+    }
+    if (phoneDraft.trim() && cleanedPhone.length < 9) {
+      showToast("Masukkan nomor WhatsApp yang valid.", "error");
+      return;
+    }
+
+    const body: { nama: string; phone?: string } = { nama: trimmedName };
+    if (cleanedPhone) body.phone = cleanedPhone;
+
+    setSavingQuickCvInfo(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error();
+      setPhoneDraft(cleanedPhone);
+      onUpdateCandidate(candidate.id, body);
+      showToast("Nama & nomor WA pelamar berhasil diperbarui.", "success");
+    } catch {
+      showToast("Gagal memperbarui data pelamar.", "error");
+    } finally {
+      setSavingQuickCvInfo(false);
     }
   }
 
@@ -932,6 +971,7 @@ export function CandidateDrawer({
             variant={candidate.shortlisted ? "accent-star" : "secondary"}
             size="sm"
             className="w-full sm:w-auto"
+            title="Shortlist: tandai calon kuat untuk lowongan ini agar mudah dibandingkan dan dibagikan ke Manager"
             onClick={() =>
               onToggleShortlist(candidate.id, !candidate.shortlisted)
             }
@@ -943,12 +983,13 @@ export function CandidateDrawer({
                   : "text-zinc-400"
               }`}
             />
-            <span>{candidate.shortlisted ? "Shortlisted" : "Bintangi"}</span>
+            <span>Shortlist</span>
           </Button>
           <Button
             variant={candidate.talent_pool ? "primary" : "secondary"}
             size="sm"
             className="w-full sm:w-auto"
+            title="Talent Pool: simpan kandidat sebagai cadangan untuk lowongan lain di masa depan"
             onClick={toggleTalentPool}
           >
             <Bookmark className="h-3.5 w-3.5" />
@@ -1379,6 +1420,42 @@ export function CandidateDrawer({
                     </a>
                   </div>
                 </div>
+                {(!candidate.phone?.trim() ||
+                  (candidate.ai_summary || "").includes("scan gambar") ||
+                  candidate.nama.toLowerCase().startsWith("pelamar")) && (
+                  <form
+                    onSubmit={handleSaveQuickCvInfo}
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2"
+                  >
+                    <div className="text-xs font-semibold text-amber-900">
+                      Lengkapi Nama &amp; No. WA langsung dari CV di bawah
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                      <Input
+                        compact
+                        value={quickNameDraft}
+                        onChange={(e) => setQuickNameDraft(e.target.value)}
+                        placeholder="Nama lengkap sesuai CV"
+                      />
+                      <Input
+                        compact
+                        value={phoneDraft}
+                        onChange={(e) => setPhoneDraft(e.target.value)}
+                        placeholder="No. WhatsApp (08xx / 628xx)"
+                        className="font-mono-num"
+                      />
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        loading={savingQuickCvInfo}
+                      >
+                        Simpan
+                      </Button>
+                    </div>
+                  </form>
+                )}
+
                 {cvIsPdf ? (
                   <iframe
                     src={`${cvUrl}#navpanes=0&view=FitH`}

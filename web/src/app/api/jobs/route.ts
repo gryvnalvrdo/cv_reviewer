@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
-import { DEFAULT_CRITERIA } from "@/lib/constants";
+import { DEFAULT_CRITERIA, mergeCriteria } from "@/lib/constants";
 import { slugify } from "@/lib/normalize";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
+import { suggestCriteriaDeterministic } from "@/lib/suggest-criteria";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +18,7 @@ const CreateJobSchema = z.object({
   status: z.enum(["active", "draft", "closed"]).default("active"),
   criteria: z.record(z.string(), z.unknown()).optional(),
   copy_criteria_from_job_id: z.string().uuid().optional(),
+  auto_generate_criteria: z.boolean().optional(),
   screening_questions: z
     .array(
       z.object({
@@ -92,7 +94,9 @@ export async function POST(request: Request) {
     slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
   }
 
-  let initialCriteria = input.criteria || DEFAULT_CRITERIA;
+  let initialCriteria: Record<string, unknown> = input.criteria || {
+    ...DEFAULT_CRITERIA,
+  };
   if (!input.criteria && input.copy_criteria_from_job_id) {
     const { data: sourceJob } = await supabase
       .from("jobs")
@@ -102,6 +106,15 @@ export async function POST(request: Request) {
     if (sourceJob?.criteria && typeof sourceJob.criteria === "object") {
       initialCriteria = sourceJob.criteria as Record<string, unknown>;
     }
+  } else if (!input.criteria && input.auto_generate_criteria !== false) {
+    initialCriteria = mergeCriteria(
+      suggestCriteriaDeterministic({
+        title: input.title,
+        department: input.department,
+        location: input.location,
+        description: input.description,
+      })
+    ) as unknown as Record<string, unknown>;
   }
 
   const { data: job, error: insertErr } = await supabase

@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 
 const PatchCandidateSchema = z.object({
   job_id: z.string().uuid().optional(),
+  nama: z.string().trim().min(2).max(160).optional(),
   stage: z
     .enum(["new", "shortlisted", "interview", "offer", "rejected"])
     .optional(),
@@ -109,6 +110,7 @@ export async function PATCH(
     );
   }
   if (parsed.data.whatsapp_invited_at) changes.push("kirim undangan WA");
+  if (parsed.data.nama !== undefined) changes.push("perbarui nama");
   if (parsed.data.phone !== undefined) changes.push("perbarui nomor WA");
 
   if (changes.length > 0) {

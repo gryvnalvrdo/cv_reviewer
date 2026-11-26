@@ -39,8 +39,8 @@ export function ImportHubClient({
             Tambah Pelamar
           </h1>
           <p className="text-xs text-zinc-500 mt-1">
-            Masukkan pelamar ke lowongan pilihan Anda melalui upload file CV,
-            Link &amp; QR Drop CV, atau ekstensi Glints &amp; JobStreet.
+            Bagikan Link &amp; QR Drop CV, upload file CV langsung, atau tarik
+            dari ekstensi Glints &amp; JobStreet.
           </p>
         </div>
 

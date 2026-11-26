@@ -36,6 +36,7 @@ export function JobFormModal({
   const [description, setDescription] = React.useState("");
   const [status, setStatus] = React.useState<JobStatus>("active");
   const [copyFromJobId, setCopyFromJobId] = React.useState("");
+  const [autoGenerateCriteria, setAutoGenerateCriteria] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -44,6 +45,7 @@ export function JobFormModal({
     if (!open) return;
     setConfirmDelete(false);
     setCopyFromJobId("");
+    setAutoGenerateCriteria(true);
     if (editingJob) {
       setTitle(editingJob.title);
       setDepartment(editingJob.department || "");
@@ -79,7 +81,9 @@ export function JobFormModal({
           status,
           ...(!isEdit && copyFromJobId
             ? { copy_criteria_from_job_id: copyFromJobId }
-            : {}),
+            : !isEdit
+              ? { auto_generate_criteria: autoGenerateCriteria }
+              : {}),
         }),
       });
       const data = await res.json();
@@ -239,6 +243,27 @@ export function JobFormModal({
             placeholder="Ringkasan tanggung jawab dan kualifikasi utama posisi ini..."
           />
         </div>
+
+        {!editingJob && !copyFromJobId && (
+          <label className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoGenerateCriteria}
+              onChange={(e) => setAutoGenerateCriteria(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-zinc-900"
+            />
+            <div className="text-xs">
+              <div className="font-semibold text-zinc-800">
+                Buat syarat penilaian awal otomatis dari judul, lokasi, dan
+                deskripsi loker
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-0.5">
+                Pelamar yang masuk langsung mendapat skor kecocokan dan syarat
+                tetap bisa disesuaikan kapan saja.
+              </div>
+            </div>
+          </label>
+        )}
 
         {editingJob && isAdmin && (
           <div className="pt-3 border-t border-zinc-200 space-y-2">

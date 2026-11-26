@@ -360,6 +360,14 @@ export function GlobalCandidatesClient({
         </div>
       </div>
 
+      {(quickView === "shortlisted" || quickView === "talent_pool") && (
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs text-zinc-600">
+          {quickView === "shortlisted"
+            ? "Shortlist berisi kandidat unggulan yang sedang dipertimbangkan pada lowongan masing-masing."
+            : "Talent Pool adalah bank kandidat cadangan yang berpotensi untuk lowongan lain di masa depan."}
+        </div>
+      )}
+
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 ${
           hasExternalPortal ? "lg:grid-cols-4" : "lg:grid-cols-3"

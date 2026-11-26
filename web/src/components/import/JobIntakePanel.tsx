@@ -53,9 +53,9 @@ interface QueueItem {
 export type IntakeTab = "files" | "extension" | "link";
 
 export function resolveIntakeTab(raw?: string): IntakeTab {
+  if (raw === "files" || raw === "upload") return "files";
   if (raw === "json" || raw === "extension") return "extension";
-  if (raw === "link") return "link";
-  return "files";
+  return "link";
 }
 
 export function JobIntakePanel({
@@ -419,8 +419,8 @@ export function JobIntakePanel({
       <div className="border-b border-zinc-200 grid grid-cols-3 sm:flex gap-1">
         {(
           [
-            ["files", "Upload CV", "Upload PDF / DOCX", Upload],
             ["link", "Link & QR", "Link & QR Drop CV", Link2],
+            ["files", "Upload CV", "Upload PDF / DOCX", Upload],
             ["extension", "Glints / JobSt", "Glints & JobStreet", Puzzle],
           ] as const
         ).map(([key, mobileLabel, desktopLabel, Icon]) => (

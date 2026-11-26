@@ -29,6 +29,7 @@ import {
   RefreshCw,
   Search,
   Share2,
+  Sparkles,
   Star,
   Trash2,
   UploadCloud,
@@ -296,6 +297,8 @@ export function ScreeningWorkspace({
     () => searchParams.get("req") === "1"
   );
   const [refreshingCandidates, setRefreshingCandidates] = React.useState(false);
+  const [autoSuggestingCriteria, setAutoSuggestingCriteria] =
+    React.useState(false);
   const [quickQuery, setQuickQuery] = React.useState(
     () => searchParams.get("q") || ""
   );
@@ -933,6 +936,7 @@ export function ScreeningWorkspace({
   function handlePatchLocalCandidate(
     id: string,
     patch: {
+      nama?: string;
       stage?: CandidateStage;
       phone?: string;
       talent_pool?: boolean;
@@ -1472,6 +1476,37 @@ export function ScreeningWorkspace({
       showToast("Gagal menghubungi server.", "error");
     } finally {
       setRefreshingCandidates(false);
+    }
+  }
+
+  async function handleAutoSuggestCriteria() {
+    if (autoSuggestingCriteria) return;
+    setAutoSuggestingCriteria(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.id}/suggest-criteria`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.criteria) {
+        showToast(
+          data?.error || "Gagal membuat syarat penilaian otomatis.",
+          "error"
+        );
+        return;
+      }
+      setCriteria((prev) => ({
+        ...prev,
+        ...data.criteria,
+      }));
+      setShowCriteria(true);
+      showToast(
+        "Syarat penilaian awal otomatis diterapkan dan langsung tersimpan.",
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setAutoSuggestingCriteria(false);
     }
   }
 
@@ -2285,25 +2320,41 @@ export function ScreeningWorkspace({
         </section>
       )}
 
+      {activeMaxPoints === 0 && !showCriteria && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="space-y-0.5">
+            <div className="font-semibold text-amber-900">
+              Syarat penilaian loker belum diatur
+            </div>
+            <p className="text-amber-800/90">
+              Pelamar saat ini tampil Belum dinilai. Buat syarat awal otomatis
+              atau atur manual agar skor kecocokan langsung dihitung.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="primary"
+              size="sm"
+              loading={autoSuggestingCriteria}
+              onClick={() => void handleAutoSuggestCriteria()}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Buat Syarat Otomatis</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowCriteria(true)}
+            >
+              <ListChecks className="h-3.5 w-3.5" />
+              <span>Atur Manual</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {candidates.length === 0 ? (
         <div className="space-y-4">
-          {activeMaxPoints === 0 && !showCriteria && (
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-zinc-600">
-                Syarat lowongan belum diatur. Anda dapat mengaturnya sekarang
-                atau setelah CV masuk.
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowCriteria(true)}
-              >
-                <ListChecks className="h-3.5 w-3.5" />
-                <span>Atur Syarat Loker</span>
-              </Button>
-            </div>
-          )}
-
           <section className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
@@ -2496,8 +2547,8 @@ export function ScreeningWorkspace({
                 const shortlistTitle = c.shortlisted
                   ? c.stage === "shortlisted"
                     ? `Batalkan Shortlist (kembali ke ${shortlistRestoreLabel})`
-                    : "Hapus bintang Shortlist"
-                  : "Tandai Shortlist";
+                    : "Hapus dari Shortlist"
+                  : "Shortlist: tandai calon kuat untuk posisi ini";
 
                 const prevInterviewEntry =
                   prevStageByActionKey[`${c.id}:interview`];
@@ -2636,19 +2687,31 @@ export function ScreeningWorkspace({
                             !c.pendidikan &&
                             !c.email &&
                             !c.phone)) ? (
-                          <span
-                            title="Teks CV minim atau scan gambar, periksa lampiran PDF"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDrawerTabOverride("cv");
+                              setActiveCandidateId(c.id);
+                            }}
+                            title="Teks CV minim atau scan gambar, klik untuk cek CV dan lengkapi data"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
                           >
                             Perlu cek CV
-                          </span>
+                          </button>
                         ) : !c.phone?.trim() ? (
-                          <span
-                            title="Nomor WhatsApp belum terbaca otomatis, periksa langsung di file CV"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDrawerTabOverride("cv");
+                              setActiveCandidateId(c.id);
+                            }}
+                            title="Nomor WhatsApp belum terbaca otomatis, klik untuk cek CV dan isi nomor"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
                           >
                             No. WA belum terbaca
-                          </span>
+                          </button>
                         ) : null}
                         {c.redFlags.length > 0 && (
                           <span
