@@ -136,9 +136,10 @@ export function ScoreFilterPopover({
         </span>
         <ChevronDown
           className={cn(
-            "h-3.5 w-3.5 text-zinc-400 transition-transform",
-            open && "rotate-180"
+            "h-3.5 w-3.5 transition-transform duration-150",
+            open ? "rotate-180 text-zinc-900" : "text-zinc-500"
           )}
+          strokeWidth={1.75}
         />
       </button>
 
@@ -146,7 +147,7 @@ export function ScoreFilterPopover({
         <div
           role="dialog"
           aria-label="Filter Skor Minimal"
-          className="absolute right-0 mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white shadow-xl p-3.5 z-40 space-y-3.5"
+          className="absolute right-0 mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white shadow-lg p-3.5 z-40 space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">

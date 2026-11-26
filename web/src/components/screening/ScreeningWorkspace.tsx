@@ -27,6 +27,7 @@ import {
   MapPin,
   MessageCircle,
   Paperclip,
+  Pencil,
   Printer,
   QrCode,
   RotateCcw,
@@ -40,6 +41,7 @@ import {
   Zap,
 } from "lucide-react";
 import { JobIntakePanel } from "@/components/import/JobIntakePanel";
+import { JobFormModal } from "@/components/jobs/JobFormModal";
 import { CriteriaPanel } from "@/components/screening/CriteriaPanel";
 import { ScoreFilterPopover } from "@/components/screening/ScoreFilterPopover";
 import { StagePill, JobStatusBadge } from "@/components/ui/Badge";
@@ -228,6 +230,7 @@ export function ScreeningWorkspace({
     }
   );
   const [jobState, setJobState] = React.useState<JobRecord>(job);
+  const [editJobOpen, setEditJobOpen] = React.useState(false);
   const [closeJobModalOpen, setCloseJobModalOpen] = React.useState(false);
   const [archivePoolOnClose, setArchivePoolOnClose] = React.useState(true);
   const [updatingJobStatus, setUpdatingJobStatus] = React.useState(false);
@@ -1649,9 +1652,20 @@ export function ScreeningWorkspace({
             <span>Kembali ke Daftar Lowongan</span>
           </Link>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
-              {jobState.title}
-            </h1>
+            <div className="inline-flex items-center gap-1.5 min-w-0">
+              <h1 className="text-[22px] leading-7 font-bold text-zinc-900 tracking-tight">
+                {jobState.title}
+              </h1>
+              <button
+                type="button"
+                onClick={() => setEditJobOpen(true)}
+                title="Edit nama & info lowongan"
+                aria-label="Edit nama & info lowongan"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition cursor-pointer shrink-0"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
               {jobState.location ? (
                 <span className="inline-flex items-center gap-1">
@@ -1774,15 +1788,34 @@ export function ScreeningWorkspace({
             <Button
               variant="secondary"
               size="sm"
-              className="w-full sm:w-auto justify-center"
+              className={`w-full sm:w-auto justify-center ${
+                actionsOpen ? "border-zinc-900 ring-2 ring-zinc-900/10" : ""
+              }`}
               onClick={() => setActionsOpen((v) => !v)}
             >
               <span>Aksi</span>
-              <ChevronDown className="h-3.5 w-3.5" />
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                  actionsOpen ? "rotate-180 text-zinc-900" : "text-zinc-500"
+                }`}
+                strokeWidth={1.75}
+              />
             </Button>
 
             {actionsOpen && (
-              <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
+              <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg z-40 text-xs space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionsOpen(false);
+                    setEditJobOpen(true);
+                  }}
+                  className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
+                  <span>Edit Info Lowongan</span>
+                </button>
+
                 {starredCandidates.length > 0 && (
                   <>
                     <button
@@ -1792,7 +1825,7 @@ export function ScreeningWorkspace({
                         setCompareOpen(true);
                         setActionsOpen(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer"
+                      className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 transition cursor-pointer"
                     >
                       <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-400" />
                       <span>
@@ -1807,7 +1840,7 @@ export function ScreeningWorkspace({
                         setShareModalOpen(true);
                         setActionsOpen(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                      className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                     >
                       <Share2 className="h-3.5 w-3.5 text-zinc-500" />
                       <span>Bagikan Shortlist ke Manager</span>
@@ -1818,7 +1851,7 @@ export function ScreeningWorkspace({
                         setActionsOpen(false);
                         handlePrintShortlist();
                       }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                      className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                     >
                       <Printer className="h-3.5 w-3.5 text-zinc-500" />
                       <span>Cetak / PDF Shortlist</span>
@@ -1834,7 +1867,7 @@ export function ScreeningWorkspace({
                       setActionsOpen(false);
                       void handleExportExcel(filtered);
                     }}
-                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                    className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5 text-zinc-500" />
                     <span>
@@ -1852,7 +1885,7 @@ export function ScreeningWorkspace({
                         setConfirmRejectLow(true);
                         setActionsOpen(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 transition cursor-pointer"
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       <span>
@@ -1870,7 +1903,7 @@ export function ScreeningWorkspace({
                       setArchivePoolOnClose(true);
                       setCloseJobModalOpen(true);
                     }}
-                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                    className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>Tutup Lowongan (Terisi)</span>
@@ -1883,7 +1916,7 @@ export function ScreeningWorkspace({
                       setActionsOpen(false);
                       void handleUpdateCurrentJobStatus("active", false);
                     }}
-                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                    className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5 text-zinc-500" />
                     <span>Buka Kembali Lowongan</span>
@@ -1901,7 +1934,7 @@ export function ScreeningWorkspace({
                         setConfirmDeleteJob(true);
                         setActionsOpen(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 transition cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Hapus Lowongan Permanen</span>
@@ -3861,6 +3894,21 @@ export function ScreeningWorkspace({
           onCandidatesAdded={() => router.refresh()}
         />
       </Modal>
+
+      <JobFormModal
+        open={editJobOpen}
+        onClose={() => setEditJobOpen(false)}
+        editingJob={jobState}
+        isAdmin={isAdmin}
+        onSaved={(updated) => {
+          setJobState(updated);
+          router.refresh();
+        }}
+        onDeleted={() => {
+          router.push("/jobs");
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

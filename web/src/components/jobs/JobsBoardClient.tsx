@@ -784,7 +784,11 @@ export function JobsBoardClient({
                         <Button
                           variant="secondary"
                           size="icon"
-                          className="h-8 w-8"
+                          className={`h-8 w-8 ${
+                            openMenuJobId === job.id
+                              ? "border-zinc-900 ring-2 ring-zinc-900/10"
+                              : ""
+                          }`}
                           aria-label={`Menu lowongan ${job.title}`}
                           aria-expanded={openMenuJobId === job.id}
                           onClick={() =>
@@ -796,14 +800,14 @@ export function JobsBoardClient({
                           <MoreHorizontal className="h-4 w-4 text-zinc-600" />
                         </Button>
                         {openMenuJobId === job.id && (
-                          <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
+                          <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg z-40 text-xs space-y-0.5">
                             <button
                               type="button"
                               onClick={() => {
                                 setOpenMenuJobId(null);
                                 void copyApplyLink(job);
                               }}
-                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                              className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                             >
                               {copiedJobId === job.id ? (
                                 <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -823,7 +827,7 @@ export function JobsBoardClient({
                                 setIntakeInitialTab("files");
                                 setIntakeJob(job);
                               }}
-                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                              className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                             >
                               <Upload className="h-3.5 w-3.5 text-zinc-500" />
                               <span>Upload CV Manual</span>
@@ -836,7 +840,7 @@ export function JobsBoardClient({
                                 setEditingJob(job);
                                 setModalOpen(true);
                               }}
-                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                              className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                             >
                               <Pencil className="h-3.5 w-3.5 text-zinc-500" />
                               <span>Edit Info Lowongan</span>
@@ -849,7 +853,7 @@ export function JobsBoardClient({
                                 setDuplicateJob(job);
                                 setModalOpen(true);
                               }}
-                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                              className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
                             >
                               <Files className="h-3.5 w-3.5 text-zinc-500" />
                               <span>Duplikat Lowongan</span>
@@ -862,7 +866,7 @@ export function JobsBoardClient({
                                   setOpenMenuJobId(null);
                                   void handleToggleQrPause(job);
                                 }}
-                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                                className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 transition cursor-pointer disabled:opacity-50"
                               >
                                 {intakeSettings.paused ? (
                                   <LockOpen className="h-3.5 w-3.5 text-emerald-600" />
@@ -884,7 +888,7 @@ export function JobsBoardClient({
                                   setClosingJob(job);
                                   setArchivePool(true);
                                 }}
-                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                                className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 <span>Tutup Lowongan (Terisi)</span>
@@ -902,7 +906,7 @@ export function JobsBoardClient({
                                     false
                                   );
                                 }}
-                                className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer disabled:opacity-50"
+                                className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer disabled:opacity-50"
                               >
                                 <RotateCcw className="h-3.5 w-3.5 text-zinc-500" />
                                 <span>Buka Kembali</span>
@@ -917,7 +921,7 @@ export function JobsBoardClient({
                                     setOpenMenuJobId(null);
                                     setDeletingJob(job);
                                   }}
-                                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-rose-700 hover:bg-rose-50 transition cursor-pointer"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   <span>Hapus Permanen</span>

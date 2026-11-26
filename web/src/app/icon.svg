@@ -13,11 +13,12 @@
       <stop offset="100%" stop-color="#A31B76" />
     </linearGradient>
   </defs>
-  <rect width="200" height="200" rx="38" fill="#09090B" />
-  <polygon points="100,100.5 40,47.5 45,20.5 73,25.5" fill="url(#p-bright)" />
-  <polygon points="100,100.5 125,58.5 141,58.5 141,74.5" fill="url(#p-deep)" />
-  <polygon points="100,100.5 165,83.5 181,99.5 165,115.5" fill="url(#p-magenta)" />
-  <polygon points="100,100.5 139,132.5 136,148.5 118,145.5" fill="url(#p-bright)" />
-  <polygon points="100,100.5 53,179.5 20,179.5 20,147.5" fill="url(#p-deep)" />
-  <polygon points="100,100.5 57,112.5 45,99.5 57,87.5" fill="url(#p-magenta)" />
+  <g transform="translate(100 100) scale(1.12) translate(-100 -100)">
+    <polygon points="100,100.5 40,47.5 45,20.5 73,25.5" fill="url(#p-bright)" />
+    <polygon points="100,100.5 125,58.5 141,58.5 141,74.5" fill="url(#p-deep)" />
+    <polygon points="100,100.5 165,83.5 181,99.5 165,115.5" fill="url(#p-magenta)" />
+    <polygon points="100,100.5 139,132.5 136,148.5 118,145.5" fill="url(#p-bright)" />
+    <polygon points="100,100.5 53,179.5 20,179.5 20,147.5" fill="url(#p-deep)" />
+    <polygon points="100,100.5 57,112.5 45,99.5 57,87.5" fill="url(#p-magenta)" />
+  </g>
 </svg>

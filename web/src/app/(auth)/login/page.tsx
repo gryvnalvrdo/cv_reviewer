@@ -49,7 +49,7 @@ export default function LoginPage() {
             <img
               src="/brand-logo.svg"
               alt="CV Reviewer"
-              className="h-8 w-8 rounded-lg shrink-0"
+              className="h-8 w-8 object-contain shrink-0"
             />
             <span className="text-sm font-semibold text-zinc-900">
               CV Reviewer

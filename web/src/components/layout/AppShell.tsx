@@ -143,7 +143,7 @@ export function AppShell({
                 <img
                   src="/brand-logo.svg"
                   alt="CV Reviewer"
-                  className="h-8 w-8 rounded-lg shrink-0"
+                  className="h-8 w-8 object-contain shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-zinc-900 truncate leading-tight">
@@ -314,9 +314,16 @@ export function AppShell({
           </button>
           <Link
             href="/jobs"
-            className="text-sm font-bold text-zinc-900 truncate"
+            className="flex items-center gap-2 min-w-0"
           >
-            CV Reviewer
+            <img
+              src="/brand-logo.svg"
+              alt="CV Reviewer"
+              className="h-7 w-7 object-contain shrink-0"
+            />
+            <span className="text-sm font-bold text-zinc-900 truncate">
+              CV Reviewer
+            </span>
           </Link>
         </div>
         <span className="text-xs font-medium text-zinc-600 truncate">
