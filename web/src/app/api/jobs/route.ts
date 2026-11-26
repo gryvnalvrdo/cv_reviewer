@@ -3,6 +3,7 @@ import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { DEFAULT_CRITERIA } from "@/lib/constants";
 import { slugify } from "@/lib/normalize";
+import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -47,7 +48,13 @@ export async function GET() {
     );
   }
 
-  return NextResponse.json({ ok: true, jobs: jobs || [] });
+  return NextResponse.json({
+    ok: true,
+    jobs: (jobs || []).map((job) => ({
+      ...job,
+      public_apply_code: derivePublicApplyCode(String(job.id)),
+    })),
+  });
 }
 
 export async function POST(request: Request) {
@@ -129,5 +136,14 @@ export async function POST(request: Request) {
     summary: `Membuat kotak lowongan baru: ${job.title}`,
   });
 
-  return NextResponse.json({ ok: true, job }, { status: 201 });
+  return NextResponse.json(
+    {
+      ok: true,
+      job: {
+        ...job,
+        public_apply_code: derivePublicApplyCode(String(job.id)),
+      },
+    },
+    { status: 201 }
+  );
 }

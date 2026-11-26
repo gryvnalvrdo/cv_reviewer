@@ -22,6 +22,13 @@ import {
   parseInterviewScheduleNote,
 } from "../interview-schedule";
 import {
+  buildPublicApplyPath,
+} from "../apply-link";
+import {
+  derivePublicApplyCode,
+  findJobByPublicApplyCode,
+} from "../public-apply-code";
+import {
   createShortlistShareToken,
   verifyShortlistShareToken,
 } from "../share-token";
@@ -280,5 +287,29 @@ describe("normalization, red-flags & security", () => {
     });
     const expired = verifyShortlistShareToken(expiredToken);
     assert.equal(expired.ok, false);
+  });
+
+  it("derives opaque public apply codes and rejects raw slugs", () => {
+    const jobs = [
+      { id: "ae35455b-5928-4cfd-8503-ccabab8f0cd6", slug: "finance" },
+      { id: "2ecd14f6-16db-4ff2-b95a-6751de85bc40", slug: "support-lead" },
+    ];
+    const codeFin = derivePublicApplyCode(jobs[0].id);
+    const codeSup = derivePublicApplyCode(jobs[1].id);
+
+    assert.match(codeFin, /^[23456789abcdefghjkmnpqrstuvwxyz]{12}$/);
+    assert.match(codeSup, /^[23456789abcdefghjkmnpqrstuvwxyz]{12}$/);
+    assert.notEqual(codeFin, codeSup);
+    assert.ok(!codeFin.includes("finance"));
+    assert.ok(!codeSup.includes("support"));
+
+    assert.equal(findJobByPublicApplyCode(jobs, codeSup)?.id, jobs[1].id);
+    assert.equal(findJobByPublicApplyCode(jobs, "support-lead"), null);
+    assert.equal(findJobByPublicApplyCode(jobs, "finance"), null);
+    assert.equal(buildPublicApplyPath(codeSup), `/apply/${codeSup}`);
+    assert.equal(
+      buildPublicApplyPath(codeSup, "linkedin"),
+      `/apply/${codeSup}?src=linkedin`
+    );
   });
 });

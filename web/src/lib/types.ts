@@ -112,6 +112,7 @@ export interface ScreeningQuestion {
 export interface JobRecord {
   id: string;
   slug: string;
+  public_apply_code?: string;
   title: string;
   department: string;
   location: string;

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./server";
+import { derivePublicApplyCode } from "../public-apply-code";
 import type { CandidateRecord, JobRecord } from "../types";
 import {
   normalizeWaSettings,
@@ -33,7 +34,10 @@ export const getCachedJobs = cache(async (): Promise<JobRecord[]> => {
     .from("jobs")
     .select("*")
     .order("created_at", { ascending: false });
-  return (data || []) as JobRecord[];
+  return ((data || []) as JobRecord[]).map((job) => ({
+    ...job,
+    public_apply_code: derivePublicApplyCode(job.id),
+  }));
 });
 
 export const getCachedWaSettings = cache(

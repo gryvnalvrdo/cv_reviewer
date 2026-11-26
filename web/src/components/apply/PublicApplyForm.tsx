@@ -10,8 +10,6 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Input, Select, Textarea } from "@/components/ui/Input";
-import type { ScreeningQuestion } from "@/lib/types";
 
 const MAX_PUBLIC_CV_BYTES = 4 * 1024 * 1024;
 
@@ -20,36 +18,20 @@ function formatFileSizeMb(bytes: number): string {
 }
 
 export function PublicApplyForm({
-  slug,
+  applyCode,
   jobTitle,
   department,
   location,
   description,
-  questions,
   sourceParam,
-  quickCvOnly = false,
 }: {
-  slug: string;
+  applyCode: string;
   jobTitle: string;
   department: string;
   location: string;
   description: string;
-  questions: ScreeningQuestion[];
   sourceParam: string;
-  quickCvOnly?: boolean;
 }) {
-  const [nama, setNama] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [phone, setPhone] = React.useState("");
-  const [usia, setUsia] = React.useState("");
-  const [gender, setGender] = React.useState("");
-  const [lokasi, setLokasi] = React.useState("");
-  const [gajiRaw, setGajiRaw] = React.useState("");
-  const [pendidikan, setPendidikan] = React.useState("");
-  const [expYears, setExpYears] = React.useState("");
-  const [pengalamanKerja, setPengalamanKerja] = React.useState("");
-  const [skillKriteria, setSkillKriteria] = React.useState("");
-  const [answers, setAnswers] = React.useState<Record<string, string>>({});
   const [cvFile, setCvFile] = React.useState<File | null>(null);
   const [honeypot, setHoneypot] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -60,7 +42,7 @@ export function PublicApplyForm({
   const [submittedAt, setSubmittedAt] = React.useState("");
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const cvBytesRef = React.useRef<ArrayBuffer | null>(null);
-  const storageKey = `cvr_applied_${slug}`;
+  const storageKey = `cvr_applied_${applyCode}`;
 
   React.useEffect(() => {
     try {
@@ -205,7 +187,7 @@ export function PublicApplyForm({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (quickCvOnly && !cvFile) {
+    if (!cvFile) {
       setErrorMsg("Silakan pilih atau tarik file CV Anda terlebih dahulu.");
       return;
     }
@@ -221,36 +203,15 @@ export function PublicApplyForm({
 
     try {
       const form = new FormData();
-      form.append("mode", quickCvOnly ? "cv" : "full");
+      form.append("mode", "cv");
       form.append("source", sourceParam || "apply_link");
       form.append("company_website", honeypot);
-
-      if (quickCvOnly && cvFile) {
-        form.append("cv_file", cvFile);
-      } else {
-        const infoText = questions
-          .map((q) => `${q.label}\n${(answers[q.id] || "-").trim()}`)
-          .join("\n\n");
-
-        form.append("nama", nama.trim());
-        form.append("email", email.trim());
-        form.append("phone", phone.trim());
-        form.append("usia", usia || "0");
-        form.append("gender", gender);
-        form.append("lokasi", lokasi.trim());
-        form.append("gaji_raw", gajiRaw.trim());
-        form.append("pendidikan", pendidikan.trim());
-        form.append("pengalaman_tahun", expYears || "0");
-        form.append("pengalaman_kerja", pengalamanKerja.trim());
-        form.append("skill_kriteria", skillKriteria.trim());
-        form.append("informasi_tambahan", infoText);
-        if (cvFile) form.append("cv_file", cvFile);
-      }
+      form.append("cv_file", cvFile);
 
       let res: Response;
       try {
         res = await fetchWithTimeout(
-          `/api/public/apply/${slug}`,
+          `/api/public/apply/${applyCode}`,
           {
             method: "POST",
             body: form,
@@ -258,10 +219,10 @@ export function PublicApplyForm({
           25_000
         );
       } catch (networkErr) {
-        if (quickCvOnly && cvFile && cvFile.size <= 3 * 1024 * 1024) {
+        if (cvFile.size <= 3 * 1024 * 1024) {
           const bytes = cvBytesRef.current ?? (await cvFile.arrayBuffer());
           res = await fetchWithTimeout(
-            `/api/public/apply/${slug}`,
+            `/api/public/apply/${applyCode}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -308,12 +269,13 @@ export function PublicApplyForm({
         );
         return;
       }
+
       const receivedDate = new Date().toLocaleDateString("id-ID", {
         day: "numeric",
         month: "long",
         year: "numeric",
       });
-      const label = quickCvOnly ? cvFile?.name || "CV Terunggah" : nama.trim();
+      const label = cvFile.name || "CV Terunggah";
       const refCode = data?.referenceCode || null;
       setReferenceCode(refCode);
       setSubmittedLabel(label);
@@ -398,12 +360,9 @@ export function PublicApplyForm({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">
-                {quickCvOnly ? "Dokumen CV" : "Nama Pelamar"}
-              </span>
+              <span className="text-zinc-500">Dokumen CV</span>
               <span className="font-semibold text-zinc-900 text-right truncate max-w-[240px]">
-                {submittedLabel ||
-                  (quickCvOnly ? cvFile?.name || "CV Terunggah" : nama)}
+                {submittedLabel || cvFile?.name || "CV Terunggah"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -432,7 +391,7 @@ export function PublicApplyForm({
       <div className="max-w-xl mx-auto space-y-5">
         <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-2 shadow-xs">
           <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
-            {quickCvOnly ? "Lamar Cepat" : "Form Lamaran Resmi"}
+            Drop CV
           </div>
           <h1 className="text-xl font-bold text-zinc-900">{jobTitle}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -490,269 +449,75 @@ export function PublicApplyForm({
             className="hidden"
           />
 
-          {quickCvOnly ? (
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <div className="text-sm font-semibold text-zinc-900">
-                  Kirim CV Anda
-                </div>
-                <p className="text-xs text-zinc-500 leading-relaxed">
-                  Cukup unggah file CV Anda (PDF atau DOCX, maks. 4 MB). Tidak
-                  perlu mengisi formulir panjang.
-                </p>
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-zinc-900">
+                Kirim CV Anda
               </div>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                Cukup unggah file CV Anda (PDF atau DOCX, maks. 4 MB). Tidak
+                perlu mengisi formulir panjang.
+              </p>
+            </div>
 
-              {cvFile ? (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-9 w-9 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shrink-0">
-                      <FileText className="h-4 w-4 text-zinc-700" />
+            {cvFile ? (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-9 w-9 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shrink-0">
+                    <FileText className="h-4 w-4 text-zinc-700" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-900 truncate">
+                      {cvFile.name}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-zinc-900 truncate">
-                        {cvFile.name}
-                      </div>
-                      <div className="font-mono-num text-[11px] text-zinc-500">
-                        {(cvFile.size / 1024).toFixed(0)} KB
-                      </div>
+                    <div className="font-mono-num text-[11px] text-zinc-500">
+                      {(cvFile.size / 1024).toFixed(0)} KB
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="Ganti file CV"
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    <span>Ganti file</span>
-                  </button>
                 </div>
-              ) : (
                 <button
                   type="button"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const dropped = e.dataTransfer.files?.[0] || null;
-                    void handlePickCvFile(dropped);
-                  }}
+                  disabled={submitting}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-8 text-center cursor-pointer"
+                  aria-label="Ganti file CV"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0 disabled:opacity-50"
                 >
-                  <FileUp className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
-                  <div className="text-sm font-semibold text-zinc-900">
-                    Tarik &amp; lepas file CV Anda di sini
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-1">
-                    atau klik untuk memilih file PDF / DOCX (maks. 4 MB)
-                  </div>
+                  <X className="h-3.5 w-3.5" />
+                  <span>Ganti file</span>
                 </button>
-              )}
-
-              <Button
-                type="submit"
-                size="lg"
-                loading={submitting}
-                disabled={!cvFile}
-                className="w-full min-h-[44px]"
-              >
-                {submitting ? "Memproses CV..." : "Kirim CV Sekarang"}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-zinc-700">
-                Nama Lengkap *
-              </label>
-              <Input
-                required
-                value={nama}
-                onChange={(e) => setNama(e.target.value)}
-                placeholder="Sesuai KTP"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Email Aktif *
-              </label>
-              <Input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@email.com"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                No. WhatsApp *
-              </label>
-              <Input
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="0812xxxxxxxx"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Domisili (Kota) *
-              </label>
-              <Input
-                required
-                value={lokasi}
-                onChange={(e) => setLokasi(e.target.value)}
-                placeholder="Contoh: Makassar, Sulawesi Selatan"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Ekspektasi Gaji (Rp)
-              </label>
-              <Input
-                value={gajiRaw}
-                onChange={(e) => setGajiRaw(e.target.value)}
-                placeholder="Contoh: Rp 4.500.000"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">Usia</label>
-              <Input
-                type="number"
-                min={16}
-                max={75}
-                value={usia}
-                onChange={(e) => setUsia(e.target.value)}
-                placeholder="Contoh: 25"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Gender
-              </label>
-              <Select
-                value={gender}
-                onChange={(e) => setGender(e.target.value)}
-              >
-                <option value="">Pilih...</option>
-                <option value="Perempuan">Perempuan</option>
-                <option value="Laki-laki">Laki-laki</option>
-              </Select>
-            </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-zinc-700">
-                Pendidikan Terakhir & Jurusan *
-              </label>
-              <Input
-                required
-                value={pendidikan}
-                onChange={(e) => setPendidikan(e.target.value)}
-                placeholder="Contoh: S1 Akuntansi, Universitas Hasanuddin"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Lama Pengalaman Kerja (Tahun)
-              </label>
-              <Input
-                type="number"
-                step="0.5"
-                min={0}
-                value={expYears}
-                onChange={(e) => setExpYears(e.target.value)}
-                placeholder="Contoh: 2"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700">
-                Skill / Software Utama
-              </label>
-              <Input
-                value={skillKriteria}
-                onChange={(e) => setSkillKriteria(e.target.value)}
-                placeholder="Excel, Accurate, Pajak"
-              />
-            </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium text-zinc-700">
-                Ringkasan Pengalaman Kerja
-              </label>
-              <Textarea
-                rows={3}
-                value={pengalamanKerja}
-                onChange={(e) => setPengalamanKerja(e.target.value)}
-                placeholder="Jabatan terakhir, nama perusahaan, dan tugas utama..."
-              />
-            </div>
-          </div>
-
-          {questions.length > 0 && (
-            <div className="pt-3 border-t border-zinc-200 space-y-3">
-              <div className="text-xs font-semibold text-zinc-800">
-                Pertanyaan Screening HR
               </div>
-              {questions.map((q) => (
-                <div key={q.id} className="space-y-1">
-                  <label className="text-xs text-zinc-700 block">
-                    {q.label} {q.required ? "*" : ""}
-                  </label>
-                  <Input
-                    required={q.required}
-                    value={answers[q.id] || ""}
-                    onChange={(e) =>
-                      setAnswers((prev) => ({
-                        ...prev,
-                        [q.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Jawaban Anda..."
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="pt-2 space-y-1.5">
-            <label className="text-xs font-medium text-zinc-700 block">
-              Upload CV (PDF atau DOCX, maks. 4 MB)
-            </label>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 p-4 text-xs text-zinc-600 cursor-pointer"
-            >
-              <FileUp className="h-4 w-4 text-zinc-700" />
-              <span>
-                {cvFile
-                  ? `${cvFile.name} (${(cvFile.size / 1024).toFixed(0)} KB)`
-                  : "Klik untuk memilih file CV Anda"}
-              </span>
-            </button>
-          </div>
-
-              <Button
-                type="submit"
-                size="lg"
-                loading={submitting}
-                className="w-full min-h-[44px]"
+            ) : (
+              <button
+                type="button"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.files?.[0] || null;
+                  void handlePickCvFile(dropped);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-8 text-center cursor-pointer"
               >
-                Kirim Lamaran Sekarang
-              </Button>
-            </>
-          )}
+                <FileUp className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
+                <div className="text-sm font-semibold text-zinc-900">
+                  Tarik &amp; lepas file CV Anda di sini
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">
+                  atau klik untuk memilih file PDF / DOCX (maks. 4 MB)
+                </div>
+              </button>
+            )}
+
+            <Button
+              type="submit"
+              size="lg"
+              loading={submitting}
+              disabled={!cvFile}
+              className="w-full min-h-[44px]"
+            >
+              {submitting ? "Memproses CV..." : "Kirim CV Sekarang"}
+            </Button>
+          </div>
         </form>
       </div>
     </div>

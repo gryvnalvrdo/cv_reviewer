@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -85,7 +86,13 @@ export async function PATCH(
     summary: `Memperbarui lowongan: ${job.title}`,
   });
 
-  return NextResponse.json({ ok: true, job });
+  return NextResponse.json({
+    ok: true,
+    job: {
+      ...job,
+      public_apply_code: derivePublicApplyCode(String(job.id)),
+    },
+  });
 }
 
 export async function DELETE(

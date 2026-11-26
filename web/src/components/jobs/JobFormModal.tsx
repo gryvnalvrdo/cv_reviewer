@@ -1,17 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import type { JobRecord, JobStatus, ScreeningQuestion } from "@/lib/types";
+import type { JobRecord, JobStatus } from "@/lib/types";
 
 export interface CopyableJobOption {
   id: string;
   title: string;
-  screening_questions?: ScreeningQuestion[];
 }
 
 export function JobFormModal({
@@ -38,7 +36,6 @@ export function JobFormModal({
   const [description, setDescription] = React.useState("");
   const [status, setStatus] = React.useState<JobStatus>("active");
   const [copyFromJobId, setCopyFromJobId] = React.useState("");
-  const [questions, setQuestions] = React.useState<ScreeningQuestion[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -53,24 +50,12 @@ export function JobFormModal({
       setLocation(editingJob.location || "");
       setDescription(editingJob.description || "");
       setStatus(editingJob.status);
-      setQuestions(
-        Array.isArray(editingJob.screening_questions)
-          ? editingJob.screening_questions
-          : []
-      );
     } else {
       setTitle("");
       setDepartment("");
       setLocation("");
       setDescription("");
       setStatus("active");
-      setQuestions([
-        {
-          id: "q1",
-          label: "Berapa tahun pengalaman Anda di bidang ini?",
-          required: true,
-        },
-      ]);
     }
   }, [open, editingJob]);
 
@@ -95,7 +80,6 @@ export function JobFormModal({
           ...(!isEdit && copyFromJobId
             ? { copy_criteria_from_job_id: copyFromJobId }
             : {}),
-          screening_questions: questions.filter((q) => q.label.trim()),
         }),
       });
       const data = await res.json();
@@ -148,7 +132,7 @@ export function JobFormModal({
       open={open}
       onClose={onClose}
       title={editingJob ? "Edit Lowongan" : "Buat Lowongan Baru"}
-      subtitle="Atur informasi posisi, status penerimaan, dan pertanyaan formulir lamaran online."
+      subtitle="Atur informasi posisi, deskripsi singkat, dan status penerimaan."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -176,30 +160,13 @@ export function JobFormModal({
               htmlFor="copy-job-criteria-select"
               className="text-xs font-medium text-zinc-700 block"
             >
-              Salin Syarat Skor &amp; Pertanyaan dari Lowongan Lain (Opsional)
+              Salin Syarat Skor dari Lowongan Lain (Opsional)
             </label>
             <Select
               id="copy-job-criteria-select"
               compact
               value={copyFromJobId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setCopyFromJobId(nextId);
-                const src = copyableJobs.find((j) => j.id === nextId);
-                if (
-                  src &&
-                  Array.isArray(src.screening_questions) &&
-                  src.screening_questions.length > 0
-                ) {
-                  setQuestions(
-                    src.screening_questions.map((q, idx) => ({
-                      id: `q${Date.now()}_${idx}`,
-                      label: q.label,
-                      required: q.required,
-                    }))
-                  );
-                }
-              }}
+              onChange={(e) => setCopyFromJobId(e.target.value)}
             >
               <option value="">Mulai dari kriteria kosong</option>
               {copyableJobs.map((j) => (
@@ -209,8 +176,7 @@ export function JobFormModal({
               ))}
             </Select>
             <p className="text-[11px] text-zinc-500">
-              Syarat penyaringan dan pertanyaan form akan disalin dan tetap bisa
-              diubah nanti.
+              Syarat penyaringan akan disalin dan tetap bisa diubah nanti.
             </p>
           </div>
         )}
@@ -264,7 +230,7 @@ export function JobFormModal({
 
         <div className="space-y-1">
           <label className="text-xs font-medium text-zinc-700">
-            Deskripsi Singkat (Tampil di Smart Apply Link)
+            Deskripsi Singkat (Tampil di Halaman Drop CV)
           </label>
           <Textarea
             rows={3}
@@ -272,86 +238,6 @@ export function JobFormModal({
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Ringkasan tanggung jawab dan kualifikasi utama posisi ini..."
           />
-        </div>
-
-        <div className="space-y-2 pt-2 border-t border-zinc-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs font-semibold text-zinc-800">
-                Pertanyaan Screening di Smart Apply Link
-              </div>
-              <div className="text-[11px] text-zinc-500">
-                Pelamar dari Facebook / LinkedIn / WA akan menjawab pertanyaan
-                ini sebelum mengirim CV.
-              </div>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setQuestions((prev) => [
-                  ...prev,
-                  {
-                    id: `q${Date.now()}`,
-                    label: "",
-                    required: false,
-                  },
-                ])
-              }
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Tambah</span>
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            {questions.map((q, idx) => (
-              <div
-                key={q.id}
-                className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2"
-              >
-                <Input
-                  compact
-                  value={q.label}
-                  onChange={(e) =>
-                    setQuestions((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, label: e.target.value } : item
-                      )
-                    )
-                  }
-                  placeholder="Tulis pertanyaan screening HR..."
-                />
-                <label className="inline-flex items-center gap-1 text-[11px] text-zinc-600 whitespace-nowrap cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={q.required}
-                    onChange={(e) =>
-                      setQuestions((prev) =>
-                        prev.map((item, i) =>
-                          i === idx
-                            ? { ...item, required: e.target.checked }
-                            : item
-                        )
-                      )
-                    }
-                    className="rounded accent-zinc-900"
-                  />
-                  <span>Wajib</span>
-                </label>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Hapus pertanyaan"
-                  onClick={() =>
-                    setQuestions((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-                </Button>
-              </div>
-            ))}
-          </div>
         </div>
 
         {editingJob && isAdmin && (

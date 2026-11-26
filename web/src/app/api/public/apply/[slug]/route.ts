@@ -10,6 +10,7 @@ import {
   parseSalaryRp,
   validateFileMagicBytes,
 } from "@/lib/normalize";
+import { findJobByPublicApplyCode } from "@/lib/public-apply-code";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,29 +26,12 @@ function formatPublicSizeExceededMessage(bytes: number): string {
 export const maxDuration = 60;
 
 const PublicQuickCvJsonSchema = z.object({
-  mode: z.literal("cv"),
+  mode: z.literal("cv").optional().default("cv"),
   source: z.string().trim().max(40).optional().default("apply_link"),
   company_website: z.string().max(120).optional().default(""),
   fileName: z.string().trim().min(1).max(200),
   fileType: z.string().trim().max(150).optional().default(""),
   fileBase64: z.string().min(8).max(6 * 1024 * 1024),
-});
-
-const PublicApplyFieldsSchema = z.object({
-  nama: z.string().trim().min(2, "Nama lengkap wajib diisi").max(120),
-  email: z.string().trim().email("Format email tidak valid").max(150),
-  phone: z.string().trim().min(8, "Nomor WhatsApp wajib diisi").max(30),
-  usia: z.coerce.number().int().min(16).max(75).optional().default(0),
-  gender: z.enum(["Perempuan", "Laki-laki", ""]).optional().default(""),
-  lokasi: z.string().trim().min(2, "Kota domisili wajib diisi").max(120),
-  gaji_raw: z.string().trim().max(50).optional().default(""),
-  pendidikan: z.string().trim().max(300).optional().default(""),
-  pengalaman_tahun: z.coerce.number().min(0).max(50).optional().default(0),
-  pengalaman_kerja: z.string().trim().max(3000).optional().default(""),
-  skill_kriteria: z.string().trim().max(500).optional().default(""),
-  informasi_tambahan: z.string().trim().max(4000).optional().default(""),
-  source: z.string().trim().max(40).optional().default("apply_link"),
-  company_website: z.string().optional().default(""),
 });
 
 function logPublicApplyError(stage: string, meta: Record<string, unknown>) {
@@ -327,11 +311,12 @@ export async function POST(
       );
     }
 
-    const { data: job } = await admin
+    const { data: activeJobs } = await admin
       .from("jobs")
       .select("id, status, title")
-      .eq("slug", slug)
-      .maybeSingle();
+      .eq("status", "active");
+
+    const job = findJobByPublicApplyCode(activeJobs || [], slug);
 
     if (!job || job.status !== "active") {
       return NextResponse.json(
@@ -382,261 +367,38 @@ export async function POST(
       return NextResponse.json({ ok: true, referenceCode: "REF-OK" });
     }
 
-    const applyMode = String(formData.get("mode") || "full");
-
-    if (applyMode === "cv") {
-      const file = formData.get("cv_file");
-      if (!(file instanceof File) || file.size === 0) {
-        return NextResponse.json(
-          { ok: false, error: "File CV (PDF atau DOCX) wajib diunggah." },
-          { status: 400 }
-        );
-      }
-      if (file.size > MAX_PUBLIC_BYTES) {
-        return NextResponse.json(
-          { ok: false, error: formatPublicSizeExceededMessage(file.size) },
-          { status: 400 }
-        );
-      }
-
-      let buffer: Buffer;
-      try {
-        buffer = Buffer.from(await file.arrayBuffer());
-      } catch {
-        return NextResponse.json(
-          { ok: false, error: "File CV gagal dibaca. Silakan pilih ulang." },
-          { status: 400 }
-        );
-      }
-
-      return handleQuickCvUpload({
-        admin,
-        jobId: job.id,
-        buffer,
-        declaredMime: file.type,
-        filename: file.name,
-        sourceRaw: String(formData.get("source") || "apply_link"),
-      });
-    }
-
-    const rawFields: Record<string, unknown> = {};
-    for (const key of [
-      "nama",
-      "email",
-      "phone",
-      "usia",
-      "gender",
-      "lokasi",
-      "gaji_raw",
-      "pendidikan",
-      "pengalaman_tahun",
-      "pengalaman_kerja",
-      "skill_kriteria",
-      "informasi_tambahan",
-      "source",
-      "company_website",
-    ]) {
-      rawFields[key] = formData.get(key) ?? "";
-    }
-
-    const parsed = PublicApplyFieldsSchema.safeParse(rawFields);
-    if (!parsed.success) {
+    const file = formData.get("cv_file");
+    if (!(file instanceof File) || file.size === 0) {
       return NextResponse.json(
-        {
-          ok: false,
-          error: parsed.error.issues[0]?.message || "Isian form belum lengkap.",
-        },
+        { ok: false, error: "File CV (PDF atau DOCX) wajib diunggah." },
+        { status: 400 }
+      );
+    }
+    if (file.size > MAX_PUBLIC_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: formatPublicSizeExceededMessage(file.size) },
         { status: 400 }
       );
     }
 
-    if (parsed.data.company_website.trim().length > 0) {
-      return NextResponse.json({ ok: true, referenceCode: "REF-OK" });
-    }
-
-    const file = formData.get("cv_file");
-    let cvFilePath: string | null = null;
-    let fileSha256: string | null = null;
-    let pdfBufferForEnrich: {
-      buffer: Buffer;
-      ext: "pdf" | "docx";
-      filename: string;
-    } | null = null;
-
-    if (file instanceof File && file.size > 0) {
-      if (file.size > MAX_PUBLIC_BYTES) {
-        return NextResponse.json(
-          { ok: false, error: formatPublicSizeExceededMessage(file.size) },
-          { status: 400 }
-        );
-      }
-
-      let buffer: Buffer;
-      try {
-        buffer = Buffer.from(await file.arrayBuffer());
-      } catch {
-        return NextResponse.json(
-          { ok: false, error: "File CV gagal dibaca. Silakan pilih ulang." },
-          { status: 400 }
-        );
-      }
-
-      const magic = validateFileMagicBytes(buffer, file.type, file.name);
-      if (!magic.ok) {
-        return NextResponse.json(
-          { ok: false, error: magic.error },
-          { status: 400 }
-        );
-      }
-
-      const preview = await extractQuickCvPreview({
-        buffer,
-        ext: magic.ext,
-        filename: file.name,
-      });
-      if (preview.encrypted) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "File PDF Anda terkunci password. Hapus password PDF terlebih dahulu lalu unggah ulang.",
-          },
-          { status: 400 }
-        );
-      }
-
-      fileSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-      cvFilePath = `${job.id}/${crypto.randomUUID()}.${magic.ext}`;
-      const { error: uploadErr } = await admin.storage
-        .from("resumes")
-        .upload(cvFilePath, buffer, {
-          contentType: magic.contentType,
-          upsert: false,
-        });
-
-      if (uploadErr) {
-        logPublicApplyError("storage_upload_full", {
-          jobId: job.id,
-          ext: magic.ext,
-          size: buffer.length,
-          message: uploadErr.message,
-        });
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "Gagal mengunggah dokumen CV. Silakan coba lagi.",
-          },
-          { status: 500 }
-        );
-      }
-
-      pdfBufferForEnrich = { buffer, ext: magic.ext, filename: file.name };
-    }
-
-    const srcKey = parsed.data.source.toLowerCase();
-    const sourcePlatform = PUBLIC_SOURCE_MAP[srcKey] || "apply_link";
-
-    const normalized = normalizeIncomingCandidate(
-      {
-        ...parsed.data,
-        file_sha256: fileSha256 || undefined,
-        pengalaman_raw:
-          parsed.data.pengalaman_tahun > 0
-            ? `${parsed.data.pengalaman_tahun} tahun pengalaman`
-            : "Fresh Graduate / < 1 tahun",
-        tabel_pendidikan: parsed.data.pendidikan,
-        tabel_pengalaman: parsed.data.pengalaman_kerja,
-        cv_file_path: cvFilePath,
-        tanggal_melamar: new Date().toISOString().slice(0, 10),
-        terakhir_aktif: "Baru saja melamar",
-      },
-      job.id,
-      sourcePlatform
-    );
-
-    let summary;
+    let buffer: Buffer;
     try {
-      summary = await upsertCandidatesWithDedup(
-        admin,
-        job.id,
-        [normalized],
-        null
-      );
-    } catch (err) {
-      logPublicApplyError("db_upsert_full", {
-        jobId: job.id,
-        message: err instanceof Error ? err.message : "unknown",
-      });
-      if (cvFilePath) {
-        await removeStorageFileQuietly(admin, cvFilePath);
-      }
+      buffer = Buffer.from(await file.arrayBuffer());
+    } catch {
       return NextResponse.json(
-        {
-          ok: false,
-          error: "Gagal menyimpan data lamaran ke sistem. Silakan coba lagi.",
-        },
-        { status: 500 }
+        { ok: false, error: "File CV gagal dibaca. Silakan pilih ulang." },
+        { status: 400 }
       );
     }
 
-    invalidateWorkspaceCache(job.id);
-
-    const candidateId = summary.ids[0];
-    let shouldEnrichAi = true;
-    if (candidateId && summary.merged > 0) {
-      const { data: existingRow } = await admin
-        .from("candidates")
-        .select("cv_file_path, ai_summary")
-        .eq("id", candidateId)
-        .maybeSingle();
-      if (
-        cvFilePath &&
-        existingRow?.cv_file_path &&
-        existingRow.cv_file_path !== cvFilePath
-      ) {
-        await removeStorageFileQuietly(admin, cvFilePath);
-      }
-      shouldEnrichAi = !(
-        existingRow?.ai_summary && existingRow.ai_summary.trim().length > 0
-      );
-    }
-
-    if (candidateId) {
-      const fileToParse = shouldEnrichAi ? pdfBufferForEnrich : null;
-      after(async () => {
-        try {
-          if (fileToParse) {
-            const { data: enriched } = await parseCvDocument(fileToParse);
-            await admin
-              .from("candidates")
-              .update({
-                ai_summary: enriched.ai_summary || undefined,
-                sertifikat: enriched.sertifikat || undefined,
-                organisasi: enriched.organisasi || undefined,
-              })
-              .eq("id", candidateId)
-              .eq("ai_summary", "");
-          }
-          await translateImportedCandidatesInBackground(admin, job.id, [
-            candidateId,
-          ]);
-        } catch (err) {
-          logPublicApplyError("background_enrich_full", {
-            jobId: job.id,
-            candidateId,
-            message: err instanceof Error ? err.message : "unknown",
-          });
-        }
-      });
-    }
-
-    return NextResponse.json(
-      {
-        ok: true,
-        referenceCode: `CVR-${(candidateId || crypto.randomUUID()).slice(0, 8).toUpperCase()}`,
-      },
-      { status: 201 }
-    );
+    return handleQuickCvUpload({
+      admin,
+      jobId: job.id,
+      buffer,
+      declaredMime: file.type,
+      filename: file.name,
+      sourceRaw: String(formData.get("source") || "apply_link"),
+    });
   } catch (err) {
     logPublicApplyError("unhandled", {
       message: err instanceof Error ? err.message : "unknown",

@@ -2300,7 +2300,12 @@ export function ScreeningWorkspace({
               </p>
             </div>
             <JobIntakePanel
-              job={{ id: job.id, slug: job.slug, title: job.title }}
+              job={{
+                id: job.id,
+                slug: job.slug,
+                title: job.title,
+                public_apply_code: job.public_apply_code,
+              }}
               onCandidatesAdded={() => router.refresh()}
             />
           </section>
@@ -3259,7 +3264,12 @@ export function ScreeningWorkspace({
         }
       >
         <JobIntakePanel
-          job={{ id: job.id, slug: job.slug, title: job.title }}
+          job={{
+            id: job.id,
+            slug: job.slug,
+            title: job.title,
+            public_apply_code: job.public_apply_code,
+          }}
           onCandidatesAdded={() => router.refresh()}
         />
       </Modal>

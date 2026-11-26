@@ -16,6 +16,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  QrCode,
   RotateCcw,
   Search,
   Star,
@@ -34,6 +35,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { buildPublicApplyPath } from "@/lib/apply-link";
 import { normalizePhone } from "@/lib/normalize";
 import type {
   CandidateStage,
@@ -106,7 +108,7 @@ export function JobsBoardClient({
   );
   const [modalOpen, setModalOpen] = React.useState(false);
   const [editingJob, setEditingJob] = React.useState<JobRecord | null>(null);
-  const [copiedSlug, setCopiedSlug] = React.useState<string | null>(null);
+  const [copiedJobId, setCopiedJobId] = React.useState<string | null>(null);
   const [closingJob, setClosingJob] = React.useState<JobRecord | null>(null);
   const [archivePool, setArchivePool] = React.useState(true);
   const [statusBusy, setStatusBusy] = React.useState(false);
@@ -185,15 +187,15 @@ export function JobsBoardClient({
   const matchKpiHref =
     matchJobs.length === 1 ? `/jobs/${matchJobs[0].slug}?fit=matched70` : null;
 
-  async function copyApplyLink(slug: string) {
+  async function copyApplyLink(targetJob: JobRecord) {
     const origin =
       typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/apply/${slug}`;
+    const url = `${origin}${buildPublicApplyPath(targetJob.public_apply_code || "")}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedSlug(slug);
-      showToast("Link lamaran lowongan disalin ke clipboard.", "success");
-      setTimeout(() => setCopiedSlug(null), 2000);
+      setCopiedJobId(targetJob.id);
+      showToast("Link Drop CV lowongan disalin ke clipboard.", "success");
+      setTimeout(() => setCopiedJobId(null), 2000);
     } catch {
       showToast(url, "info");
     }
@@ -669,15 +671,15 @@ export function JobsBoardClient({
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => copyApplyLink(job.slug)}
-                        title="Salin link formulir lamaran di web ini untuk Facebook, LinkedIn, atau WhatsApp"
+                        onClick={() => copyApplyLink(job)}
+                        title="Salin link Drop CV yang sama dengan QR Code"
                       >
-                        {copiedSlug === job.slug ? (
+                        {copiedJobId === job.id ? (
                           <Check className="h-3.5 w-3.5 text-emerald-600" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
-                        <span>Link Form</span>
+                        <span>Link CV</span>
                       </Button>
                       <Link
                         href={`/jobs/${job.slug}`}
@@ -712,6 +714,14 @@ export function JobsBoardClient({
                         </Button>
                         {openMenuJobId === job.id && (
                           <div className="absolute right-0 mt-1.5 w-52 rounded-xl border border-zinc-200 bg-white shadow-lg py-1.5 z-40 text-xs">
+                            <Link
+                              href={`/import?job=${job.id}&tab=link`}
+                              onClick={() => setOpenMenuJobId(null)}
+                              className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950"
+                            >
+                              <QrCode className="h-3.5 w-3.5 text-zinc-500" />
+                              <span>Lihat QR &amp; Link CV</span>
+                            </Link>
                             <button
                               type="button"
                               onClick={() => {
@@ -923,7 +933,6 @@ export function JobsBoardClient({
         copyableJobs={jobs.map((j) => ({
           id: j.id,
           title: j.title,
-          screening_questions: j.screening_questions,
         }))}
         isAdmin={isAdmin}
         onSaved={(saved, isEdit) => {

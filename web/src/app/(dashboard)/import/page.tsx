@@ -9,14 +9,19 @@ export default async function ImportPage({
 }) {
   const [sp, jobs] = await Promise.all([searchParams, getCachedJobs()]);
 
-  const lightJobs: Pick<JobRecord, "id" | "slug" | "title">[] = jobs
+  const lightJobs: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code">[] = jobs
     .filter((j) => j.status !== "closed" || j.id === sp.job)
     .sort((a, b) => {
       if (a.status === "active" && b.status !== "active") return -1;
       if (a.status !== "active" && b.status === "active") return 1;
       return 0;
     })
-    .map((j) => ({ id: j.id, slug: j.slug, title: j.title }));
+    .map((j) => ({
+      id: j.id,
+      slug: j.slug,
+      title: j.title,
+      public_apply_code: j.public_apply_code,
+    }));
 
   return (
     <ImportHubClient

@@ -24,6 +24,7 @@ import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCar
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
+import { buildPublicApplyPath } from "@/lib/apply-link";
 import type { JobRecord, PlatformSource } from "@/lib/types";
 
 const MAX_HR_CV_BYTES = 10 * 1024 * 1024;
@@ -53,7 +54,7 @@ export function JobIntakePanel({
   onCandidatesAdded,
   showOpenJobCta = false,
 }: {
-  job: Pick<JobRecord, "id" | "slug" | "title">;
+  job: Pick<JobRecord, "id" | "slug" | "title" | "public_apply_code">;
   initialTab?: string;
   onCandidatesAdded?: () => void;
   showOpenJobCta?: boolean;
@@ -72,8 +73,7 @@ export function JobIntakePanel({
     React.useState<PlatformSource>("glints");
   const [jsonUploading, setJsonUploading] = React.useState(false);
 
-  const [linkSource, setLinkSource] = React.useState("linkedin");
-  const [linkMode, setLinkMode] = React.useState<"cv" | "full">("cv");
+  const [linkSource, setLinkSource] = React.useState("apply_link");
   const [qrDataUrl, setQrDataUrl] = React.useState("");
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedCaption, setCopiedCaption] = React.useState(false);
@@ -92,16 +92,11 @@ export function JobIntakePanel({
   const doneCount = queue.filter((q) => q.status === "done").length;
   const errorCount = queue.filter((q) => q.status === "error").length;
 
-  const applyPath =
-    linkMode === "cv"
-      ? `/apply/${job.slug}?src=${encodeURIComponent(linkSource)}&mode=cv`
-      : `/apply/${job.slug}?src=${encodeURIComponent(linkSource)}`;
+  const publicApplyCode = job.public_apply_code || "";
+  const applyPath = buildPublicApplyPath(publicApplyCode, linkSource);
   const applyUrl = origin ? `${origin}${applyPath}` : applyPath;
 
-  const sampleCaption =
-    linkMode === "cv"
-      ? `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX) Anda langsung melalui tautan berikut:\n${applyUrl}`
-      : `Dibutuhkan posisi ${job.title}. Kirim lamaran & CV resmi Anda langsung melalui formulir berikut:\n${applyUrl}`;
+  const sampleCaption = `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX) Anda langsung melalui tautan berikut:\n${applyUrl}`;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -377,7 +372,8 @@ export function JobIntakePanel({
     if (!qrDataUrl) return;
     const a = document.createElement("a");
     a.href = qrDataUrl;
-    a.download = `qr-${job.slug}-${linkSource}${linkMode === "cv" ? "-cv" : ""}.png`;
+    const srcSuffix = linkSource !== "apply_link" ? `-${linkSource}` : "";
+    a.download = `qr-lamaran-${publicApplyCode || "cv"}${srcSuffix}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -559,12 +555,13 @@ export function JobIntakePanel({
         <div className="space-y-4">
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-zinc-900">
-              Bagikan Link &amp; QR Lamaran Publik
+              Bagikan Link &amp; QR Drop CV (Tautan Acak Aman)
             </h2>
             <p className="text-xs text-zinc-500">
-              Bagikan tautan atau QR Code ke postingan LinkedIn, Facebook, atau
-              WhatsApp. Dalam mode Drop CV, pelamar cukup mengunggah PDF atau
-              DOCX dan sistem langsung membaca profil serta menyaring otomatis.
+              URL memakai kode acak tanpa nama lowongan agar pelamar hanya bisa
+              mengirim CV tanpa menebak posisi lain. Tautan pada tombol Salin
+              Link, daftar Lowongan, dan QR Code kini selalu konsisten dan cukup
+              unggah CV (PDF atau DOCX) saja.
             </p>
           </div>
 
@@ -573,10 +570,10 @@ export function JobIntakePanel({
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
+                    ["apply_link", "Umum"],
                     ["linkedin", "LinkedIn"],
                     ["facebook", "Facebook"],
                     ["whatsapp", "WhatsApp"],
-                    ["apply_link", "Umum"],
                   ] as const
                 ).map(([srcKey, srcLabel]) => (
                   <button
@@ -594,43 +591,11 @@ export function JobIntakePanel({
                 ))}
               </div>
 
-              <div className="space-y-1.5">
-                <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setLinkMode("cv")}
-                    className={`px-3 py-1.5 rounded-md text-xs transition cursor-pointer ${
-                      linkMode === "cv"
-                        ? "bg-white text-zinc-900 font-semibold shadow-2xs"
-                        : "text-zinc-600 hover:text-zinc-900 font-medium"
-                    }`}
-                  >
-                    Drop CV Saja (Otomatis AI)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLinkMode("full")}
-                    className={`px-3 py-1.5 rounded-md text-xs transition cursor-pointer ${
-                      linkMode === "full"
-                        ? "bg-white text-zinc-900 font-semibold shadow-2xs"
-                        : "text-zinc-600 hover:text-zinc-900 font-medium"
-                    }`}
-                  >
-                    Form Lengkap
-                  </button>
-                </div>
-                <p className="text-[11px] text-zinc-500">
-                  {linkMode === "cv"
-                    ? "Tanpa pertanyaan atau formulir biodata. Pelamar hanya tarik dan unggah CV, lalu sistem mengekstrak data serta menghitung skor syarat loker secara otomatis."
-                    : "Menampilkan formulir biodata, pertanyaan screening HR, serta kolom unggah CV."}
-                </p>
-              </div>
-
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <Input
                   readOnly
                   value={applyUrl}
-                  aria-label="URL formulir lamaran"
+                  aria-label="URL Drop CV lamaran"
                   className="font-mono-num text-xs bg-zinc-50"
                 />
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
@@ -675,7 +640,7 @@ export function JobIntakePanel({
               <div className="space-y-0.5">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
                   <QrCode className="h-3.5 w-3.5 text-zinc-700" />
-                  <span>QR Code Lamaran</span>
+                  <span>QR Code Drop CV</span>
                 </div>
                 <div className="text-[11px] text-zinc-500">
                   {linkSource === "linkedin"
@@ -685,7 +650,7 @@ export function JobIntakePanel({
                       : linkSource === "whatsapp"
                         ? "WhatsApp"
                         : "Umum"}{" "}
-                  · {linkMode === "cv" ? "Drop CV" : "Form Lengkap"}
+                  · Drop CV
                 </div>
               </div>
 
