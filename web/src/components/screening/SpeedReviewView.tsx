@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Star,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { CriteriaEvaluationCard } from "@/components/screening/CriteriaEvaluationCard";
@@ -63,6 +64,7 @@ export function SpeedReviewView({
   onToggleTalentPool,
   onOpenFullDrawer,
   onUpdateCandidate,
+  onRequestDelete,
 }: {
   candidates: ScoredCandidate[];
   jobTitle: string;
@@ -90,6 +92,7 @@ export function SpeedReviewView({
       ai_summary?: string;
     }
   ) => void;
+  onRequestDelete?: (candidate: ScoredCandidate) => void;
 }) {
   const { showToast } = useToast();
   const [autoAdvance, setAutoAdvance] = React.useState(true);
@@ -121,19 +124,28 @@ export function SpeedReviewView({
     });
   }, [candidates, queueSearch]);
 
-  React.useEffect(() => {
-    if (
-      queue.length > 0 &&
-      (!selectedId || !queue.some((c) => c.id === selectedId))
-    ) {
-      setSelectedId(queue[0].id);
-    }
-  }, [queue, selectedId]);
+  const lastActiveIndexRef = React.useRef(0);
 
   const activeIndex = React.useMemo(
     () => queue.findIndex((c) => c.id === selectedId),
     [queue, selectedId]
   );
+
+  React.useEffect(() => {
+    if (activeIndex >= 0) {
+      lastActiveIndexRef.current = activeIndex;
+    }
+  }, [activeIndex]);
+
+  React.useEffect(() => {
+    if (
+      queue.length > 0 &&
+      (!selectedId || !queue.some((c) => c.id === selectedId))
+    ) {
+      const nextIdx = Math.min(lastActiveIndexRef.current, queue.length - 1);
+      setSelectedId(queue[nextIdx].id);
+    }
+  }, [queue, selectedId]);
 
   const active =
     activeIndex >= 0 ? queue[activeIndex] : queue[0] || null;
@@ -599,73 +611,128 @@ export function SpeedReviewView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant={active.shortlisted ? "accent-star" : "secondary"}
-              size="sm"
+            <button
+              type="button"
               title={
                 active.shortlisted
                   ? "Klik atau tekan S lagi untuk membatalkan Shortlist"
                   : "Tandai Shortlist (S)"
               }
               onClick={() => void decide("shortlist")}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
+                active.shortlisted
+                  ? "bg-amber-50 border-amber-300 text-amber-900 font-semibold shadow-2xs"
+                  : "bg-white border-zinc-200 text-zinc-700 font-medium hover:border-amber-300 hover:bg-amber-50/50 hover:text-amber-900"
+              }`}
             >
-              <Star className="h-3.5 w-3.5" />
+              <Star
+                className={`h-3.5 w-3.5 ${
+                  active.shortlisted
+                    ? "text-amber-500 fill-amber-400"
+                    : "text-amber-500"
+                }`}
+              />
               <span>
                 {active.shortlisted ? "Shortlisted (S)" : "Shortlist (S)"}
               </span>
-            </Button>
-            <Button
-              variant={active.stage === "interview" ? "primary" : "secondary"}
-              size="sm"
+            </button>
+
+            <button
+              type="button"
               title={
                 active.stage === "interview"
                   ? "Klik atau tekan I lagi untuk kembali ke tahap sebelumnya"
                   : "Pindah ke Interview (I)"
               }
               onClick={() => void decide("interview")}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
+                active.stage === "interview"
+                  ? "bg-sky-50 border-sky-300 text-sky-900 font-semibold shadow-2xs"
+                  : "bg-white border-zinc-200 text-zinc-700 font-medium hover:border-sky-300 hover:bg-sky-50/50 hover:text-sky-900"
+              }`}
             >
-              <MessageCircle className="h-3.5 w-3.5" />
+              <MessageCircle className="h-3.5 w-3.5 text-sky-600" />
               <span>Interview (I)</span>
-            </Button>
-            <Button
-              variant={active.stage === "offer" ? "primary" : "secondary"}
-              size="sm"
+            </button>
+
+            <button
+              type="button"
               title={
                 active.stage === "offer"
                   ? "Klik lagi untuk kembali ke tahap sebelumnya"
                   : "Pindah ke Offer"
               }
               onClick={() => void decide("offer")}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
+                active.stage === "offer"
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold shadow-2xs"
+                  : "bg-white border-zinc-200 text-zinc-700 font-medium hover:border-emerald-300 hover:bg-emerald-50/50 hover:text-emerald-900"
+              }`}
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               <span>Offer</span>
-            </Button>
-            <Button
-              variant={active.stage === "rejected" ? "destructive" : "destructive-outline"}
-              size="sm"
+            </button>
+
+            <button
+              type="button"
               title={
                 active.stage === "rejected"
                   ? "Klik atau tekan R lagi untuk kembali ke tahap sebelumnya"
                   : "Tolak kandidat (R)"
               }
               onClick={() => void decide("reject")}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
+                active.stage === "rejected"
+                  ? "bg-rose-50 border-rose-300 text-rose-800 font-semibold shadow-2xs"
+                  : "bg-white border-zinc-200 text-zinc-700 font-medium hover:border-rose-300 hover:bg-rose-50/50 hover:text-rose-800"
+              }`}
             >
-              <XCircle className="h-3.5 w-3.5" />
+              <XCircle
+                className={`h-3.5 w-3.5 ${
+                  active.stage === "rejected"
+                    ? "text-rose-600"
+                    : "text-rose-500"
+                }`}
+              />
               <span>Tolak (R)</span>
-            </Button>
-            <Button
-              variant={active.talent_pool ? "primary" : "secondary"}
-              size="sm"
+            </button>
+
+            <button
+              type="button"
               title={
                 active.talent_pool
                   ? "Klik atau tekan T lagi untuk keluar dari Talent Pool"
                   : "Simpan ke Talent Pool (T)"
               }
               onClick={() => void decide("talent_pool")}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs transition cursor-pointer ${
+                active.talent_pool
+                  ? "bg-zinc-900 border-zinc-900 text-white font-semibold shadow-2xs"
+                  : "bg-white border-zinc-200 text-zinc-700 font-medium hover:border-zinc-400 hover:bg-zinc-100/70 hover:text-zinc-900"
+              }`}
             >
-              <Bookmark className="h-3.5 w-3.5" />
+              <Bookmark
+                className={`h-3.5 w-3.5 ${
+                  active.talent_pool
+                    ? "text-white fill-white"
+                    : "text-zinc-500"
+                }`}
+              />
               <span>Talent Pool (T)</span>
-            </Button>
+            </button>
+
+            {onRequestDelete ? (
+              <button
+                type="button"
+                title="Hapus pelamar permanen"
+                aria-label={`Hapus ${active.nama}`}
+                onClick={() => onRequestDelete(active)}
+                className="ml-auto inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent text-xs font-medium text-zinc-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus</span>
+              </button>
+            ) : null}
           </div>
 
           {active.redFlags.length > 0 && (

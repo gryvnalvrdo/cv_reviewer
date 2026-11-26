@@ -8,15 +8,18 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   FileJson,
   Link2,
   Loader2,
   Puzzle,
+  QrCode,
   RotateCcw,
   Upload,
   XCircle,
 } from "lucide-react";
+import QRCode from "qrcode";
 import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
@@ -63,7 +66,9 @@ export function JobIntakePanel({
     React.useState<PlatformSource>("glints");
   const [jsonUploading, setJsonUploading] = React.useState(false);
 
-  const [linkSource, setLinkSource] = React.useState("facebook");
+  const [linkSource, setLinkSource] = React.useState("linkedin");
+  const [linkMode, setLinkMode] = React.useState<"cv" | "full">("cv");
+  const [qrDataUrl, setQrDataUrl] = React.useState("");
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedCaption, setCopiedCaption] = React.useState(false);
   const [origin, setOrigin] = React.useState("");
@@ -81,10 +86,39 @@ export function JobIntakePanel({
   const doneCount = queue.filter((q) => q.status === "done").length;
   const errorCount = queue.filter((q) => q.status === "error").length;
 
-  const applyPath = `/apply/${job.slug}?src=${encodeURIComponent(linkSource)}`;
+  const applyPath =
+    linkMode === "cv"
+      ? `/apply/${job.slug}?src=${encodeURIComponent(linkSource)}&mode=cv`
+      : `/apply/${job.slug}?src=${encodeURIComponent(linkSource)}`;
   const applyUrl = origin ? `${origin}${applyPath}` : applyPath;
 
-  const sampleCaption = `Dibutuhkan posisi ${job.title}. Kirim lamaran & CV resmi Anda langsung melalui formulir berikut:\n${applyUrl}`;
+  const sampleCaption =
+    linkMode === "cv"
+      ? `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX) Anda langsung melalui tautan berikut:\n${applyUrl}`
+      : `Dibutuhkan posisi ${job.title}. Kirim lamaran & CV resmi Anda langsung melalui formulir berikut:\n${applyUrl}`;
+
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!applyUrl.startsWith("http")) {
+      setQrDataUrl("");
+      return;
+    }
+    QRCode.toDataURL(applyUrl, {
+      width: 512,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#18181b", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyUrl]);
 
   async function uploadItems(itemsToProcess: QueueItem[]) {
     if (!job.id || itemsToProcess.length === 0) return;
@@ -255,6 +289,17 @@ export function JobIntakePanel({
       setTimeout(() => setCopiedCaption(false), 2000);
     } catch {
     }
+  }
+
+  function handleDownloadQr() {
+    if (!qrDataUrl) return;
+    const a = document.createElement("a");
+    a.href = qrDataUrl;
+    a.download = `qr-${job.slug}-${linkSource}${linkMode === "cv" ? "-cv" : ""}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast("QR Code berhasil diunduh.", "success");
   }
 
   return (
@@ -432,87 +477,167 @@ export function JobIntakePanel({
         <div className="space-y-4">
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-zinc-900">
-              Bagikan Link Formulir Lamaran Publik
+              Bagikan Link &amp; QR Lamaran Publik
             </h2>
             <p className="text-xs text-zinc-500">
-              Pelamar dari Facebook, LinkedIn, atau WhatsApp akan membuka link
-              ini, mengisi biodata dan pertanyaan screening, lalu mengunggah CV
-              PDF mereka sendiri.
+              Bagikan tautan atau QR Code ke postingan LinkedIn, Facebook, atau
+              WhatsApp. Dalam mode Drop CV, pelamar cukup mengunggah PDF atau
+              DOCX dan sistem langsung membaca profil serta menyaring otomatis.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ["facebook", "Facebook"],
-                ["linkedin", "LinkedIn"],
-                ["whatsapp", "WhatsApp"],
-                ["apply_link", "Umum"],
-              ] as const
-            ).map(([srcKey, srcLabel]) => (
-              <button
-                key={srcKey}
-                type="button"
-                onClick={() => setLinkSource(srcKey)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${
-                  linkSource === srcKey
-                    ? "bg-zinc-900 text-white border-zinc-900"
-                    : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                }`}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            <div className="md:col-span-8 space-y-3.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["linkedin", "LinkedIn"],
+                    ["facebook", "Facebook"],
+                    ["whatsapp", "WhatsApp"],
+                    ["apply_link", "Umum"],
+                  ] as const
+                ).map(([srcKey, srcLabel]) => (
+                  <button
+                    key={srcKey}
+                    type="button"
+                    onClick={() => setLinkSource(srcKey)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${
+                      linkSource === srcKey
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    Sumber: {srcLabel}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setLinkMode("cv")}
+                    className={`px-3 py-1.5 rounded-md text-xs transition cursor-pointer ${
+                      linkMode === "cv"
+                        ? "bg-white text-zinc-900 font-semibold shadow-2xs"
+                        : "text-zinc-600 hover:text-zinc-900 font-medium"
+                    }`}
+                  >
+                    Drop CV Saja (Otomatis AI)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLinkMode("full")}
+                    className={`px-3 py-1.5 rounded-md text-xs transition cursor-pointer ${
+                      linkMode === "full"
+                        ? "bg-white text-zinc-900 font-semibold shadow-2xs"
+                        : "text-zinc-600 hover:text-zinc-900 font-medium"
+                    }`}
+                  >
+                    Form Lengkap
+                  </button>
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  {linkMode === "cv"
+                    ? "Tanpa pertanyaan atau formulir biodata. Pelamar hanya tarik dan unggah CV, lalu sistem mengekstrak data serta menghitung skor syarat loker secara otomatis."
+                    : "Menampilkan formulir biodata, pertanyaan screening HR, serta kolom unggah CV."}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <Input
+                  readOnly
+                  value={applyUrl}
+                  aria-label="URL formulir lamaran"
+                  className="font-mono-num text-xs bg-zinc-50"
+                />
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                  <Button variant="primary" size="md" onClick={copyApplyLink}>
+                    {copiedLink ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                    <span>{copiedLink ? "Tersalin" : "Salin Link"}</span>
+                  </Button>
+                  <Link href={applyPath} target="_blank">
+                    <Button variant="secondary" size="md" title="Buka Halaman">
+                      <ExternalLink className="h-4 w-4" />
+                      <span>Buka</span>
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-800">
+                    Contoh Caption Siap Pakai
+                  </span>
+                  <Button variant="secondary" size="sm" onClick={copyCaption}>
+                    {copiedCaption ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>Salin Teks</span>
+                  </Button>
+                </div>
+                <pre className="whitespace-pre-wrap text-xs text-zinc-700 font-sans">
+                  {sampleCaption}
+                </pre>
+              </div>
+            </div>
+
+            <div className="md:col-span-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 flex flex-col items-center text-center gap-3">
+              <div className="space-y-0.5">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-900">
+                  <QrCode className="h-3.5 w-3.5 text-zinc-700" />
+                  <span>QR Code Lamaran</span>
+                </div>
+                <div className="text-[11px] text-zinc-500">
+                  {linkSource === "linkedin"
+                    ? "LinkedIn"
+                    : linkSource === "facebook"
+                      ? "Facebook"
+                      : linkSource === "whatsapp"
+                        ? "WhatsApp"
+                        : "Umum"}{" "}
+                  · {linkMode === "cv" ? "Drop CV" : "Form Lengkap"}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-white p-2.5 flex items-center justify-center">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt={`QR Code ${job.title}`}
+                    className="w-40 h-40 rounded"
+                  />
+                ) : (
+                  <div className="w-40 h-40 flex items-center justify-center text-[11px] text-zinc-400">
+                    Membuat QR...
+                  </div>
+                )}
+              </div>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                disabled={!qrDataUrl}
+                onClick={handleDownloadQr}
               >
-                Sumber: {srcLabel}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <Input
-              readOnly
-              value={applyUrl}
-              aria-label="URL formulir lamaran"
-              className="font-mono-num text-xs bg-zinc-50"
-            />
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-              <Button variant="primary" size="md" onClick={copyApplyLink}>
-                {copiedLink ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-                <span>{copiedLink ? "Tersalin" : "Salin Link"}</span>
-              </Button>
-              <Link href={applyPath} target="_blank">
-                <Button variant="secondary" size="md" title="Buka Form">
-                  <ExternalLink className="h-4 w-4" />
-                  <span>Buka</span>
-                </Button>
-              </Link>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-zinc-800">
-                Contoh Caption Siap Pakai
-              </span>
-              <Button variant="secondary" size="sm" onClick={copyCaption}>
-                {copiedCaption ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                <span>Salin Teks</span>
+                <Download className="h-3.5 w-3.5" />
+                <span>Unduh QR (PNG)</span>
               </Button>
             </div>
-            <pre className="whitespace-pre-wrap text-xs text-zinc-700 font-sans">
-              {sampleCaption}
-            </pre>
           </div>
 
           <p className="text-[11px] text-zinc-500 leading-relaxed">
-            Pelamar yang mengisi formulir ini otomatis masuk ke lowongan{" "}
+            Pelamar yang masuk melalui tautan atau QR ini otomatis tercatat di{" "}
             <strong className="text-zinc-800">{job.title}</strong> lengkap
-            dengan label sumbernya.
+            dengan sumbernya dan langsung dinilai oleh mesin screening.
           </p>
         </div>
       )}

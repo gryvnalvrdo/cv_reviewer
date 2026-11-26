@@ -38,7 +38,7 @@ export default async function PublicApplyPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ src?: string }>;
+  searchParams: Promise<{ src?: string; mode?: string }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -95,6 +95,7 @@ export default async function PublicApplyPage({
       description={job.description || ""}
       questions={(job.screening_questions || []) as ScreeningQuestion[]}
       sourceParam={sp.src || "apply_link"}
+      quickCvOnly={sp.mode === "cv"}
     />
   );
 }

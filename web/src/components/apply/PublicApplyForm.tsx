@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, FileUp, MapPin } from "lucide-react";
+import { CheckCircle2, FileText, FileUp, MapPin, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import type { ScreeningQuestion } from "@/lib/types";
@@ -14,6 +14,7 @@ export function PublicApplyForm({
   description,
   questions,
   sourceParam,
+  quickCvOnly = false,
 }: {
   slug: string;
   jobTitle: string;
@@ -22,6 +23,7 @@ export function PublicApplyForm({
   description: string;
   questions: ScreeningQuestion[];
   sourceParam: string;
+  quickCvOnly?: boolean;
 }) {
   const [nama, setNama] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -44,29 +46,41 @@ export function PublicApplyForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (quickCvOnly && !cvFile) {
+      setErrorMsg("Silakan pilih atau tarik file CV Anda terlebih dahulu.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      const infoText = questions
-        .map((q) => `${q.label}\n${(answers[q.id] || "-").trim()}`)
-        .join("\n\n");
-
       const form = new FormData();
-      form.append("nama", nama.trim());
-      form.append("email", email.trim());
-      form.append("phone", phone.trim());
-      form.append("usia", usia || "0");
-      form.append("gender", gender);
-      form.append("lokasi", lokasi.trim());
-      form.append("gaji_raw", gajiRaw.trim());
-      form.append("pendidikan", pendidikan.trim());
-      form.append("pengalaman_tahun", expYears || "0");
-      form.append("pengalaman_kerja", pengalamanKerja.trim());
-      form.append("skill_kriteria", skillKriteria.trim());
-      form.append("informasi_tambahan", infoText);
+      form.append("mode", quickCvOnly ? "cv" : "full");
       form.append("source", sourceParam || "apply_link");
       form.append("company_website", honeypot);
-      if (cvFile) form.append("cv_file", cvFile);
+
+      if (quickCvOnly && cvFile) {
+        form.append("cv_file", cvFile);
+      } else {
+        const infoText = questions
+          .map((q) => `${q.label}\n${(answers[q.id] || "-").trim()}`)
+          .join("\n\n");
+
+        form.append("nama", nama.trim());
+        form.append("email", email.trim());
+        form.append("phone", phone.trim());
+        form.append("usia", usia || "0");
+        form.append("gender", gender);
+        form.append("lokasi", lokasi.trim());
+        form.append("gaji_raw", gajiRaw.trim());
+        form.append("pendidikan", pendidikan.trim());
+        form.append("pengalaman_tahun", expYears || "0");
+        form.append("pengalaman_kerja", pengalamanKerja.trim());
+        form.append("skill_kriteria", skillKriteria.trim());
+        form.append("informasi_tambahan", infoText);
+        if (cvFile) form.append("cv_file", cvFile);
+      }
 
       const res = await fetch(`/api/public/apply/${slug}`, {
         method: "POST",
@@ -113,9 +127,11 @@ export function PublicApplyForm({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Nama Pelamar</span>
-              <span className="font-semibold text-zinc-900 text-right">
-                {nama}
+              <span className="text-zinc-500">
+                {quickCvOnly ? "Dokumen CV" : "Nama Pelamar"}
+              </span>
+              <span className="font-semibold text-zinc-900 text-right truncate max-w-[240px]">
+                {quickCvOnly ? cvFile?.name || "CV Terunggah" : nama}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -135,7 +151,7 @@ export function PublicApplyForm({
       <div className="max-w-xl mx-auto space-y-5">
         <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-2 shadow-xs">
           <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
-            Form Lamaran Resmi
+            {quickCvOnly ? "Lamar Cepat" : "Form Lamaran Resmi"}
           </div>
           <h1 className="text-xl font-bold text-zinc-900">{jobTitle}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -174,7 +190,90 @@ export function PublicApplyForm({
             aria-hidden="true"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {quickCvOnly ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-zinc-900">
+                  Kirim CV Anda
+                </div>
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Cukup unggah file CV Anda (PDF atau DOCX, maks. 5 MB). Tidak
+                  perlu mengisi formulir panjang.
+                </p>
+              </div>
+
+              {cvFile ? (
+                <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-9 w-9 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shrink-0">
+                      <FileText className="h-4 w-4 text-zinc-700" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-900 truncate">
+                        {cvFile.name}
+                      </div>
+                      <div className="font-mono-num text-[11px] text-zinc-500">
+                        {(cvFile.size / 1024).toFixed(0)} KB
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setCvFile(null)}
+                    aria-label="Hapus file CV"
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Ganti file</span>
+                  </button>
+                </div>
+              ) : (
+                <label
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (dropped) {
+                      setCvFile(dropped);
+                      setErrorMsg(null);
+                    }
+                  }}
+                  className="block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-8 text-center cursor-pointer"
+                >
+                  <FileUp className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
+                  <div className="text-sm font-semibold text-zinc-900">
+                    Tarik &amp; lepas file CV Anda di sini
+                  </div>
+                  <div className="text-xs text-zinc-500 mt-1">
+                    atau klik untuk memilih file PDF / DOCX (maks. 5 MB)
+                  </div>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] || null;
+                      setCvFile(picked);
+                      if (picked) setErrorMsg(null);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              )}
+
+              <Button
+                type="submit"
+                size="lg"
+                loading={submitting}
+                disabled={!cvFile}
+                className="w-full min-h-[44px]"
+              >
+                {submitting ? "Memproses CV..." : "Kirim CV Sekarang"}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1 sm:col-span-2">
               <label className="text-xs font-medium text-zinc-700">
                 Nama Lengkap *
@@ -357,14 +456,16 @@ export function PublicApplyForm({
             </label>
           </div>
 
-          <Button
-            type="submit"
-            size="lg"
-            loading={submitting}
-            className="w-full min-h-[44px]"
-          >
-            Kirim Lamaran Sekarang
-          </Button>
+              <Button
+                type="submit"
+                size="lg"
+                loading={submitting}
+                className="w-full min-h-[44px]"
+              >
+                Kirim Lamaran Sekarang
+              </Button>
+            </>
+          )}
         </form>
       </div>
     </div>

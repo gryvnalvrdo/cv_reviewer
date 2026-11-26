@@ -301,6 +301,9 @@ export function ScreeningWorkspace({
   const [bulkRejectPool, setBulkRejectPool] = React.useState(false);
   const [confirmDeleteJob, setConfirmDeleteJob] = React.useState(false);
   const [deletingJob, setDeletingJob] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<ScoredCandidate | null>(null);
+  const [deletingTarget, setDeletingTarget] = React.useState(false);
   const [batchWaOpen, setBatchWaOpen] = React.useState(false);
   const [batchWaSource, setBatchWaSource] = React.useState<"selected" | "shortlist">(
     "selected"
@@ -972,6 +975,38 @@ export function ScreeningWorkspace({
       },
     }));
     await handleChangeStage(candidate.id, targetStage);
+  }
+
+  async function handleConfirmDeleteSingle() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeletingTarget(true);
+    try {
+      const res = await fetch(`/api/candidates/${target.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal menghapus pelamar.", "error");
+        return;
+      }
+      setCandidates((list) => list.filter((c) => c.id !== target.id));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+      if (activeCandidateId === target.id) {
+        setActiveCandidateId(null);
+      }
+      setDeleteTarget(null);
+      router.refresh();
+      showToast(`Pelamar "${target.nama}" dihapus permanen.`, "success");
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingTarget(false);
+    }
   }
 
   async function handleDeleteCurrentJob() {
@@ -1984,6 +2019,7 @@ export function ScreeningWorkspace({
           onToggleTalentPool={handleToggleTalentPool}
           onOpenFullDrawer={(id) => setActiveCandidateId(id)}
           onUpdateCandidate={handlePatchLocalCandidate}
+          onRequestDelete={(candidate) => setDeleteTarget(candidate)}
         />
       ) : (
         <div className="space-y-3">
@@ -2343,6 +2379,15 @@ export function ScreeningWorkspace({
                         }`}
                       >
                         <XCircle className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(c)}
+                        title="Hapus pelamar"
+                        aria-label={`Hapus ${c.nama}`}
+                        className="h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
@@ -2782,6 +2827,40 @@ export function ScreeningWorkspace({
             </div>
           ) : null}
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingTarget) setDeleteTarget(null);
+        }}
+        maxWidthClass="max-w-md"
+        title="Hapus Pelamar Permanen"
+        subtitle="Data profil, catatan, dan lampiran CV akan ikut terhapus."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={deletingTarget}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              loading={deletingTarget}
+              onClick={() => void handleConfirmDeleteSingle()}
+            >
+              Ya, Hapus Permanen
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-zinc-700 leading-relaxed">
+          Hapus permanen data milik{" "}
+          <strong className="text-zinc-950">{deleteTarget?.nama}</strong> dari
+          lowongan ini? Tindakan ini tidak dapat dibatalkan.
+        </p>
       </Modal>
 
       <Modal
