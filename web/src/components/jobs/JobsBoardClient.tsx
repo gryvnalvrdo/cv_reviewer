@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
+import { isExternalJobPortal } from "@/lib/constants";
 import { normalizePhone } from "@/lib/normalize";
 import type {
   CandidateStage,
@@ -580,9 +581,6 @@ export function JobsBoardClient({
                 highMatch: 0,
                 byPlatform: {},
               };
-              const platformEntries = Object.entries(stats.byPlatform) as Array<
-                [PlatformSource, number]
-              >;
 
               return (
                 <div
@@ -608,17 +606,6 @@ export function JobsBoardClient({
                           {job.location}
                         </span>
                       ) : null}
-                      {platformEntries.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {platformEntries.map(([plat, count]) => (
-                            <PlatformBadge
-                              key={plat}
-                              platform={plat}
-                              count={count}
-                            />
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -833,7 +820,9 @@ export function JobsBoardClient({
                           {cand.jobTitle}
                         </span>
                         <StagePill stage={cand.stage} />
-                        <PlatformBadge platform={cand.source_platform} />
+                        {isExternalJobPortal(cand.source_platform) ? (
+                          <PlatformBadge platform={cand.source_platform} />
+                        ) : null}
                       </div>
                     </div>
                     <ScorePill score={cand.score} unscored={cand.unscored} />
@@ -886,7 +875,9 @@ export function JobsBoardClient({
                           <span>{cand.nama}</span>
                         </div>
                         <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                          <PlatformBadge platform={cand.source_platform} />
+                          {isExternalJobPortal(cand.source_platform) ? (
+                            <PlatformBadge platform={cand.source_platform} />
+                          ) : null}
                           <span className="truncate max-w-[180px]">
                             {cand.lokasi || "Lokasi tidak diisi"}
                           </span>

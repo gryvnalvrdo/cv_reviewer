@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Bookmark,
   Briefcase,
+  FileText,
   History,
   Mail,
   MapPin,
@@ -24,6 +25,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Select } from "@/components/ui/Input";
 import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { isExternalJobPortal } from "@/lib/constants";
 import { extractCleanEducation } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
 import type {
@@ -114,6 +116,11 @@ export function GlobalCandidatesClient({
   }, [initialStage, initialOnlyShortlisted, initialOnlyTalentPool]);
 
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const hasExternalPortal = React.useMemo(
+    () => candidates.some((c) => isExternalJobPortal(c.source_platform)),
+    [candidates]
+  );
 
   const [selectedPerson, setSelectedPerson] =
     React.useState<CandidateRecord | null>(null);
@@ -353,7 +360,11 @@ export function GlobalCandidatesClient({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-white p-3.5 rounded-xl border border-zinc-200">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 ${
+          hasExternalPortal ? "lg:grid-cols-4" : "lg:grid-cols-3"
+        } gap-2.5 bg-white p-3.5 rounded-xl border border-zinc-200`}
+      >
         <Select
           value={jobFilter}
           onChange={(e) => setJobFilter(e.target.value)}
@@ -365,20 +376,18 @@ export function GlobalCandidatesClient({
             </option>
           ))}
         </Select>
-        <Select
-          value={platformFilter}
-          onChange={(e) => setPlatformFilter(e.target.value)}
-        >
-          <option value="all">Semua Platform</option>
-          <option value="glints">Glints</option>
-          <option value="jobstreet">JobStreet</option>
-          <option value="linkedin">LinkedIn</option>
-          <option value="facebook">Facebook</option>
-          <option value="email">Email</option>
-          <option value="whatsapp">WhatsApp</option>
-          <option value="apply_link">Apply Link</option>
-          <option value="manual_upload">Upload PDF</option>
-        </Select>
+        {hasExternalPortal ? (
+          <Select
+            value={platformFilter}
+            onChange={(e) => setPlatformFilter(e.target.value)}
+          >
+            <option value="all">Semua Sumber</option>
+            <option value="glints">Glints</option>
+            <option value="jobstreet">JobStreet</option>
+            <option value="apply_link">Drop CV</option>
+            <option value="manual_upload">Upload CV</option>
+          </Select>
+        ) : null}
         <Select
           value={stageFilter}
           onChange={(e) => {
@@ -478,10 +487,12 @@ export function GlobalCandidatesClient({
                       <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
                         {job ? job.title : "Tidak diketahui"}
                       </span>
-                      <PlatformBadge
-                        platform={c.source_platform}
-                        secondaryCount={(c.secondary_sources || []).length}
-                      />
+                      {isExternalJobPortal(c.source_platform) ? (
+                        <PlatformBadge
+                          platform={c.source_platform}
+                          secondaryCount={(c.secondary_sources || []).length}
+                        />
+                      ) : null}
                       {totalApplied > 1 ? (
                         <button
                           type="button"
@@ -563,7 +574,7 @@ export function GlobalCandidatesClient({
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
                     <th className="py-3 px-4">Pelamar</th>
                     <th className="py-3 px-4">Lowongan</th>
-                    <th className="py-3 px-4">Platform</th>
+                    <th className="py-3 px-4">Kontak &amp; CV</th>
                     <th className="py-3 px-4">Tahap</th>
                     <th className="py-3 px-4">Pendidikan &amp; Pengalaman</th>
                     <th className="py-3 px-4 text-center">Aksi</th>
@@ -623,14 +634,33 @@ export function GlobalCandidatesClient({
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-medium text-zinc-800">
-                          {job ? job.title : "Tidak diketahui"}
+                        <td className="py-3 px-4 font-medium text-zinc-800 space-y-1">
+                          <div>{job ? job.title : "Tidak diketahui"}</div>
+                          {isExternalJobPortal(c.source_platform) ? (
+                            <PlatformBadge
+                              platform={c.source_platform}
+                              secondaryCount={(c.secondary_sources || []).length}
+                            />
+                          ) : null}
                         </td>
                         <td className="py-3 px-4">
-                          <PlatformBadge
-                            platform={c.source_platform}
-                            secondaryCount={(c.secondary_sources || []).length}
-                          />
+                          <div className="space-y-1">
+                            {c.phone ? (
+                              <div className="font-mono-num text-[11px] text-zinc-800">
+                                {c.phone}
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                No. WA belum terbaca
+                              </span>
+                            )}
+                            {c.cv_file_path ? (
+                              <div className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                                <FileText className="h-3 w-3 shrink-0" />
+                                <span>CV Terlampir</span>
+                              </div>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <StagePill stage={c.stage} />
@@ -760,10 +790,12 @@ export function GlobalCandidatesClient({
                             {app.job_title}
                           </span>
                           <StagePill stage={app.stage} />
-                          <PlatformBadge
-                            platform={app.source_platform}
-                            secondaryCount={(app.secondary_sources || []).length}
-                          />
+                          {isExternalJobPortal(app.source_platform) ? (
+                            <PlatformBadge
+                              platform={app.source_platform}
+                              secondaryCount={(app.secondary_sources || []).length}
+                            />
+                          ) : null}
                         </div>
                         <div className="text-[11px] text-zinc-500">
                           Melamar{" "}

@@ -25,12 +25,10 @@ export function PosterQrReplacer({
   applyUrl,
   jobTitle,
   publicApplyCode,
-  linkSource,
 }: {
   applyUrl: string;
   jobTitle: string;
   publicApplyCode: string;
-  linkSource: string;
 }) {
   const { showToast } = useToast();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -158,8 +156,7 @@ export function PosterQrReplacer({
       const dataUrl = exportCanvas.toDataURL("image/png");
       const a = document.createElement("a");
       a.href = dataUrl;
-      const srcSuffix = linkSource !== "apply_link" ? `-${linkSource}` : "";
-      a.download = `poster-qr-${publicApplyCode || "loker"}${srcSuffix}.png`;
+      a.download = `poster-qr-${publicApplyCode || "loker"}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

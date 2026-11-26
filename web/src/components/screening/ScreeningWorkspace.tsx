@@ -48,6 +48,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
 import {
+  isExternalJobPortal,
   mergeCriteria,
   PLATFORM_META,
   REJECT_REASONS,
@@ -70,6 +71,7 @@ import type {
   CandidateStage,
   InterviewQuestionItem,
   JobRecord,
+  PlatformSource,
   ScoredCandidate,
   ScreeningCriteria,
 } from "@/lib/types";
@@ -382,6 +384,14 @@ export function ScreeningWorkspace({
     (onlyMustPass ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
     (onlyUninvitedWa ? 1 : 0);
+
+  const availablePlatforms = React.useMemo(() => {
+    const seen = new Set<PlatformSource>();
+    for (const c of candidates) {
+      if (c.source_platform) seen.add(c.source_platform);
+    }
+    return Array.from(seen);
+  }, [candidates]);
 
   const {
     allScored,
@@ -1938,22 +1948,21 @@ export function ScreeningWorkspace({
                   </option>
                 </Select>
 
-                <Select
-                  compact
-                  aria-label="Filter platform"
-                  value={platformFilter}
-                  onChange={(e) => setPlatformFilter(e.target.value)}
-                >
-                  <option value="all">Semua Platform</option>
-                  <option value="glints">Glints</option>
-                  <option value="jobstreet">JobStreet</option>
-                  <option value="linkedin">LinkedIn</option>
-                  <option value="facebook">Facebook</option>
-                  <option value="email">Email</option>
-                  <option value="whatsapp">WhatsApp</option>
-                  <option value="apply_link">Form Lamaran</option>
-                  <option value="manual_upload">Upload PDF</option>
-                </Select>
+                {availablePlatforms.length > 1 && (
+                  <Select
+                    compact
+                    aria-label="Filter sumber"
+                    value={platformFilter}
+                    onChange={(e) => setPlatformFilter(e.target.value)}
+                  >
+                    <option value="all">Semua Sumber</option>
+                    {availablePlatforms.map((plat) => (
+                      <option key={plat} value={plat}>
+                        {PLATFORM_META[plat]?.label || plat}
+                      </option>
+                    ))}
+                  </Select>
+                )}
 
                 {detectedCities.length > 0 && (
                   <Select
@@ -2188,7 +2197,11 @@ export function ScreeningWorkspace({
                   onClick={() => setPlatformFilter("all")}
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
-                  <span>Platform: {platformFilter}</span>
+                  <span>
+                    Sumber:{" "}
+                    {PLATFORM_META[platformFilter as PlatformSource]?.label ||
+                      platformFilter}
+                  </span>
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -2629,6 +2642,13 @@ export function ScreeningWorkspace({
                           >
                             Perlu cek CV
                           </span>
+                        ) : !c.phone?.trim() ? (
+                          <span
+                            title="Nomor WhatsApp belum terbaca otomatis, periksa langsung di file CV"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                          >
+                            No. WA belum terbaca
+                          </span>
                         ) : null}
                         {c.redFlags.length > 0 && (
                           <span
@@ -2662,14 +2682,16 @@ export function ScreeningWorkspace({
                             />
                           </span>
                         ) : null}
-                        <span>
-                          ·{" "}
-                          {PLATFORM_META[c.source_platform]?.label ||
-                            c.source_platform}
-                          {(c.secondary_sources || []).length > 0
-                            ? ` +${c.secondary_sources.length}`
-                            : ""}
-                        </span>
+                        {isExternalJobPortal(c.source_platform) ? (
+                          <span>
+                            ·{" "}
+                            {PLATFORM_META[c.source_platform]?.label ||
+                              c.source_platform}
+                            {(c.secondary_sources || []).length > 0
+                              ? ` +${c.secondary_sources.length}`
+                              : ""}
+                          </span>
+                        ) : null}
                         {shownSkills.map((skill, sIdx) => (
                           <span
                             key={`${skill}-${sIdx}`}

@@ -24,6 +24,7 @@ import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
+import { isExternalJobPortal } from "@/lib/constants";
 import { buildCandidateMetaLine } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
@@ -587,10 +588,12 @@ export function SpeedReviewView({
                 <h2 className="text-lg font-bold text-zinc-900">
                   {active.nama}
                 </h2>
-                <PlatformBadge
-                  platform={active.source_platform}
-                  secondaryCount={(active.secondary_sources || []).length}
-                />
+                {isExternalJobPortal(active.source_platform) ? (
+                  <PlatformBadge
+                    platform={active.source_platform}
+                    secondaryCount={(active.secondary_sources || []).length}
+                  />
+                ) : null}
                 <StagePill stage={active.stage} />
               </div>
               <div className="text-xs text-zinc-500">

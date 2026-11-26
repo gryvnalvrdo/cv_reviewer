@@ -804,66 +804,10 @@ export function CriteriaPanel({
 
           {tab === "custom" && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-zinc-700">
-                      Keaktifan Pelamar
-                    </label>
-                    {showWeights && (
-                      <WeightInput
-                        value={criteria.weights.active}
-                        onChange={(v) => updateWeight("active", v)}
-                      />
-                    )}
-                  </div>
-                  <Select
-                    compact
-                    value={criteria.active_status}
-                    onChange={(e) =>
-                      updateField(
-                        "active_status",
-                        e.target.value as ScreeningCriteria["active_status"]
-                      )
-                    }
-                  >
-                    <option value="Semua">Semua Status Aktif</option>
-                    <option value="1">Aktif Hari Ini / Baru Saja</option>
-                    <option value="3">Aktif ≤ 3 Hari Terakhir</option>
-                  </Select>
-                </div>
-
-                <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-700 block">
-                    Filter Kualitas &amp; Kejujuran Jawaban HRD
-                  </label>
-                  <Select
-                    compact
-                    value={criteria.quality_filter}
-                    onChange={(e) =>
-                      updateField(
-                        "quality_filter",
-                        e.target.value as ScreeningCriteria["quality_filter"]
-                      )
-                    }
-                  >
-                    <option value="Semua">
-                      Semua (Tampilkan Indikator Saja)
-                    </option>
-                    <option value="ExpBidang1Thn">
-                      Wajib ≥ 1 Thn di Bidang Ini (Jawaban HRD)
-                    </option>
-                    <option value="DetailedOnly">
-                      Wajib Punya Deskripsi Kerja Lengkap / Sertifikat
-                    </option>
-                  </Select>
-                </div>
-              </div>
-
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-zinc-800">
-                    Kriteria Tambahan Kustom (Cek Jawaban HRD / Bagian Profil)
+                    Kriteria Tambahan Kustom (Cek Bagian Profil CV)
                   </span>
                   <Button variant="secondary" size="sm" onClick={addCustomRule}>
                     <Plus className="h-3.5 w-3.5" />
@@ -907,9 +851,6 @@ export function CriteriaPanel({
                               updateField("custom_rules", next);
                             }}
                           >
-                            <option value="informasi_tambahan">
-                              Jawaban Pertanyaan HRD
-                            </option>
                             <option value="all">Semua Bagian Profil</option>
                             <option value="pengalaman_kerja">
                               Pengalaman Kerja
@@ -917,6 +858,9 @@ export function CriteriaPanel({
                             <option value="pendidikan">Pendidikan</option>
                             <option value="skill_kriteria">Skill</option>
                             <option value="sertifikat">Sertifikat</option>
+                            <option value="informasi_tambahan">
+                              Jawaban HRD (Khusus Glints)
+                            </option>
                           </Select>
                         </div>
                         <div className="md:col-span-2">
@@ -995,6 +939,73 @@ export function CriteriaPanel({
                   </div>
                 )}
               </div>
+
+              <details
+                open={
+                  criteria.active_status !== "Semua" ||
+                  criteria.quality_filter !== "Semua"
+                }
+                className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs"
+              >
+                <summary className="cursor-pointer font-medium text-zinc-700 select-none">
+                  Opsi Tambahan Khusus Ekstensi Glints (Opsional)
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 mt-2.5 border-t border-zinc-200">
+                  <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-zinc-700">
+                        Keaktifan Pelamar
+                      </label>
+                      {showWeights && (
+                        <WeightInput
+                          value={criteria.weights.active}
+                          onChange={(v) => updateWeight("active", v)}
+                        />
+                      )}
+                    </div>
+                    <Select
+                      compact
+                      value={criteria.active_status}
+                      onChange={(e) =>
+                        updateField(
+                          "active_status",
+                          e.target.value as ScreeningCriteria["active_status"]
+                        )
+                      }
+                    >
+                      <option value="Semua">Semua Status Aktif</option>
+                      <option value="1">Aktif Hari Ini / Baru Saja</option>
+                      <option value="3">Aktif ≤ 3 Hari Terakhir</option>
+                    </Select>
+                  </div>
+
+                  <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
+                    <label className="text-xs font-semibold text-zinc-700 block">
+                      Filter Kualitas &amp; Kejujuran Jawaban HRD
+                    </label>
+                    <Select
+                      compact
+                      value={criteria.quality_filter}
+                      onChange={(e) =>
+                        updateField(
+                          "quality_filter",
+                          e.target.value as ScreeningCriteria["quality_filter"]
+                        )
+                      }
+                    >
+                      <option value="Semua">
+                        Semua (Tampilkan Indikator Saja)
+                      </option>
+                      <option value="ExpBidang1Thn">
+                        Wajib ≥ 1 Thn di Bidang Ini (Jawaban HRD)
+                      </option>
+                      <option value="DetailedOnly">
+                        Wajib Punya Deskripsi Kerja Lengkap / Sertifikat
+                      </option>
+                    </Select>
+                  </div>
+                </div>
+              </details>
             </div>
           )}
       </div>

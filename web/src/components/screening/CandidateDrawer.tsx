@@ -33,7 +33,11 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
-import { PLATFORM_META, REJECT_REASONS } from "@/lib/constants";
+import {
+  isExternalJobPortal,
+  PLATFORM_META,
+  REJECT_REASONS,
+} from "@/lib/constants";
 import { localizeScrapedTerms } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
@@ -50,7 +54,6 @@ import type {
   CrossJobHistoryItem,
   InterviewQuestionItem,
   InterviewScorecard,
-  PlatformSource,
   ScoredCandidate,
 } from "@/lib/types";
 import {
@@ -845,11 +848,26 @@ export function CandidateDrawer({
   }
 
   const drawerScoreCls =
-    candidate.score >= 70
-      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-      : candidate.score >= 50
-        ? "bg-amber-50 text-amber-800 border-amber-200"
-        : "bg-rose-50 text-rose-700 border-rose-200";
+    candidate.maxPoints === 0
+      ? "bg-zinc-100 text-zinc-600 border-zinc-200"
+      : candidate.score >= 70
+        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+        : candidate.score >= 50
+          ? "bg-amber-50 text-amber-800 border-amber-200"
+          : "bg-rose-50 text-rose-700 border-rose-200";
+
+  const drawerMetaItems = [
+    isExternalJobPortal(candidate.source_platform)
+      ? PLATFORM_META[candidate.source_platform]?.label ||
+        candidate.source_platform
+      : "",
+    candidate.usia ? `${candidate.usia} thn` : "",
+    candidate.gender ? localizeScrapedTerms(candidate.gender) : "",
+    candidate.lokasi || "",
+    candidate.gaji_raw
+      ? `Gaji: ${localizeScrapedTerms(candidate.gaji_raw)}`
+      : "",
+  ].filter(Boolean);
 
   return (
     <Drawer
@@ -860,30 +878,24 @@ export function CandidateDrawer({
         <div className="flex items-center gap-2 min-w-0">
           <span className="truncate">{candidate.nama}</span>
           <span
-            className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${drawerScoreCls}`}
+            className={`text-xs px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+              candidate.maxPoints === 0
+                ? "font-medium"
+                : "font-mono-num font-bold"
+            } ${drawerScoreCls}`}
           >
-            {candidate.score}%
+            {candidate.maxPoints === 0
+              ? "Belum dinilai"
+              : `${candidate.score}%`}
           </span>
         </div>
       }
       subtitle={
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
-          <span>
-            {PLATFORM_META[candidate.source_platform]?.label ||
-              candidate.source_platform}
-            {(candidate.secondary_sources || []).length > 0
-              ? ` +${candidate.secondary_sources.length}`
-              : ""}
-          </span>
-          {candidate.usia ? <span>· {candidate.usia} thn</span> : null}
-          {candidate.gender ? (
-            <span>· {localizeScrapedTerms(candidate.gender)}</span>
-          ) : null}
-          {candidate.lokasi ? <span>· {candidate.lokasi}</span> : null}
-          {candidate.gaji_raw ? (
-            <span>· Gaji: {localizeScrapedTerms(candidate.gaji_raw)}</span>
-          ) : null}
-        </div>
+        drawerMetaItems.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+            <span>{drawerMetaItems.join(" · ")}</span>
+          </div>
+        ) : undefined
       }
       headerExtra={
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
@@ -1106,13 +1118,8 @@ export function CandidateDrawer({
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              Kandidat ini juga melamar melalui{" "}
-              <strong>
-                {candidate.secondary_sources
-                  .map((s) => PLATFORM_META[s as PlatformSource]?.label || s)
-                  .join(", ")}
-              </strong>
-              . Data telah digabungkan otomatis.
+              Kandidat ini mengirimkan lamaran lebih dari sekali pada lowongan
+              ini. Data terbaru telah digabungkan otomatis.
             </span>
           </div>
         )}

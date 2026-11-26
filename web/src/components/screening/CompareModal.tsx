@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
+import { isExternalJobPortal } from "@/lib/constants";
 import { localizeScrapedTerms } from "@/lib/format";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
 import { CriteriaEvaluationCard } from "./CriteriaEvaluationCard";
@@ -143,10 +144,12 @@ export function CompareModal({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <PlatformBadge
-                        platform={c.source_platform}
-                        secondaryCount={(c.secondary_sources || []).length}
-                      />
+                      {isExternalJobPortal(c.source_platform) ? (
+                        <PlatformBadge
+                          platform={c.source_platform}
+                          secondaryCount={(c.secondary_sources || []).length}
+                        />
+                      ) : null}
                       <div className="flex-1 min-w-0">
                         <Select
                           compact

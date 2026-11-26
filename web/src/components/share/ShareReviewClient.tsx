@@ -15,7 +15,11 @@ import {
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
-import { PLATFORM_META, STAGE_META } from "@/lib/constants";
+import {
+  isExternalJobPortal,
+  PLATFORM_META,
+  STAGE_META,
+} from "@/lib/constants";
 import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import type { ManagerDecision } from "@/lib/share-token";
 import type { CandidateStage, EvaluationReason, PlatformSource } from "@/lib/types";
@@ -346,7 +350,9 @@ export function ShareReviewClient({
                         {cand.nama}
                       </h2>
                       <StagePill stage={cand.stage} />
-                      <PlatformBadge platform={cand.source_platform} />
+                      {isExternalJobPortal(cand.source_platform) ? (
+                        <PlatformBadge platform={cand.source_platform} />
+                      ) : null}
                     </div>
                     <div className="text-xs text-zinc-700">
                       {cand.roleLabel} · {cand.educationLabel}

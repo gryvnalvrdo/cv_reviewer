@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
+import { isExternalJobPortal } from "@/lib/constants";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
@@ -489,7 +490,9 @@ export function InterviewsClient({
                           <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
                             {item.jobTitle}
                           </span>
-                          <PlatformBadge platform={item.sourcePlatform} />
+                          {isExternalJobPortal(item.sourcePlatform) ? (
+                            <PlatformBadge platform={item.sourcePlatform} />
+                          ) : null}
                           {hasConflict && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                               <AlertTriangle className="h-3 w-3" />
@@ -625,7 +628,9 @@ export function InterviewsClient({
                       <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-700">
                         {cand.jobTitle}
                       </span>
-                      <PlatformBadge platform={cand.sourcePlatform} />
+                      {isExternalJobPortal(cand.sourcePlatform) ? (
+                        <PlatformBadge platform={cand.sourcePlatform} />
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <Button

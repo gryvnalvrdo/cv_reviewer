@@ -35,14 +35,18 @@ export const PLATFORM_META: Record<
     className: "bg-emerald-50 text-emerald-700 border-emerald-200",
   },
   apply_link: {
-    label: "Form Lamaran",
+    label: "Drop CV",
     className: "bg-teal-50 text-teal-700 border-teal-200",
   },
   manual_upload: {
-    label: "Upload PDF",
+    label: "Upload CV",
     className: "bg-zinc-100 text-zinc-700 border-zinc-300",
   },
 };
+
+export function isExternalJobPortal(platform: PlatformSource): boolean {
+  return platform === "glints" || platform === "jobstreet";
+}
 
 export const STAGE_META: Record<
   CandidateStage,

@@ -74,8 +74,6 @@ export function JobIntakePanel({
   const [tab, setTab] = React.useState<IntakeTab>(() =>
     resolveIntakeTab(initialTab)
   );
-  const [sourcePlatform, setSourcePlatform] =
-    React.useState<PlatformSource>("linkedin");
   const [queue, setQueue] = React.useState<QueueItem[]>([]);
   const [running, setRunning] = React.useState(false);
 
@@ -83,7 +81,6 @@ export function JobIntakePanel({
     React.useState<PlatformSource>("glints");
   const [jsonUploading, setJsonUploading] = React.useState(false);
 
-  const [linkSource, setLinkSource] = React.useState("apply_link");
   const [qrDataUrl, setQrDataUrl] = React.useState("");
   const [downloadingCard, setDownloadingCard] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
@@ -104,7 +101,7 @@ export function JobIntakePanel({
   const errorCount = queue.filter((q) => q.status === "error").length;
 
   const publicApplyCode = job.public_apply_code || "";
-  const applyPath = buildPublicApplyPath(publicApplyCode, linkSource);
+  const applyPath = buildPublicApplyPath(publicApplyCode);
   const applyUrl = origin ? `${origin}${applyPath}` : applyPath;
 
   const sampleCaption = `Dibutuhkan posisi ${job.title}. Cukup unggah CV (PDF/DOCX) Anda langsung melalui tautan berikut:\n${applyUrl}`;
@@ -149,7 +146,7 @@ export function JobIntakePanel({
       const form = new FormData();
       form.append("file", item.file);
       form.append("job_id", job.id);
-      form.append("source_platform", sourcePlatform);
+      form.append("source_platform", "manual_upload");
 
       try {
         const res = await fetch("/api/candidates/parse-cv", {
@@ -383,8 +380,7 @@ export function JobIntakePanel({
     if (!qrDataUrl) return;
     const a = document.createElement("a");
     a.href = qrDataUrl;
-    const srcSuffix = linkSource !== "apply_link" ? `-${linkSource}` : "";
-    a.download = `qr-lamaran-${publicApplyCode || "cv"}${srcSuffix}.png`;
+    a.download = `qr-lamaran-${publicApplyCode || "cv"}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -395,18 +391,9 @@ export function JobIntakePanel({
     if (!applyUrl.startsWith("http")) return;
     setDownloadingCard(true);
     try {
-      const sourceLabel =
-        linkSource === "linkedin"
-          ? "LinkedIn"
-          : linkSource === "facebook"
-            ? "Facebook"
-            : linkSource === "whatsapp"
-              ? "WhatsApp"
-              : undefined;
       const dataUrl = await renderLabeledQrCardDataUrl({
         applyUrl,
         jobTitle: job.title,
-        sourceLabel,
         companyName: "MegaPonsel",
       });
       if (!dataUrl) {
@@ -415,8 +402,7 @@ export function JobIntakePanel({
       }
       const a = document.createElement("a");
       a.href = dataUrl;
-      const srcSuffix = linkSource !== "apply_link" ? `-${linkSource}` : "";
-      a.download = `kartu-qr-${publicApplyCode || "cv"}${srcSuffix}.png`;
+      a.download = `kartu-qr-${publicApplyCode || "cv"}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -457,30 +443,10 @@ export function JobIntakePanel({
 
       {tab === "files" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-zinc-600">
-              File CV yang diunggah otomatis masuk ke{" "}
-              <strong className="text-zinc-900">{job.title}</strong>.
-            </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto sm:min-w-[220px]">
-              <span className="text-xs font-medium text-zinc-500 shrink-0">
-                Asal CV:
-              </span>
-              <Select
-                compact
-                aria-label="Asal sumber pelamar"
-                value={sourcePlatform}
-                onChange={(e) =>
-                  setSourcePlatform(e.target.value as PlatformSource)
-                }
-              >
-                <option value="linkedin">LinkedIn DM</option>
-                <option value="facebook">Facebook Messenger</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="email">Email HR</option>
-                <option value="manual_upload">Upload Manual</option>
-              </Select>
-            </div>
+          <div className="text-xs text-zinc-600">
+            File CV yang diunggah otomatis masuk ke{" "}
+            <strong className="text-zinc-900">{job.title}</strong> dan langsung
+            dinilai oleh mesin screening.
           </div>
 
           <label
@@ -615,30 +581,6 @@ export function JobIntakePanel({
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
             <div className="md:col-span-8 space-y-3.5">
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    ["apply_link", "Umum"],
-                    ["linkedin", "LinkedIn"],
-                    ["facebook", "Facebook"],
-                    ["whatsapp", "WhatsApp"],
-                  ] as const
-                ).map(([srcKey, srcLabel]) => (
-                  <button
-                    key={srcKey}
-                    type="button"
-                    onClick={() => setLinkSource(srcKey)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${
-                      linkSource === srcKey
-                        ? "bg-zinc-900 text-white border-zinc-900"
-                        : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                    }`}
-                  >
-                    Sumber: {srcLabel}
-                  </button>
-                ))}
-              </div>
-
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <Input
                   readOnly
@@ -690,16 +632,7 @@ export function JobIntakePanel({
                   <QrCode className="h-3.5 w-3.5 text-zinc-700" />
                   <span>QR Code Drop CV</span>
                 </div>
-                <div className="text-[11px] text-zinc-500">
-                  {linkSource === "linkedin"
-                    ? "LinkedIn"
-                    : linkSource === "facebook"
-                      ? "Facebook"
-                      : linkSource === "whatsapp"
-                        ? "WhatsApp"
-                        : "Umum"}{" "}
-                  · Drop CV
-                </div>
+                <div className="text-[11px] text-zinc-500">Drop CV Resmi</div>
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-2.5 flex items-center justify-center">
@@ -746,13 +679,12 @@ export function JobIntakePanel({
             applyUrl={applyUrl}
             jobTitle={job.title}
             publicApplyCode={publicApplyCode}
-            linkSource={linkSource}
           />
 
           <p className="text-[11px] text-zinc-500 leading-relaxed">
             Pelamar yang masuk melalui tautan atau QR ini otomatis tercatat di{" "}
-            <strong className="text-zinc-800">{job.title}</strong> lengkap
-            dengan sumbernya dan langsung dinilai oleh mesin screening.
+            <strong className="text-zinc-800">{job.title}</strong> dan langsung
+            dinilai oleh mesin screening.
           </p>
         </div>
       )}

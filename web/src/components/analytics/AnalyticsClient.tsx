@@ -51,8 +51,8 @@ export function AnalyticsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         {embedded ? (
           <p className="text-xs text-zinc-500">
-            Pantau rasio pelamar lolos kriteria, perbandingan kualitas sumber
-            platform, dan kecepatan respons tim HR.
+            Pantau rasio pelamar lolos kriteria, progres seleksi kandidat, dan
+            kecepatan respons tim HR.
           </p>
         ) : (
           <div>
@@ -60,8 +60,8 @@ export function AnalyticsClient({
               Laporan &amp; Corong Rekrutmen
             </h1>
             <p className="text-xs text-zinc-500 mt-1">
-              Pantau rasio pelamar lolos kriteria, perbandingan kualitas sumber
-              platform, dan kecepatan respons tim HR.
+              Pantau rasio pelamar lolos kriteria, progres seleksi kandidat, dan
+              kecepatan respons tim HR.
             </p>
           </div>
         )}
@@ -218,7 +218,8 @@ export function AnalyticsClient({
             </div>
           </section>
 
-          <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+          {report.byPlatform.length > 1 && (
+            <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
             <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
               <h2 className="text-sm font-semibold text-zinc-900">
                 Performa per Sumber Platform
@@ -314,7 +315,8 @@ export function AnalyticsClient({
                 </tbody>
               </table>
             </div>
-          </section>
+            </section>
+          )}
 
           <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
             <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 bg-zinc-50/70">
