@@ -165,7 +165,7 @@ export function evaluateJobIntakeStatus(params: {
     return {
       accepting: false,
       reason: "paused",
-      badgeLabel: "QR Dijeda",
+      badgeLabel: "QR Ditutup",
       tone: "warning",
       deadlineLabel,
       deadlineLongLabel,

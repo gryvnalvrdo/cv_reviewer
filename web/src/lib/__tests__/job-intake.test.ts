@@ -35,7 +35,7 @@ describe("job QR intake controls & image CV validation", () => {
     });
     assert.equal(paused.accepting, false);
     assert.equal(paused.reason, "paused");
-    assert.equal(paused.badgeLabel, "QR Dijeda");
+    assert.equal(paused.badgeLabel, "QR Ditutup");
 
     const beforeDeadline = evaluateJobIntakeStatus({
       jobStatus: "active",

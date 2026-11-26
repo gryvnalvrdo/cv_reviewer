@@ -51,6 +51,14 @@ export async function generateMetadata({
       description,
       type: "website",
       locale: "id_ID",
+      images: [
+        {
+          url: "/opengraph-image.png",
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
     },
     robots: { index: false, follow: false },
   };

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <linearGradient id="p-bright" x1="20" y1="20" x2="145" y2="155" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF361F" />
+      <stop offset="100%" stop-color="#E8220D" />
+    </linearGradient>
+    <linearGradient id="p-deep" x1="20" y1="55" x2="145" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CE2108" />
+      <stop offset="100%" stop-color="#B31703" />
+    </linearGradient>
+    <linearGradient id="p-magenta" x1="45" y1="84" x2="181" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C2278E" />
+      <stop offset="100%" stop-color="#A31B76" />
+    </linearGradient>
+  </defs>
+  <rect width="200" height="200" rx="38" fill="#09090B" />
+  <polygon points="100,100.5 40,47.5 45,20.5 73,25.5" fill="url(#p-bright)" />
+  <polygon points="100,100.5 125,58.5 141,58.5 141,74.5" fill="url(#p-deep)" />
+  <polygon points="100,100.5 165,83.5 181,99.5 165,115.5" fill="url(#p-magenta)" />
+  <polygon points="100,100.5 139,132.5 136,148.5 118,145.5" fill="url(#p-bright)" />
+  <polygon points="100,100.5 53,179.5 20,179.5 20,147.5" fill="url(#p-deep)" />
+  <polygon points="100,100.5 57,112.5 45,99.5 57,87.5" fill="url(#p-magenta)" />
+</svg>

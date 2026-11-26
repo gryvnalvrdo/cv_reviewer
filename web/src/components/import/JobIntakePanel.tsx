@@ -16,8 +16,8 @@ import {
   FileJson,
   Link2,
   Loader2,
-  PauseCircle,
-  PlayCircle,
+  Lock,
+  LockOpen,
   Puzzle,
   QrCode,
   RotateCcw,
@@ -766,12 +766,12 @@ export function JobIntakePanel({
                       void patchJobIntake({
                         intake_settings: { paused: true },
                         successMessage:
-                          "Penerimaan QR dijeda sementara. Kotak screening tetap aktif.",
+                          "Penerimaan QR ditutup sementara. Pelamar yang sudah masuk tetap dapat disaring.",
                       })
                     }
                   >
-                    <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
-                    <span>Jeda QR</span>
+                    <Lock className="h-3.5 w-3.5 text-zinc-600" />
+                    <span>Tutup QR</span>
                   </Button>
                 )}
 
@@ -788,8 +788,8 @@ export function JobIntakePanel({
                       })
                     }
                   >
-                    <PlayCircle className="h-3.5 w-3.5" />
-                    <span>Buka Kembali QR</span>
+                    <LockOpen className="h-3.5 w-3.5" />
+                    <span>Buka QR</span>
                   </Button>
                 )}
 
@@ -806,7 +806,7 @@ export function JobIntakePanel({
                       })
                     }
                   >
-                    <PlayCircle className="h-3.5 w-3.5" />
+                    <LockOpen className="h-3.5 w-3.5" />
                     <span>Aktifkan Lowongan</span>
                   </Button>
                 )}
@@ -827,7 +827,7 @@ export function JobIntakePanel({
                 <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
                   {intakeStatus.reason === "paused"
-                    ? "QR Code saat ini sedang dijeda sementara. Pelamar yang memindai QR tidak bisa mengirim CV sebelum Anda klik Buka Kembali QR."
+                    ? "QR Code saat ini sedang ditutup sementara. Pelamar yang memindai QR tidak bisa mengirim CV sebelum Anda klik Buka QR."
                     : intakeStatus.reason === "deadline_passed"
                       ? `Batas tanggal penerimaan (${intakeStatus.deadlineLongLabel}) sudah lewat. Ubah atau reset tanggal agar QR dapat menerima CV lagi.`
                       : intakeStatus.reason === "quota_reached"

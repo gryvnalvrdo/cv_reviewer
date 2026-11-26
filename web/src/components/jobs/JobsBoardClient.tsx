@@ -14,12 +14,12 @@ import {
   Clock,
   Copy,
   Files,
+  Lock,
+  LockOpen,
   MapPin,
   MessageCircle,
   MoreHorizontal,
-  PauseCircle,
   Pencil,
-  PlayCircle,
   Plus,
   QrCode,
   RotateCcw,
@@ -294,7 +294,7 @@ export function JobsBoardClient({
       router.refresh();
       showToast(
         nextPaused
-          ? `Penerimaan QR "${targetJob.title}" dijeda sementara. Kotak screening tetap aktif.`
+          ? `Penerimaan QR "${targetJob.title}" ditutup sementara. Pelamar yang sudah masuk tetap bisa disaring.`
           : `Penerimaan QR "${targetJob.title}" dibuka kembali.`,
         "success"
       );
@@ -670,7 +670,7 @@ export function JobsBoardClient({
                       <JobStatusBadge status={job.status} />
                       {job.status === "active" && !intakeStatus.accepting ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                          <PauseCircle className="h-3 w-3" />
+                          <Lock className="h-3 w-3" />
                           <span>{intakeStatus.badgeLabel}</span>
                         </span>
                       ) : job.status === "active" &&
@@ -865,14 +865,14 @@ export function JobsBoardClient({
                                 className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
                               >
                                 {intakeSettings.paused ? (
-                                  <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                  <LockOpen className="h-3.5 w-3.5 text-emerald-600" />
                                 ) : (
-                                  <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
+                                  <Lock className="h-3.5 w-3.5 text-zinc-600" />
                                 )}
                                 <span>
                                   {intakeSettings.paused
-                                    ? "Buka Kembali QR"
-                                    : "Jeda Penerimaan QR"}
+                                    ? "Buka QR"
+                                    : "Tutup QR"}
                                 </span>
                               </button>
                             )}

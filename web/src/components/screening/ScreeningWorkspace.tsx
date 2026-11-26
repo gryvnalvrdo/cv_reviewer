@@ -22,15 +22,13 @@ import {
   History,
   LayoutList,
   ListChecks,
+  Lock,
+  LockOpen,
   MapPin,
   MessageCircle,
-  MoreHorizontal,
   Paperclip,
-  PauseCircle,
-  PlayCircle,
   Printer,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Search,
   Share2,
@@ -233,6 +231,14 @@ export function ScreeningWorkspace({
   const [closeJobModalOpen, setCloseJobModalOpen] = React.useState(false);
   const [archivePoolOnClose, setArchivePoolOnClose] = React.useState(true);
   const [updatingJobStatus, setUpdatingJobStatus] = React.useState(false);
+  const [qrControlOpen, setQrControlOpen] = React.useState(false);
+  const [qrDraftClosesAt, setQrDraftClosesAt] = React.useState(() =>
+    extractJobIntakeSettings(job.criteria).closes_at
+  );
+  const [qrDraftMaxApplicants, setQrDraftMaxApplicants] = React.useState(() => {
+    const m = extractJobIntakeSettings(job.criteria).max_applicants;
+    return m > 0 ? String(m) : "";
+  });
   const [showCriteria, setShowCriteria] = React.useState(false);
 
   React.useEffect(() => {
@@ -243,20 +249,25 @@ export function ScreeningWorkspace({
     () => extractJobIntakeSettings(jobState.criteria),
     [jobState.criteria]
   );
+
+  React.useEffect(() => {
+    setQrDraftClosesAt(jobIntakeSettings.closes_at);
+    setQrDraftMaxApplicants(
+      jobIntakeSettings.max_applicants > 0
+        ? String(jobIntakeSettings.max_applicants)
+        : ""
+    );
+  }, [jobIntakeSettings.closes_at, jobIntakeSettings.max_applicants]);
+
   const jobIntakeStatus = React.useMemo(
     () =>
       evaluateJobIntakeStatus({
         jobStatus: jobState.status,
         intakeSettings: jobIntakeSettings,
-        applicantCount: initialCandidates.length,
+        applicantCount: candidates.length,
         timezone: waSettings.timezone,
       }),
-    [
-      jobState.status,
-      jobIntakeSettings,
-      initialCandidates.length,
-      waSettings.timezone,
-    ]
+    [jobState.status, jobIntakeSettings, candidates.length, waSettings.timezone]
   );
   const [intakeModalOpen, setIntakeModalOpen] = React.useState(false);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
@@ -337,7 +348,6 @@ export function ScreeningWorkspace({
   const [onlyMustPass, setOnlyMustPass] = React.useState(
     () => searchParams.get("req") === "1"
   );
-  const [refreshingCandidates, setRefreshingCandidates] = React.useState(false);
   const [autoSuggestingCriteria, setAutoSuggestingCriteria] =
     React.useState(false);
   const [quickQuery, setQuickQuery] = React.useState(
@@ -1212,15 +1222,22 @@ export function ScreeningWorkspace({
     }
   }
 
-  async function handleToggleJobQrPause() {
+  async function patchJobIntakeControl(params: {
+    intakePatch: {
+      paused?: boolean;
+      closes_at?: string;
+      max_applicants?: number;
+    };
+    successMessage: string;
+    closeModal?: boolean;
+  }) {
     setUpdatingJobStatus(true);
-    const nextPaused = !jobIntakeSettings.paused;
     try {
       const res = await fetch(`/api/jobs/${jobState.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          intake_settings: { paused: nextPaused },
+          intake_settings: params.intakePatch,
         }),
       });
       const data = await res.json();
@@ -1234,18 +1251,31 @@ export function ScreeningWorkspace({
       if (data.job) {
         setJobState(data.job as JobRecord);
       }
+      if (params.closeModal) {
+        setQrControlOpen(false);
+      }
       router.refresh();
-      showToast(
-        nextPaused
-          ? "Penerimaan QR dijeda sementara. Kotak screening tetap aktif."
-          : "Penerimaan QR dibuka kembali dan siap menerima CV.",
-        "success"
-      );
+      showToast(params.successMessage, "success");
     } catch {
       showToast("Gagal menghubungi server.", "error");
     } finally {
       setUpdatingJobStatus(false);
     }
+  }
+
+  function handleOpenQrControlOrResume() {
+    if (jobIntakeStatus.accepting) {
+      setQrControlOpen(true);
+      return;
+    }
+    if (jobIntakeStatus.reason === "paused") {
+      void patchJobIntakeControl({
+        intakePatch: { paused: false },
+        successMessage: "Penerimaan QR dibuka kembali dan siap menerima CV.",
+      });
+      return;
+    }
+    setQrControlOpen(true);
   }
 
   async function handleUpdateCurrentJobStatus(
@@ -1576,42 +1606,6 @@ export function ScreeningWorkspace({
     setQuickQuery("");
   }
 
-  async function handleRefreshCandidates() {
-    if (refreshingCandidates) return;
-    setRefreshingCandidates(true);
-    try {
-      const res = await fetch(`/api/jobs/${job.id}/candidates`, {
-        cache: "no-store",
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !Array.isArray(data?.candidates)) {
-        showToast(data?.error || "Gagal menyegarkan daftar pelamar.", "error");
-        return;
-      }
-      const nextList = data.candidates as CandidateRecord[];
-      const prevIds = new Set(candidates.map((c) => c.id));
-      const newCount = nextList.filter((c) => !prevIds.has(c.id)).length;
-      const prevEnriched = candidates.filter((c) =>
-        Boolean(c.ai_summary?.trim())
-      ).length;
-      const nextEnriched = nextList.filter((c) =>
-        Boolean(c.ai_summary?.trim())
-      ).length;
-      setCandidates(nextList);
-      if (newCount > 0) {
-        showToast(`${newCount} pelamar baru masuk ke daftar.`, "success");
-      } else if (nextEnriched > prevEnriched) {
-        showToast("Hasil pembacaan AI CV pelamar berhasil diperbarui.", "success");
-      } else {
-        showToast("Daftar pelamar sudah paling baru.", "info");
-      }
-    } catch {
-      showToast("Gagal menghubungi server.", "error");
-    } finally {
-      setRefreshingCandidates(false);
-    }
-  }
-
   async function handleAutoSuggestCriteria() {
     if (autoSuggestingCriteria) return;
     setAutoSuggestingCriteria(true);
@@ -1678,7 +1672,7 @@ export function ScreeningWorkspace({
                   jobIntakeSettings.max_applicants > 0)) && (
                 <button
                   type="button"
-                  onClick={() => setIntakeModalOpen(true)}
+                  onClick={() => setQrControlOpen(true)}
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition ${
                     !jobIntakeStatus.accepting
                       ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
@@ -1700,19 +1694,6 @@ export function ScreeningWorkspace({
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full sm:w-auto justify-center"
-            disabled={refreshingCandidates}
-            title="Cek pelamar baru atau pembaruan hasil AI CV"
-            onClick={() => void handleRefreshCandidates()}
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshingCandidates ? "animate-spin" : ""}`}
-            />
-            <span>Segarkan</span>
-          </Button>
           <Button
             variant={showCriteria ? "primary" : "secondary"}
             size="sm"
@@ -1746,6 +1727,37 @@ export function ScreeningWorkspace({
             ) : null}
           </Button>
 
+          {jobState.status === "active" && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={updatingJobStatus}
+              onClick={handleOpenQrControlOrResume}
+              className={`w-full sm:w-auto justify-center ${
+                !jobIntakeStatus.accepting
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : ""
+              }`}
+              title={
+                jobIntakeStatus.accepting
+                  ? "Tutup penerimaan CV baru via QR atau atur batas tanggal"
+                  : "Buka kembali penerimaan CV melalui QR"
+              }
+            >
+              {jobIntakeStatus.accepting ? (
+                <>
+                  <Lock className="h-3.5 w-3.5 text-zinc-600" />
+                  <span>Tutup QR</span>
+                </>
+              ) : (
+                <>
+                  <LockOpen className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Buka QR</span>
+                </>
+              )}
+            </Button>
+          )}
+
           {candidates.length > 0 && (
             <Button
               variant="primary"
@@ -1765,7 +1777,6 @@ export function ScreeningWorkspace({
               className="w-full sm:w-auto justify-center"
               onClick={() => setActionsOpen((v) => !v)}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
               <span>Aksi</span>
               <ChevronDown className="h-3.5 w-3.5" />
             </Button>
@@ -1851,41 +1862,6 @@ export function ScreeningWorkspace({
                   </>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActionsOpen(false);
-                    setIntakeModalOpen(true);
-                  }}
-                  className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
-                >
-                  <CalendarClock className="h-3.5 w-3.5 text-zinc-500" />
-                  <span>Atur Batas Tanggal &amp; Kuota QR</span>
-                </button>
-
-                {jobState.status === "active" && (
-                  <button
-                    type="button"
-                    disabled={updatingJobStatus}
-                    onClick={() => {
-                      setActionsOpen(false);
-                      void handleToggleJobQrPause();
-                    }}
-                    className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-amber-800 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
-                  >
-                    {jobIntakeSettings.paused ? (
-                      <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
-                    )}
-                    <span>
-                      {jobIntakeSettings.paused
-                        ? "Buka Kembali QR"
-                        : "Jeda Penerimaan QR"}
-                    </span>
-                  </button>
-                )}
-
                 {jobState.status === "active" ? (
                   <button
                     type="button"
@@ -1937,6 +1913,49 @@ export function ScreeningWorkspace({
           </div>
         </div>
       </div>
+
+      {jobState.status === "active" && !jobIntakeStatus.accepting && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-amber-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+            <span>
+              <strong>{jobIntakeStatus.badgeLabel}:</strong>{" "}
+              {jobIntakeStatus.reason === "deadline_passed"
+                ? `Batas penerimaan (${jobIntakeStatus.deadlineLongLabel}) telah berakhir.`
+                : jobIntakeStatus.reason === "quota_reached"
+                  ? `Kuota maksimal (${jobIntakeSettings.max_applicants} CV) sudah terpenuhi.`
+                  : "QR dan link tidak menerima CV baru."}{" "}
+              Pelamar yang sudah masuk tetap bisa Anda saring di sini.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setQrControlOpen(true)}
+            >
+              Atur Jadwal QR
+            </Button>
+            {jobIntakeStatus.reason === "paused" && (
+              <Button
+                variant="primary"
+                size="sm"
+                loading={updatingJobStatus}
+                onClick={() =>
+                  void patchJobIntakeControl({
+                    intakePatch: { paused: false },
+                    successMessage:
+                      "Penerimaan QR dibuka kembali dan siap menerima CV.",
+                  })
+                }
+              >
+                <LockOpen className="h-3.5 w-3.5" />
+                <span>Buka QR</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {showCriteria && (
         <CriteriaPanel
@@ -3612,6 +3631,154 @@ export function ScreeningWorkspace({
           lowongan melalui menu <strong>Aksi</strong> dengan tombol{" "}
           <strong>Tutup Lowongan (Terisi)</strong>.
         </p>
+      </Modal>
+
+      <Modal
+        open={qrControlOpen}
+        onClose={() => {
+          if (!updatingJobStatus) setQrControlOpen(false);
+        }}
+        maxWidthClass="max-w-md"
+        title={
+          jobIntakeStatus.accepting
+            ? "Tutup Penerimaan QR"
+            : "Kelola Penerimaan QR"
+        }
+        subtitle="Atur kapan QR berhenti menerima CV baru tanpa mengganggu penyaringan kandidat yang sudah masuk."
+        footer={
+          <Button
+            variant="secondary"
+            disabled={updatingJobStatus}
+            onClick={() => setQrControlOpen(false)}
+          >
+            Batal
+          </Button>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 space-y-2.5">
+            <p className="text-zinc-600 leading-relaxed">
+              Saat QR ditutup, pelamar yang memindai QR akan melihat keterangan
+              bahwa lowongan sudah ditutup, sementara pelamar lama tetap aman di
+              kotak lowongan ini.
+            </p>
+            {jobIntakeStatus.accepting ? (
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full justify-center"
+                loading={updatingJobStatus}
+                onClick={() =>
+                  void patchJobIntakeControl({
+                    intakePatch: { paused: true },
+                    successMessage:
+                      "Penerimaan QR ditutup. Pelamar yang sudah masuk tetap bisa disaring.",
+                    closeModal: true,
+                  })
+                }
+              >
+                <Lock className="h-4 w-4" />
+                <span>Tutup QR Sekarang</span>
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full justify-center"
+                loading={updatingJobStatus}
+                onClick={() =>
+                  void patchJobIntakeControl({
+                    intakePatch: {
+                      paused: false,
+                      closes_at:
+                        jobIntakeStatus.reason === "deadline_passed"
+                          ? ""
+                          : jobIntakeSettings.closes_at,
+                      max_applicants:
+                        jobIntakeStatus.reason === "quota_reached"
+                          ? 0
+                          : jobIntakeSettings.max_applicants,
+                    },
+                    successMessage:
+                      "Penerimaan QR dibuka kembali dan siap menerima CV.",
+                    closeModal: true,
+                  })
+                }
+              >
+                <LockOpen className="h-4 w-4" />
+                <span>Buka QR Sekarang</span>
+              </Button>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsedMax = qrDraftMaxApplicants.trim()
+                ? Math.max(0, parseInt(qrDraftMaxApplicants.trim(), 10) || 0)
+                : 0;
+              void patchJobIntakeControl({
+                intakePatch: {
+                  paused: false,
+                  closes_at: qrDraftClosesAt.trim(),
+                  max_applicants: parsedMax,
+                },
+                successMessage: "Jadwal batas QR berhasil disimpan.",
+                closeModal: true,
+              });
+            }}
+            className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-3"
+          >
+            <div className="font-semibold text-zinc-900">
+              Jadwalkan Tutup Otomatis (Opsional)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="quick-qr-closes-at"
+                  className="text-[11px] font-medium text-zinc-600 block"
+                >
+                  Tutup pada tanggal
+                </label>
+                <Input
+                  id="quick-qr-closes-at"
+                  compact
+                  type="date"
+                  value={qrDraftClosesAt}
+                  onChange={(e) => setQrDraftClosesAt(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="quick-qr-max"
+                  className="text-[11px] font-medium text-zinc-600 block"
+                >
+                  Batas kuota CV
+                </label>
+                <Input
+                  id="quick-qr-max"
+                  compact
+                  type="number"
+                  min={0}
+                  max={100000}
+                  placeholder="0 = tanpa batas"
+                  value={qrDraftMaxApplicants}
+                  onChange={(e) => setQrDraftMaxApplicants(e.target.value)}
+                />
+              </div>
+            </div>
+            <Button
+              type="submit"
+              variant="secondary"
+              size="sm"
+              className="w-full justify-center"
+              loading={updatingJobStatus}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span>Simpan Jadwal Tutup</span>
+            </Button>
+          </form>
+        </div>
       </Modal>
 
       <Modal

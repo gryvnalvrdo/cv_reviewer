@@ -46,9 +46,11 @@ export default function LoginPage() {
       <div className="w-full max-w-[400px] rounded-2xl border border-zinc-200 bg-white p-7 space-y-6 shadow-2xs">
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-zinc-900 text-white font-bold text-xs flex items-center justify-center">
-              CV
-            </div>
+            <img
+              src="/brand-logo.svg"
+              alt="CV Reviewer"
+              className="h-8 w-8 rounded-lg shrink-0"
+            />
             <span className="text-sm font-semibold text-zinc-900">
               CV Reviewer
             </span>
