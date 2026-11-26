@@ -7,6 +7,7 @@ import {
   FileText,
   FileUp,
   MapPin,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -390,8 +391,18 @@ export function PublicApplyForm({
     <div className="min-h-screen bg-zinc-50 py-8 px-4">
       <div className="max-w-xl mx-auto space-y-5">
         <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-2 shadow-xs">
-          <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
-            Drop CV
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-zinc-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                MegaPonsel
+              </span>
+              <span className="text-[11px] font-medium text-zinc-500">
+                Portal Karier Resmi
+              </span>
+            </div>
+            <div className="inline-flex items-center rounded-md bg-zinc-100 border border-zinc-200 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-800">
+              Drop CV
+            </div>
           </div>
           <h1 className="text-xl font-bold text-zinc-900">{jobTitle}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -508,6 +519,11 @@ export function PublicApplyForm({
               </button>
             )}
 
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Tips dari HP: jika CV masih berupa gambar atau foto, simpan
+              sebagai file PDF terlebih dahulu.
+            </p>
+
             <Button
               type="submit"
               size="lg"
@@ -515,8 +531,19 @@ export function PublicApplyForm({
               disabled={!cvFile}
               className="w-full min-h-[44px]"
             >
-              {submitting ? "Memproses CV..." : "Kirim CV Sekarang"}
+              {submitting ? "Mengunggah CV..." : "Kirim CV Sekarang"}
             </Button>
+
+            <div className="flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-500 leading-relaxed">
+              <ShieldCheck
+                className="h-4 w-4 text-zinc-600 shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <span>
+                Dokumen CV Anda disimpan aman dan hanya digunakan oleh tim HR
+                MegaPonsel untuk keperluan rekrutmen.
+              </span>
+            </div>
           </div>
         </form>
       </div>

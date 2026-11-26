@@ -970,6 +970,26 @@ export function CriteriaPanel({
                             <Trash2 className="h-3.5 w-3.5 text-rose-600" />
                           </Button>
                         </div>
+                        {rule.field === "informasi_tambahan" ? (
+                          <div className="md:col-span-12 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-amber-800">
+                            <span>
+                              Pelamar lewat Link &amp; QR Drop CV tidak mengisi
+                              Jawaban HRD. Ubah target ke Semua Bagian Profil
+                              agar CV mereka tetap terbaca.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = [...criteria.custom_rules];
+                                next[idx] = { ...rule, field: "all" };
+                                updateField("custom_rules", next);
+                              }}
+                              className="shrink-0 self-start sm:self-auto rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            >
+                              Ubah ke Semua Bagian
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>

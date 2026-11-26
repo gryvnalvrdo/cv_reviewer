@@ -300,7 +300,7 @@ export function ExtensionConnectCard({
           <p className="text-xs text-zinc-600 leading-relaxed">
             Ekstensi Chrome hanya berjalan di browser laptop atau PC (Chrome atau
             Edge). Dari HP, Anda tetap bisa menambahkan pelamar lewat tab Upload
-            PDF / DOCX atau membagikan Link Form Medsos.
+            PDF / DOCX atau membagikan Link &amp; QR Drop CV.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button

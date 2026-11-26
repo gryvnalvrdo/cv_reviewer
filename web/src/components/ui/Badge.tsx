@@ -87,7 +87,22 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
   return <Badge className={meta.className}>{meta.label}</Badge>;
 }
 
-export function ScorePill({ score }: { score: number }) {
+export function ScorePill({
+  score,
+  unscored = false,
+}: {
+  score: number;
+  unscored?: boolean;
+}) {
+  if (unscored) {
+    return (
+      <div className="inline-flex flex-col items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-600 px-2.5 py-1 min-w-[60px]">
+        <span className="text-[11px] font-semibold leading-tight">Belum</span>
+        <span className="text-[10px] font-medium leading-tight">dinilai</span>
+      </div>
+    );
+  }
+
   const cls =
     score >= 70
       ? "bg-emerald-50 text-emerald-700 border-emerald-200"

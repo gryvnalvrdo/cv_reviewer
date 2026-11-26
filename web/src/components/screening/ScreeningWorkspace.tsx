@@ -427,12 +427,12 @@ export function ScreeningWorkspace({
   const tierCounts = React.useMemo(() => {
     const unrejectedLowIds: string[] = [];
     for (const c of allScored) {
-      if (c.score < 50 && c.stage !== "rejected") {
+      if (activeMaxPoints > 0 && c.score < 50 && c.stage !== "rejected") {
         unrejectedLowIds.push(c.id);
       }
     }
     return { unrejectedLowIds };
-  }, [allScored]);
+  }, [allScored, activeMaxPoints]);
 
   const stageCounts = React.useMemo(() => {
     const counts = {
@@ -1495,10 +1495,11 @@ export function ScreeningWorkspace({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
           <Button
             variant="secondary"
             size="sm"
+            className="w-full sm:w-auto justify-center"
             disabled={refreshingCandidates}
             title="Cek pelamar baru atau pembaruan hasil AI CV"
             onClick={() => void handleRefreshCandidates()}
@@ -1511,7 +1512,7 @@ export function ScreeningWorkspace({
           <Button
             variant={showCriteria ? "primary" : "secondary"}
             size="sm"
-            className="flex-1 sm:flex-initial"
+            className="w-full sm:w-auto justify-center"
             title={
               activeCriteriaChips.length > 0
                 ? activeCriteriaChips.join(" · ")
@@ -1545,7 +1546,7 @@ export function ScreeningWorkspace({
             <Button
               variant="primary"
               size="sm"
-              className="flex-1 sm:flex-initial"
+              className="w-full sm:w-auto justify-center"
               onClick={() => setIntakeModalOpen(true)}
             >
               <UploadCloud className="h-3.5 w-3.5" />
@@ -1553,10 +1554,11 @@ export function ScreeningWorkspace({
             </Button>
           )}
 
-          <div className="relative" ref={actionsRef}>
+          <div className="relative w-full sm:w-auto" ref={actionsRef}>
             <Button
               variant="secondary"
               size="sm"
+              className="w-full sm:w-auto justify-center"
               onClick={() => setActionsOpen((v) => !v)}
             >
               <MoreHorizontal className="h-3.5 w-3.5" />
@@ -2463,11 +2465,13 @@ export function ScreeningWorkspace({
                   .slice(0, 2);
 
                 const scoreBadgeCls =
-                  c.score >= 70
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : c.score >= 50
-                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                      : "bg-rose-50 text-rose-700 border-rose-200";
+                  activeMaxPoints === 0
+                    ? "bg-zinc-100 text-zinc-600 border-zinc-200"
+                    : c.score >= 70
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : c.score >= 50
+                        ? "bg-amber-50 text-amber-800 border-amber-200"
+                        : "bg-rose-50 text-rose-700 border-rose-200";
 
                 const prevShortlistEntry =
                   prevStageByActionKey[`${c.id}:shortlisted`];
@@ -2690,70 +2694,76 @@ export function ScreeningWorkspace({
                     </div>
 
                     <div
-                      className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-100"
+                      className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-100"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <span
-                        className={`font-mono-num text-xs font-bold px-2.5 py-1 rounded-md border ${scoreBadgeCls}`}
+                        className={`text-xs px-2.5 py-1 rounded-md border ${
+                          activeMaxPoints === 0
+                            ? "font-medium"
+                            : "font-mono-num font-bold"
+                        } ${scoreBadgeCls}`}
                       >
-                        {c.score}%
+                        {activeMaxPoints === 0 ? "Belum dinilai" : `${c.score}%`}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleToggleRowStage(c, "interview")
-                        }
-                        title={interviewTitle}
-                        aria-label={
-                          c.stage === "interview"
-                            ? `Batalkan Interview ${c.nama}`
-                            : `Tandai Interview ${c.nama}`
-                        }
-                        className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
-                          c.stage === "interview"
-                            ? "bg-sky-50 text-sky-700 hover:bg-sky-100"
-                            : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-sky-50 hover:text-sky-700"
-                        }`}
-                      >
-                        <Calendar className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleRowStage(c, "rejected")}
-                        title={rejectTitle}
-                        aria-label={
-                          c.stage === "rejected"
-                            ? `Batalkan penolakan ${c.nama}`
-                            : `Tolak ${c.nama}`
-                        }
-                        className={`h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
-                          c.stage === "rejected"
-                            ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
-                            : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
-                        }`}
-                      >
-                        <XCircle className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(c)}
-                        title="Hapus pelamar"
-                        aria-label={`Hapus ${c.nama}`}
-                        className="h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Buka detail ${c.nama}`}
-                        onClick={() => {
-                          setDrawerTabOverride("profile");
-                          setActiveCandidateId(c.id);
-                        }}
-                        className="h-9 w-9 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleToggleRowStage(c, "interview")
+                          }
+                          title={interviewTitle}
+                          aria-label={
+                            c.stage === "interview"
+                              ? `Batalkan Interview ${c.nama}`
+                              : `Tandai Interview ${c.nama}`
+                          }
+                          className={`h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
+                            c.stage === "interview"
+                              ? "bg-sky-50 text-sky-700 hover:bg-sky-100"
+                              : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-sky-50 hover:text-sky-700"
+                          }`}
+                        >
+                          <Calendar className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleRowStage(c, "rejected")}
+                          title={rejectTitle}
+                          aria-label={
+                            c.stage === "rejected"
+                              ? `Batalkan penolakan ${c.nama}`
+                              : `Tolak ${c.nama}`
+                          }
+                          className={`h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer ${
+                            c.stage === "rejected"
+                              ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
+                              : "text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                          }`}
+                        >
+                          <XCircle className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(c)}
+                          title="Hapus pelamar"
+                          aria-label={`Hapus ${c.nama}`}
+                          className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Buka detail ${c.nama}`}
+                          onClick={() => {
+                            setDrawerTabOverride("profile");
+                            setActiveCandidateId(c.id);
+                          }}
+                          className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -3256,7 +3266,7 @@ export function ScreeningWorkspace({
         onClose={() => setIntakeModalOpen(false)}
         maxWidthClass="max-w-3xl"
         title={`Tambah Pelamar: ${job.title}`}
-        subtitle="Upload file CV, bagikan Link Form Medsos, atau tarik otomatis dari Glints & JobStreet."
+        subtitle="Upload file CV, bagikan Link & QR Drop CV, atau tarik otomatis dari Glints & JobStreet."
         footer={
           <Button variant="secondary" onClick={() => setIntakeModalOpen(false)}>
             Tutup

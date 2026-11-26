@@ -40,7 +40,7 @@ export function ImportHubClient({
           </h1>
           <p className="text-xs text-zinc-500 mt-1">
             Masukkan pelamar ke lowongan pilihan Anda melalui upload file CV,
-            Link Form Medsos, atau ekstensi Glints &amp; JobStreet.
+            Link &amp; QR Drop CV, atau ekstensi Glints &amp; JobStreet.
           </p>
         </div>
 

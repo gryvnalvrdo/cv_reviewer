@@ -552,8 +552,14 @@ export function SpeedReviewView({
                       <Star className="h-3 w-3 text-amber-500 fill-amber-400 shrink-0" />
                     ) : null}
                   </div>
-                  <span className="font-mono-num text-[11px] font-bold text-zinc-700 shrink-0">
-                    {c.score}%
+                  <span
+                    className={`font-mono-num text-[11px] shrink-0 ${
+                      c.maxPoints === 0
+                        ? "font-medium text-zinc-500"
+                        : "font-bold text-zinc-700"
+                    }`}
+                  >
+                    {c.maxPoints === 0 ? "Belum" : `${c.score}%`}
                   </span>
                 </button>
               );
@@ -593,7 +599,7 @@ export function SpeedReviewView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <ScorePill score={active.score} />
+              <ScorePill score={active.score} unscored={active.maxPoints === 0} />
               {waHref && (
                 <a href={waHref} target="_blank" rel="noopener noreferrer">
                   <Button variant="secondary" size="sm">

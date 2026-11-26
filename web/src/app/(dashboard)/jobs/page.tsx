@@ -114,7 +114,7 @@ export default async function JobsPage() {
     if (job) {
       const crit = mergeCriteria(job.criteria);
       const ev = evaluateCandidate(c, crit);
-      if (ev.score >= 70) st.highMatch += 1;
+      if (ev.maxPoints > 0 && ev.score >= 70) st.highMatch += 1;
       if (job.status === "active" && c.stage !== "rejected") {
         scoredTopPool.push({
           id: c.id,
@@ -122,6 +122,7 @@ export default async function JobsPage() {
           jobTitle: job.title,
           jobSlug: job.slug,
           score: ev.score,
+          unscored: ev.maxPoints === 0,
           stage: c.stage as CandidateStage,
           source_platform: plat,
           pendidikan: c.tabel_pendidikan || c.pendidikan || "",
@@ -136,6 +137,8 @@ export default async function JobsPage() {
   }
 
   scoredTopPool.sort((a, b) => {
+    const scoredDiff = Number(!b.unscored) - Number(!a.unscored);
+    if (scoredDiff !== 0) return scoredDiff;
     if (b.score !== a.score) return b.score - a.score;
     return (b.shortlisted ? 1 : 0) - (a.shortlisted ? 1 : 0);
   });

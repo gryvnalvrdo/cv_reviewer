@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -25,7 +26,16 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
+import { renderLabeledQrCardDataUrl } from "@/lib/poster-qr";
 import type { JobRecord, PlatformSource } from "@/lib/types";
+
+const PosterQrReplacer = dynamic(
+  () =>
+    import("@/components/import/PosterQrReplacer").then(
+      (m) => m.PosterQrReplacer
+    ),
+  { ssr: false }
+);
 
 const MAX_HR_CV_BYTES = 10 * 1024 * 1024;
 
@@ -75,6 +85,7 @@ export function JobIntakePanel({
 
   const [linkSource, setLinkSource] = React.useState("apply_link");
   const [qrDataUrl, setQrDataUrl] = React.useState("");
+  const [downloadingCard, setDownloadingCard] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [copiedCaption, setCopiedCaption] = React.useState(false);
   const [origin, setOrigin] = React.useState("");
@@ -351,7 +362,7 @@ export function JobIntakePanel({
     try {
       await navigator.clipboard.writeText(applyUrl);
       setCopiedLink(true);
-      showToast("Link formulir lamaran disalin ke clipboard.", "success");
+      showToast("Link Drop CV disalin ke clipboard.", "success");
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       showToast(applyUrl, "info");
@@ -377,7 +388,44 @@ export function JobIntakePanel({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showToast("QR Code berhasil diunduh.", "success");
+    showToast("QR Code polos berhasil diunduh.", "success");
+  }
+
+  async function handleDownloadQrCard() {
+    if (!applyUrl.startsWith("http")) return;
+    setDownloadingCard(true);
+    try {
+      const sourceLabel =
+        linkSource === "linkedin"
+          ? "LinkedIn"
+          : linkSource === "facebook"
+            ? "Facebook"
+            : linkSource === "whatsapp"
+              ? "WhatsApp"
+              : undefined;
+      const dataUrl = await renderLabeledQrCardDataUrl({
+        applyUrl,
+        jobTitle: job.title,
+        sourceLabel,
+        companyName: "MegaPonsel",
+      });
+      if (!dataUrl) {
+        showToast("Gagal membuat Kartu QR.", "error");
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      const srcSuffix = linkSource !== "apply_link" ? `-${linkSource}` : "";
+      a.download = `kartu-qr-${publicApplyCode || "cv"}${srcSuffix}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast("Kartu QR siap cetak berhasil diunduh.", "success");
+    } catch {
+      showToast("Gagal membuat Kartu QR.", "error");
+    } finally {
+      setDownloadingCard(false);
+    }
   }
 
   return (
@@ -386,7 +434,7 @@ export function JobIntakePanel({
         {(
           [
             ["files", "Upload CV", "Upload PDF / DOCX", Upload],
-            ["link", "Link Form", "Link Form Medsos", Link2],
+            ["link", "Link & QR", "Link & QR Drop CV", Link2],
             ["extension", "Glints / JobSt", "Glints & JobStreet", Puzzle],
           ] as const
         ).map(([key, mobileLabel, desktopLabel, Icon]) => (
@@ -668,18 +716,38 @@ export function JobIntakePanel({
                 )}
               </div>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                disabled={!qrDataUrl}
-                onClick={handleDownloadQr}
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh QR (PNG)</span>
-              </Button>
+              <div className="w-full space-y-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="w-full justify-center"
+                  disabled={!qrDataUrl}
+                  loading={downloadingCard}
+                  onClick={() => void handleDownloadQrCard()}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Unduh Kartu QR</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full justify-center"
+                  disabled={!qrDataUrl}
+                  onClick={handleDownloadQr}
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  <span>Unduh QR Polos (PNG)</span>
+                </Button>
+              </div>
             </div>
           </div>
+
+          <PosterQrReplacer
+            applyUrl={applyUrl}
+            jobTitle={job.title}
+            publicApplyCode={publicApplyCode}
+            linkSource={linkSource}
+          />
 
           <p className="text-[11px] text-zinc-500 leading-relaxed">
             Pelamar yang masuk melalui tautan atau QR ini otomatis tercatat di{" "}

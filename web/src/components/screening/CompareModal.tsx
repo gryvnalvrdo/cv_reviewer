@@ -118,7 +118,10 @@ export function CompareModal({
                           <div className="text-sm font-bold text-zinc-950 truncate">
                             #{idx + 1} {c.nama}
                           </div>
-                          <ScorePill score={c.score} />
+                          <ScorePill
+                            score={c.score}
+                            unscored={c.maxPoints === 0}
+                          />
                         </div>
                         <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
                           {metaLine || "Lokasi tidak diisi"}

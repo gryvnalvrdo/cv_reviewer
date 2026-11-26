@@ -76,6 +76,7 @@ export interface TopCandidatePreview {
   jobTitle: string;
   jobSlug: string;
   score: number;
+  unscored?: boolean;
   stage: CandidateStage;
   source_platform: PlatformSource;
   pendidikan: string;
@@ -671,6 +672,7 @@ export function JobsBoardClient({
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="min-w-[92px] justify-center"
                         onClick={() => copyApplyLink(job)}
                         title="Salin link Drop CV yang sama dengan QR Code"
                       >
@@ -834,7 +836,7 @@ export function JobsBoardClient({
                         <PlatformBadge platform={cand.source_platform} />
                       </div>
                     </div>
-                    <ScorePill score={cand.score} />
+                    <ScorePill score={cand.score} unscored={cand.unscored} />
                   </div>
                   <div className="text-[11px] text-zinc-600 space-y-0.5">
                     <div className="truncate font-medium text-zinc-800">
@@ -894,7 +896,7 @@ export function JobsBoardClient({
                         {cand.jobTitle}
                       </td>
                       <td className="py-3 px-4">
-                        <ScorePill score={cand.score} />
+                        <ScorePill score={cand.score} unscored={cand.unscored} />
                       </td>
                       <td className="py-3 px-4 max-w-xs">
                         <div className="truncate font-medium text-zinc-800">

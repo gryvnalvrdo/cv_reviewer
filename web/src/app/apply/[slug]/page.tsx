@@ -13,20 +13,36 @@ export async function generateMetadata({
   const admin = createAdminClient();
   if (!admin) {
     return {
-      title: "Drop CV Lamaran",
+      title: "Drop CV · Karier MegaPonsel",
+      description: "Portal kirim CV resmi MegaPonsel.",
       robots: { index: false, follow: false },
     };
   }
   const { data: rows } = await admin
     .from("jobs")
-    .select("id, title, status")
+    .select("id, title, location, status")
     .neq("status", "draft");
 
   const job = findJobByPublicApplyCode(rows || [], slug);
+  const title = job?.title
+    ? `${job.title} · Karier MegaPonsel`
+    : "Drop CV · Karier MegaPonsel";
+  const description = job?.title
+    ? `Kirim CV (PDF atau DOCX) untuk posisi ${job.title}${
+        job.location ? ` (${job.location})` : ""
+      } di MegaPonsel. Tanpa isi formulir panjang.`
+    : "Portal kirim CV resmi MegaPonsel.";
 
   return {
-    title: job?.title ? `Lamar: ${job.title}` : "Drop CV Lamaran",
-    description: "Portal unggah CV resmi.",
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      locale: "id_ID",
+      siteName: "Karier MegaPonsel",
+    },
     robots: { index: false, follow: false },
   };
 }

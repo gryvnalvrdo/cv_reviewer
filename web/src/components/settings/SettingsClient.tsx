@@ -566,34 +566,40 @@ export function SettingsClient({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">
-                    {currentUser.role === "admin" && m.id !== currentUser.id ? (
-                      <div className="w-36">
-                        <Select
-                          compact
-                          aria-label={`Role untuk ${display}`}
-                          disabled={updatingMemberId === m.id}
-                          value={m.role}
-                          onChange={(e) =>
-                            void updateMember(m.id, {
-                              role: e.target.value as UserRole,
-                            })
-                          }
-                        >
-                          <option value="admin">HR Admin</option>
-                          <option value="recruiter">HR Staff</option>
-                        </Select>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700">
-                        {roleLabel}
+                  <div className="pt-2.5 border-t border-zinc-100 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[11px] font-medium text-zinc-500">
+                        Role Akses
                       </span>
-                    )}
+                      {currentUser.role === "admin" && m.id !== currentUser.id ? (
+                        <div className="w-40">
+                          <Select
+                            compact
+                            aria-label={`Role untuk ${display}`}
+                            disabled={updatingMemberId === m.id}
+                            value={m.role}
+                            onChange={(e) =>
+                              void updateMember(m.id, {
+                                role: e.target.value as UserRole,
+                              })
+                            }
+                          >
+                            <option value="admin">HR Admin</option>
+                            <option value="recruiter">HR Staff</option>
+                          </Select>
+                        </div>
+                      ) : (
+                        <span className="w-40 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
+                          {roleLabel}
+                        </span>
+                      )}
+                    </div>
 
                     {m.id === currentUser.id ? (
                       <Button
                         variant="secondary"
-                        size="sm"
+                        size="md"
+                        className="w-full justify-center"
                         onClick={() => {
                           setSelfPassNew("");
                           setSelfPassConfirm("");
@@ -604,10 +610,11 @@ export function SettingsClient({
                         <span>Ganti Sandi</span>
                       </Button>
                     ) : currentUser.role === "admin" ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="grid grid-cols-[1fr_1fr_40px] items-center gap-2">
                         <Button
                           variant="secondary"
-                          size="sm"
+                          size="md"
+                          className="w-full justify-center"
                           disabled={updatingMemberId === m.id}
                           onClick={() => {
                             setResetPassValue("");
@@ -621,7 +628,8 @@ export function SettingsClient({
                           variant={
                             m.is_active ? "destructive-outline" : "secondary"
                           }
-                          size="sm"
+                          size="md"
+                          className="w-full justify-center"
                           loading={updatingMemberId === m.id}
                           onClick={() =>
                             void updateMember(m.id, {
@@ -634,20 +642,16 @@ export function SettingsClient({
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
+                          className="h-9 w-10 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
                           aria-label={`Hapus permanen ${display}`}
                           title="Hapus akun permanen"
                           disabled={updatingMemberId === m.id}
                           onClick={() => setDeleteMemberTarget(m)}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    ) : (
-                      <span className="text-[11px] text-zinc-400">
-                        Anggota tim
-                      </span>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               );
@@ -660,7 +664,7 @@ export function SettingsClient({
                 <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
                   <th className="py-2.5 px-5">Anggota</th>
                   <th className="py-2.5 px-4 w-44">Role</th>
-                  <th className="py-2.5 px-5 text-right">Aksi</th>
+                  <th className="py-2.5 px-5 w-[312px] text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
@@ -718,14 +722,80 @@ export function SettingsClient({
                             </Select>
                           </div>
                         ) : (
-                          <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700">
+                          <span className="w-36 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
                             {roleLabel}
                           </span>
                         )}
                       </td>
 
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        {m.id === currentUser.id ? (
+                        {currentUser.role === "admin" ? (
+                          <div className="inline-grid grid-cols-[120px_108px_32px] items-center gap-2">
+                            {m.id === currentUser.id ? (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="w-full justify-center"
+                                  onClick={() => {
+                                    setSelfPassNew("");
+                                    setSelfPassConfirm("");
+                                    setSelfPassOpen(true);
+                                  }}
+                                >
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  <span>Ganti Sandi</span>
+                                </Button>
+                                <span aria-hidden="true" />
+                                <span aria-hidden="true" />
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="w-full justify-center"
+                                  disabled={updatingMemberId === m.id}
+                                  onClick={() => {
+                                    setResetPassValue("");
+                                    setResetTarget(m);
+                                  }}
+                                >
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  <span>Reset Sandi</span>
+                                </Button>
+                                <Button
+                                  variant={
+                                    m.is_active
+                                      ? "destructive-outline"
+                                      : "secondary"
+                                  }
+                                  size="sm"
+                                  className="w-full justify-center"
+                                  loading={updatingMemberId === m.id}
+                                  onClick={() =>
+                                    void updateMember(m.id, {
+                                      is_active: !m.is_active,
+                                    })
+                                  }
+                                >
+                                  {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
+                                  aria-label={`Hapus permanen ${display}`}
+                                  title="Hapus akun permanen"
+                                  disabled={updatingMemberId === m.id}
+                                  onClick={() => setDeleteMemberTarget(m)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        ) : m.id === currentUser.id ? (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -738,46 +808,6 @@ export function SettingsClient({
                             <KeyRound className="h-3.5 w-3.5" />
                             <span>Ganti Sandi</span>
                           </Button>
-                        ) : currentUser.role === "admin" ? (
-                          <div className="inline-flex items-center justify-end gap-2">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={updatingMemberId === m.id}
-                              onClick={() => {
-                                setResetPassValue("");
-                                setResetTarget(m);
-                              }}
-                            >
-                              <KeyRound className="h-3.5 w-3.5" />
-                              <span>Reset Sandi</span>
-                            </Button>
-                            <Button
-                              variant={
-                                m.is_active ? "destructive-outline" : "secondary"
-                              }
-                              size="sm"
-                              loading={updatingMemberId === m.id}
-                              onClick={() =>
-                                void updateMember(m.id, {
-                                  is_active: !m.is_active,
-                                })
-                              }
-                            >
-                              {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
-                              aria-label={`Hapus permanen ${display}`}
-                              title="Hapus akun permanen"
-                              disabled={updatingMemberId === m.id}
-                              onClick={() => setDeleteMemberTarget(m)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
                         ) : (
                           <span className="text-[11px] text-zinc-400">
                             Anggota tim
@@ -1305,12 +1335,14 @@ export function SettingsClient({
       <Modal
         open={addMemberOpen}
         onClose={() => setAddMemberOpen(false)}
+        maxWidthClass="max-w-md"
         title="Tambah Anggota Tim HR"
         subtitle="Buat akun baru agar HR Staff atau HR Admin dapat masuk dan menyaring pelamar."
         footer={
-          <>
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
             <Button
               variant="secondary"
+              className="w-full sm:w-auto justify-center"
               disabled={creatingUser}
               onClick={() => setAddMemberOpen(false)}
             >
@@ -1318,6 +1350,7 @@ export function SettingsClient({
             </Button>
             <Button
               variant="primary"
+              className="w-full sm:w-auto justify-center"
               loading={creatingUser}
               onClick={() => {
                 const form = document.getElementById(
@@ -1328,7 +1361,7 @@ export function SettingsClient({
             >
               Buat Akun
             </Button>
-          </>
+          </div>
         }
       >
         <form
@@ -1378,7 +1411,7 @@ export function SettingsClient({
               placeholder="Minimal 8 karakter"
             />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label className="text-xs font-medium text-zinc-700">
               Tingkatan Role
             </label>
@@ -1389,6 +1422,11 @@ export function SettingsClient({
               <option value="recruiter">HR Staff</option>
               <option value="admin">HR Admin</option>
             </Select>
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-600 leading-relaxed">
+              {newRole === "admin"
+                ? "HR Admin memiliki akses penuh untuk mengelola anggota tim, melihat laporan analitik, mengatur template WA, serta menghapus lowongan."
+                : "HR Staff dapat menyaring pelamar, mengubah tahap seleksi, menjadwalkan interview, dan mengelola syarat lowongan tanpa akses admin."}
+            </div>
           </div>
         </form>
       </Modal>
@@ -1396,12 +1434,14 @@ export function SettingsClient({
       <Modal
         open={selfPassOpen}
         onClose={() => setSelfPassOpen(false)}
+        maxWidthClass="max-w-md"
         title="Ganti Kata Sandi Akun Saya"
         subtitle={`Perbarui kata sandi login untuk ${currentUser.email}.`}
         footer={
-          <>
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
             <Button
               variant="secondary"
+              className="w-full sm:w-auto justify-center"
               disabled={savingSelfPass}
               onClick={() => setSelfPassOpen(false)}
             >
@@ -1409,6 +1449,7 @@ export function SettingsClient({
             </Button>
             <Button
               variant="primary"
+              className="w-full sm:w-auto justify-center"
               loading={savingSelfPass}
               onClick={() => {
                 const form = document.getElementById(
@@ -1419,7 +1460,7 @@ export function SettingsClient({
             >
               Simpan Kata Sandi
             </Button>
-          </>
+          </div>
         }
       >
         <form
@@ -1460,6 +1501,7 @@ export function SettingsClient({
       <Modal
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
+        maxWidthClass="max-w-md"
         title="Reset Kata Sandi Anggota Tim"
         subtitle={
           resetTarget
@@ -1469,9 +1511,10 @@ export function SettingsClient({
             : undefined
         }
         footer={
-          <>
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
             <Button
               variant="secondary"
+              className="w-full sm:w-auto justify-center"
               disabled={savingResetPass}
               onClick={() => setResetTarget(null)}
             >
@@ -1479,6 +1522,7 @@ export function SettingsClient({
             </Button>
             <Button
               variant="primary"
+              className="w-full sm:w-auto justify-center"
               loading={savingResetPass}
               onClick={() => {
                 const form = document.getElementById(
@@ -1489,7 +1533,7 @@ export function SettingsClient({
             >
               Reset Kata Sandi
             </Button>
-          </>
+          </div>
         }
       >
         <form
@@ -1519,6 +1563,7 @@ export function SettingsClient({
         onClose={() => {
           if (!deletingMember) setDeleteMemberTarget(null);
         }}
+        maxWidthClass="max-w-md"
         title="Hapus Akun Anggota Permanen"
         subtitle={
           deleteMemberTarget
@@ -1526,9 +1571,10 @@ export function SettingsClient({
             : undefined
         }
         footer={
-          <>
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
             <Button
               variant="secondary"
+              className="w-full sm:w-auto justify-center"
               disabled={deletingMember}
               onClick={() => setDeleteMemberTarget(null)}
             >
@@ -1536,12 +1582,13 @@ export function SettingsClient({
             </Button>
             <Button
               variant="destructive"
+              className="w-full sm:w-auto justify-center"
               loading={deletingMember}
               onClick={handleDeleteMember}
             >
               Ya, Hapus Permanen
             </Button>
-          </>
+          </div>
         }
       >
         <div className="space-y-2 text-xs text-zinc-700 leading-relaxed">
