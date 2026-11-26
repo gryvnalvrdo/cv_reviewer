@@ -3,11 +3,13 @@
 import * as React from "react";
 import {
   AlertCircle,
+  Bookmark,
   Check,
   Loader2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -19,7 +21,12 @@ import {
   WeightInput,
 } from "@/components/ui/Input";
 import { DEFAULT_CRITERIA, mergeCriteria } from "@/lib/constants";
-import type { CustomRule, ScreeningCriteria } from "@/lib/types";
+import type {
+  CustomRule,
+  KnockoutCriterionKey,
+  ScreeningCriteria,
+  ScreeningPresetRecord,
+} from "@/lib/types";
 
 type CriteriaTab = "basic" | "keywords" | "custom";
 
@@ -30,6 +37,9 @@ export function CriteriaPanel({
   saveStatus = "idle",
   onRetrySave,
   onClose,
+  jobId,
+  hasJobDescription = false,
+  onNotify,
 }: {
   criteria: ScreeningCriteria;
   onChange: (next: ScreeningCriteria) => void;
@@ -37,9 +47,158 @@ export function CriteriaPanel({
   saveStatus?: "idle" | "saving" | "saved" | "error";
   onRetrySave?: () => void;
   onClose?: () => void;
+  jobId?: string;
+  hasJobDescription?: boolean;
+  onNotify?: (msg: string, type?: "success" | "error" | "info") => void;
 }) {
   const [tab, setTab] = React.useState<CriteriaTab>("basic");
   const [showWeights, setShowWeights] = React.useState(false);
+  const [presets, setPresets] = React.useState<ScreeningPresetRecord[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = React.useState("");
+  const [savePresetOpen, setSavePresetOpen] = React.useState(false);
+  const [presetName, setPresetName] = React.useState("");
+  const [savingPreset, setSavingPreset] = React.useState(false);
+  const [deletingPreset, setDeletingPreset] = React.useState(false);
+  const [suggesting, setSuggesting] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    async function loadPresets() {
+      try {
+        const res = await fetch("/api/presets");
+        const data = await res.json().catch(() => null);
+        if (active && res.ok && Array.isArray(data?.presets)) {
+          setPresets(data.presets as ScreeningPresetRecord[]);
+        }
+      } catch {
+      }
+    }
+    void loadPresets();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const requiredSet = React.useMemo(
+    () => new Set<KnockoutCriterionKey>(criteria.required_criteria || []),
+    [criteria.required_criteria]
+  );
+
+  function toggleRequired(key: KnockoutCriterionKey) {
+    const next = new Set<KnockoutCriterionKey>(criteria.required_criteria || []);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    updateField("required_criteria", Array.from(next));
+  }
+
+  function renderRequiredToggle(key: KnockoutCriterionKey) {
+    const active = requiredSet.has(key);
+    return (
+      <button
+        type="button"
+        onClick={() => toggleRequired(key)}
+        title={
+          active
+            ? "Syarat mutlak aktif: pelamar yang gagal ditandai Gagal Wajib"
+            : "Tandai sebagai syarat wajib lolos"
+        }
+        className={`rounded border px-1.5 py-0.5 text-[10px] transition cursor-pointer ${
+          active
+            ? "bg-rose-50 border-rose-300 text-rose-700 font-semibold"
+            : "bg-white border-zinc-200 text-zinc-500 hover:text-zinc-900"
+        }`}
+      >
+        {active ? "Wajib ✓" : "Wajib"}
+      </button>
+    );
+  }
+
+  async function handleSavePreset() {
+    const trimmed = presetName.trim();
+    if (trimmed.length < 2) {
+      onNotify?.("Nama preset minimal 2 karakter.", "error");
+      return;
+    }
+    setSavingPreset(true);
+    try {
+      const res = await fetch("/api/presets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed, criteria }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.preset) {
+        onNotify?.(data?.error || "Gagal menyimpan preset.", "error");
+        return;
+      }
+      const saved = data.preset as ScreeningPresetRecord;
+      setPresets((prev) =>
+        [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) =>
+          a.name.localeCompare(b.name, "id")
+        )
+      );
+      setSelectedPresetId(saved.id);
+      setPresetName("");
+      setSavePresetOpen(false);
+      onNotify?.(`Preset "${saved.name}" tersimpan.`, "success");
+    } catch {
+      onNotify?.("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingPreset(false);
+    }
+  }
+
+  async function handleDeletePreset() {
+    if (!selectedPresetId) return;
+    setDeletingPreset(true);
+    try {
+      const res = await fetch(
+        `/api/presets?id=${encodeURIComponent(selectedPresetId)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        onNotify?.(data?.error || "Gagal menghapus preset.", "error");
+        return;
+      }
+      setPresets((prev) => prev.filter((p) => p.id !== selectedPresetId));
+      setSelectedPresetId("");
+      onNotify?.("Preset dihapus.", "success");
+    } catch {
+      onNotify?.("Gagal menghubungi server.", "error");
+    } finally {
+      setDeletingPreset(false);
+    }
+  }
+
+  async function handleAutoSuggest() {
+    if (!jobId) return;
+    setSuggesting(true);
+    try {
+      const res = await fetch(`/api/jobs/${jobId}/suggest-criteria`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.criteria) {
+        onNotify?.(
+          data?.error || "Gagal membuat saran syarat dari lowongan.",
+          "error"
+        );
+        return;
+      }
+      onChange(mergeCriteria({ ...criteria, ...data.criteria }));
+      onNotify?.(
+        data.usedAi
+          ? "Syarat diisi otomatis dari lowongan oleh AI."
+          : "Syarat diekstrak otomatis dari info lowongan.",
+        "success"
+      );
+    } catch {
+      onNotify?.("Gagal menghubungi server.", "error");
+    } finally {
+      setSuggesting(false);
+    }
+  }
 
   function updateField<K extends keyof ScreeningCriteria>(
     key: K,
@@ -170,23 +329,110 @@ export function CriteriaPanel({
 
           {!showWeights && (
             <p className="text-[11px] text-zinc-500">
-              Isi syarat yang dibutuhkan saja. Sistem otomatis menghitung skor
-              kecocokan dengan bobot standar HR.
+              Isi syarat yang dibutuhkan saja. Aktifkan pil Wajib bila suatu
+              syarat bersifat mutlak untuk kandidat.
             </p>
           )}
+
+          <div className="rounded-lg border border-zinc-200 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-48">
+                <Select
+                  compact
+                  aria-label="Pilih preset syarat"
+                  value={selectedPresetId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedPresetId(nextId);
+                    const found = presets.find((p) => p.id === nextId);
+                    if (found) {
+                      onChange(mergeCriteria(found.criteria));
+                      onNotify?.(`Preset "${found.name}" diterapkan.`, "info");
+                    }
+                  }}
+                >
+                  <option value="">Terapkan Preset...</option>
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {selectedPresetId ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={deletingPreset}
+                  aria-label="Hapus preset terpilih"
+                  title="Hapus preset terpilih"
+                  onClick={() => void handleDeletePreset()}
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSavePresetOpen((v) => !v)}
+              >
+                <Bookmark className="h-3.5 w-3.5" />
+                <span>Simpan Preset</span>
+              </Button>
+              {jobId ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={suggesting}
+                  title={
+                    hasJobDescription
+                      ? "Isi syarat otomatis dari judul, lokasi, dan deskripsi lowongan"
+                      : "Isi syarat otomatis dari judul dan lokasi lowongan"
+                  }
+                  onClick={() => void handleAutoSuggest()}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Isi Otomatis</span>
+                </Button>
+              ) : null}
+            </div>
+
+            {savePresetOpen && (
+              <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                <Input
+                  compact
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="Nama preset, mis. Finance Cabang"
+                  className="sm:w-52"
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={savingPreset}
+                  onClick={() => void handleSavePreset()}
+                >
+                  Simpan
+                </Button>
+              </div>
+            )}
+          </div>
 
           {tab === "basic" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-700">
                     Pendidikan Minimal
                   </label>
-                  {showWeights && (
-                    <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
-                      Ikut Bobot Jurusan
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("edu")}
+                    {showWeights && (
+                      <span className="text-[10px] text-zinc-700 bg-zinc-100 px-1.5 py-0.5 rounded">
+                        Ikut Bobot Jurusan
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <Select
                   compact
@@ -204,16 +450,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-700">
                     Min. Pengalaman (Thn)
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.exp_years}
-                      onChange={(v) => updateWeight("exp_years", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("exp_years")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.exp_years}
+                        onChange={(v) => updateWeight("exp_years", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <Input
                   compact
@@ -231,16 +480,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-700">
                     Gaji Maksimal (Rp)
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.salary}
-                      onChange={(v) => updateWeight("salary", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("salary")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.salary}
+                        onChange={(v) => updateWeight("salary", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <Input
                   compact
@@ -256,16 +508,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-700">
                     Rentang Usia (Min &amp; Maks)
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.age}
-                      onChange={(v) => updateWeight("age", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("age")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.age}
+                        onChange={(v) => updateWeight("age", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Input
@@ -293,16 +548,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-700">
                     Gender
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.gender}
-                      onChange={(v) => updateWeight("gender", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("gender")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.gender}
+                        onChange={(v) => updateWeight("gender", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <Select
                   compact
@@ -398,16 +656,19 @@ export function CriteriaPanel({
           {tab === "keywords" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
                     1. Jurusan Pendidikan
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.edu}
-                      onChange={(v) => updateWeight("edu", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("edu")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.edu}
+                        onChange={(v) => updateWeight("edu", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <TagInput
                   values={criteria.edu_keywords}
@@ -417,16 +678,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
                     2. Kota / Lokasi
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.location}
-                      onChange={(v) => updateWeight("location", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("location")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.location}
+                        onChange={(v) => updateWeight("location", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <TagInput
                   values={criteria.location_keywords}
@@ -451,16 +715,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
                     3. Skill / Software (dukung &quot;/&quot; untuk OR)
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.skill}
-                      onChange={(v) => updateWeight("skill", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("skill")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.skill}
+                        onChange={(v) => updateWeight("skill", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <TagInput
                   values={criteria.skill_keywords}
@@ -480,16 +747,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
                     4. Pengalaman / Jabatan (abaikan nama PT)
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.work}
-                      onChange={(v) => updateWeight("work", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("work")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.work}
+                        onChange={(v) => updateWeight("work", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <TagInput
                   values={criteria.work_keywords}
@@ -509,16 +779,19 @@ export function CriteriaPanel({
               </div>
 
               <div className="rounded-lg border border-zinc-200 bg-white p-3.5 space-y-2 md:col-span-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1.5">
                   <label className="text-xs font-semibold text-zinc-800">
                     5. Sertifikat / Pelatihan
                   </label>
-                  {showWeights && (
-                    <WeightInput
-                      value={criteria.weights.cert}
-                      onChange={(v) => updateWeight("cert", v)}
-                    />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {renderRequiredToggle("cert")}
+                    {showWeights && (
+                      <WeightInput
+                        value={criteria.weights.cert}
+                        onChange={(v) => updateWeight("cert", v)}
+                      />
+                    )}
+                  </div>
                 </div>
                 <TagInput
                   values={criteria.cert_keywords}

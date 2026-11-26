@@ -135,12 +135,20 @@ export const DEFAULT_CRITERIA: ScreeningCriteria = {
   quality_filter: "Semua",
   weights: { ...DEFAULT_WEIGHTS },
   custom_rules: [],
+  required_criteria: [],
 };
 
 export function mergeCriteria(
   partial?: Partial<ScreeningCriteria> | null
 ): ScreeningCriteria {
-  if (!partial) return { ...DEFAULT_CRITERIA, weights: { ...DEFAULT_WEIGHTS }, custom_rules: [] };
+  if (!partial) {
+    return {
+      ...DEFAULT_CRITERIA,
+      weights: { ...DEFAULT_WEIGHTS },
+      custom_rules: [],
+      required_criteria: [],
+    };
+  }
   return {
     ...DEFAULT_CRITERIA,
     ...partial,
@@ -158,6 +166,9 @@ export function mergeCriteria(
       ...(partial.weights || {}),
     },
     custom_rules: Array.isArray(partial.custom_rules) ? partial.custom_rules : [],
+    required_criteria: Array.isArray(partial.required_criteria)
+      ? partial.required_criteria
+      : [],
   };
 }
 

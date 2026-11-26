@@ -107,6 +107,9 @@ export function SpeedReviewView({
   const [lastAction, setLastAction] = React.useState<LastActionSnapshot | null>(
     null
   );
+  const [reviewView, setReviewView] = React.useState<"split" | "profile" | "cv">(
+    "split"
+  );
   const railScrollRef = React.useRef<HTMLDivElement | null>(null);
   const activeRailItemRef = React.useRef<HTMLButtonElement | null>(null);
   const prevStateByActionKeyRef = React.useRef<
@@ -610,7 +613,7 @@ export function SpeedReviewView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="sticky top-14 lg:top-16 z-20 -mx-4 sm:-mx-5 px-4 sm:px-5 py-2.5 bg-white/95 backdrop-blur-xs border-b border-zinc-200 flex flex-wrap items-center gap-2">
             <button
               type="button"
               title={
@@ -721,81 +724,170 @@ export function SpeedReviewView({
               <span>Talent Pool (T)</span>
             </button>
 
-            {onRequestDelete ? (
-              <button
-                type="button"
-                title="Hapus pelamar permanen"
-                aria-label={`Hapus ${active.nama}`}
-                onClick={() => onRequestDelete(active)}
-                className="ml-auto inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent text-xs font-medium text-zinc-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Hapus</span>
-              </button>
-            ) : null}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {cvUrl ? (
+                <div className="inline-flex rounded-lg bg-zinc-100 border border-zinc-200 p-0.5">
+                  {(
+                    [
+                      ["split", "Berdampingan", "hidden xl:inline-flex"],
+                      ["profile", "Profil", "inline-flex"],
+                      ["cv", "PDF", "inline-flex"],
+                    ] as const
+                  ).map(([mode, label, visCls]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setReviewView(mode)}
+                      className={`${visCls} items-center px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        reviewView === mode
+                          ? "bg-white text-zinc-900 shadow-2xs font-semibold"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {onRequestDelete ? (
+                <button
+                  type="button"
+                  title="Hapus pelamar permanen"
+                  aria-label={`Hapus ${active.nama}`}
+                  onClick={() => onRequestDelete(active)}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-transparent text-xs font-medium text-zinc-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus</span>
+                </button>
+              ) : null}
+            </div>
           </div>
 
-          {active.redFlags.length > 0 && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 flex flex-wrap gap-2 text-xs text-rose-800">
-              {active.redFlags.map((rf) => (
-                <span
-                  key={rf.code}
-                  className="inline-flex items-center gap-1 font-medium"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  <span>
-                    {rf.label}: {rf.detail}
-                  </span>
-                </span>
-              ))}
-            </div>
-          )}
+          {(() => {
+            const isScanOrUnparsed =
+              Boolean(active.cv_file_path) &&
+              ((active.ai_summary || "").includes("scan gambar") ||
+                (!active.pengalaman_kerja &&
+                  !active.pendidikan &&
+                  !active.email));
 
-          <CriteriaEvaluationCard reasons={active.reasons} columns={2} />
+            const detailsBlock = (
+              <div className="space-y-4">
+                {active.redFlags.length > 0 && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 flex flex-wrap gap-2 text-xs text-rose-800">
+                    {active.redFlags.map((rf) => (
+                      <span
+                        key={rf.code}
+                        className="inline-flex items-center gap-1 font-medium"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        <span>
+                          {rf.label}: {rf.detail}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-          {cvUrl && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-zinc-700">
-                  Lampiran Dokumen CV (PDF)
-                </span>
-                <a
-                  href={cvUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 font-medium"
-                >
-                  <span>Buka di tab baru</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+                {isScanOrUnparsed && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                    <span>
+                      Teks CV ini minim atau berupa scan gambar. Periksa file
+                      PDF atau jalankan baca ulang AI di Detail.
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onOpenFullDrawer(active.id)}
+                    >
+                      Buka Detail &amp; Baca Ulang
+                    </Button>
+                  </div>
+                )}
+
+                <CriteriaEvaluationCard reasons={active.reasons} columns={2} />
+
+                {active.ai_summary ? (
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
+                      Ringkasan AI CV Parser
+                    </div>
+                    <p className="text-xs text-zinc-800 leading-relaxed">
+                      {active.ai_summary}
+                    </p>
+                  </div>
+                ) : null}
+
+                <ProfileSectionsView
+                  candidate={active}
+                  highlightKeywords={highlightKeywords}
+                  onTranslateProfile={
+                    onUpdateCandidate ? handleTranslateProfile : undefined
+                  }
+                  translatingProfile={translatingProfile}
+                />
               </div>
-              <iframe
-                src={`${cvUrl}#navpanes=0&view=FitH`}
-                title={`PDF ${active.nama}`}
-                className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-50"
-              />
-            </div>
-          )}
+            );
 
-          {active.ai_summary ? (
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-700">
-                Ringkasan AI CV Parser
-              </div>
-              <p className="text-xs text-zinc-800 leading-relaxed">
-                {active.ai_summary}
-              </p>
-            </div>
-          ) : null}
-
-          <ProfileSectionsView
-            candidate={active}
-            highlightKeywords={highlightKeywords}
-            onTranslateProfile={
-              onUpdateCandidate ? handleTranslateProfile : undefined
+            if (cvUrl && reviewView === "split") {
+              return (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                  <div className="xl:col-span-6 space-y-2 xl:sticky xl:top-32">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-zinc-700">
+                        Lampiran Dokumen CV (PDF)
+                      </span>
+                      <a
+                        href={cvUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 font-medium"
+                      >
+                        <span>Buka di tab baru</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                    <iframe
+                      src={`${cvUrl}#navpanes=0&view=FitH`}
+                      title={`PDF ${active.nama}`}
+                      className="w-full h-[60vh] xl:h-[calc(100vh-14rem)] rounded-lg border border-zinc-200 bg-zinc-50"
+                    />
+                  </div>
+                  <div className="xl:col-span-6">{detailsBlock}</div>
+                </div>
+              );
             }
-            translatingProfile={translatingProfile}
-          />
+
+            if (cvUrl && reviewView === "cv") {
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-zinc-700">
+                      Lampiran Dokumen CV (PDF)
+                    </span>
+                    <a
+                      href={cvUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 font-medium"
+                    >
+                      <span>Buka di tab baru</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <iframe
+                    src={`${cvUrl}#navpanes=0&view=FitH`}
+                    title={`PDF ${active.nama}`}
+                    className="w-full h-[76vh] rounded-lg border border-zinc-200 bg-zinc-50"
+                  />
+                </div>
+              );
+            }
+
+            return detailsBlock;
+          })()}
         </section>
       </div>
     </div>

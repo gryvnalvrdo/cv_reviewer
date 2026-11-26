@@ -3,10 +3,23 @@ import { detectCandidateRedFlags } from "./redflags";
 import type {
   CandidateRecord,
   EvaluationReason,
+  KnockoutCriterionKey,
   ScoredCandidate,
   ScreeningCriteria,
   WorkTypeInfo,
 } from "./types";
+
+const KNOCKOUT_LABELS: Record<KnockoutCriterionKey, string> = {
+  edu: "Pendidikan",
+  location: "Lokasi",
+  skill: "Skill",
+  work: "Jabatan",
+  exp_years: "Pengalaman",
+  salary: "Gaji",
+  age: "Usia",
+  gender: "Gender",
+  cert: "Sertifikat",
+};
 
 export const EDU_RANK: Record<string, number> = {
   Semua: 0,
@@ -183,12 +196,17 @@ export function evaluateCandidate(
   wtInfo: WorkTypeInfo;
   allPassed: boolean;
   maxPoints: number;
+  knockoutFailed: boolean;
+  failedRequiredLabels: string[];
 } {
   let earnedPoints = 0;
   let maxPoints = 0;
   const reasons: EvaluationReason[] = [];
   const w = crit.weights;
   const wtInfo = detectWorkStatusAndType(cand);
+  const requiredSet = new Set<KnockoutCriterionKey>(
+    crit.required_criteria || []
+  );
 
   const fullBlob = [
     cand.nama,
@@ -237,6 +255,8 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "edu",
+        required: requiredSet.has("edu"),
         text: `[+${weight}] Pendidikan: ${
           matchedEduKw.join(", ") || crit.min_education_level
         }`,
@@ -246,11 +266,15 @@ export function evaluateCandidate(
       earnedPoints += half;
       reasons.push({
         passed: false,
+        criterionKey: "edu",
+        required: requiredSet.has("edu"),
         text: `[+${half}/${weight}] Jurusan berbeda (${majorFirstLine || "Tidak diisi"})`,
       });
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "edu",
+        required: requiredSet.has("edu"),
         text: `[0/${weight}] Pendidikan belum sesuai (${majorFirstLine || "Tidak diisi"})`,
       });
     }
@@ -282,11 +306,15 @@ export function evaluateCandidate(
       if (domMatch) {
         reasons.push({
           passed: true,
+          criterionKey: "location",
+          required: requiredSet.has("location"),
           text: `[+${weight}] Lokasi Domisili: ${cand.lokasi || "Tidak diisi"}`,
         });
       } else {
         reasons.push({
           passed: true,
+          criterionKey: "location",
+          required: requiredSet.has("location"),
           text: `[+${weight}] Preferensi Lokasi cocok (Domisili: ${
             cand.lokasi || "Tidak diisi"
           })`,
@@ -297,11 +325,15 @@ export function evaluateCandidate(
       earnedPoints += half;
       reasons.push({
         passed: false,
+        criterionKey: "location",
+        required: requiredSet.has("location"),
         text: `[+${half}/${weight}] Lokasi sebagian cocok: ${cand.lokasi || "Tidak diisi"}`,
       });
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "location",
+        required: requiredSet.has("location"),
         text: `[0/${weight}] Di luar lokasi: ${cand.lokasi || "Tidak diisi"}`,
       });
     }
@@ -349,6 +381,8 @@ export function evaluateCandidate(
       const modeLabel = crit.skill_mode === "all" ? "AND" : "OR";
       reasons.push({
         passed: true,
+        criterionKey: "skill",
+        required: requiredSet.has("skill"),
         text: `[+${pts}/${weight}] Skill (${modeLabel}) cocok: ${matchedSkills.join(
           ", "
         )}`,
@@ -356,6 +390,8 @@ export function evaluateCandidate(
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "skill",
+        required: requiredSet.has("skill"),
         text: `[+${pts}/${weight}] Skill kurang: belum ada '${missingSkills.join(
           ", "
         )}'`,
@@ -389,6 +425,8 @@ export function evaluateCandidate(
       earnedPoints += fullPts;
       reasons.push({
         passed: true,
+        criterionKey: "work",
+        required: requiredSet.has("work"),
         text: `[+${fullPts}/${weight}] Jabatan/Tugas Kerja: ${matchedWork.join(
           ", "
         )}`,
@@ -396,6 +434,8 @@ export function evaluateCandidate(
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "work",
+        required: requiredSet.has("work"),
         text: `[0/${weight}] Jabatan/Tugas belum memuat: ${missingWork.join(
           ", "
         )}`,
@@ -411,6 +451,8 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "exp_years",
+        required: requiredSet.has("exp_years"),
         text: `[+${weight}] Lama Pengalaman: ${
           cand.pengalaman_raw || `${exp} thn`
         }`,
@@ -420,6 +462,8 @@ export function evaluateCandidate(
       earnedPoints += pts;
       reasons.push({
         passed: false,
+        criterionKey: "exp_years",
+        required: requiredSet.has("exp_years"),
         text: `[+${pts}/${weight}] Pengalaman ${
           cand.pengalaman_raw || `${exp} thn`
         } (< ${crit.min_exp_years} thn)`,
@@ -498,6 +542,8 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "salary",
+        required: requiredSet.has("salary"),
         text: `[+${weight}] Gaji ${cand.gaji_raw || "Tidak diisi"} (<= Rp ${(
           crit.max_salary_rp / 1e6
         ).toFixed(1)} Jt)`,
@@ -505,6 +551,8 @@ export function evaluateCandidate(
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "salary",
+        required: requiredSet.has("salary"),
         text: `[0/${weight}] Gaji ${cand.gaji_raw} (> Rp ${(
           crit.max_salary_rp / 1e6
         ).toFixed(1)} Jt)`,
@@ -522,11 +570,15 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "age",
+        required: requiredSet.has("age"),
         text: `[+${weight}] Usia ${age || "?"} thn`,
       });
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "age",
+        required: requiredSet.has("age"),
         text: `[0/${weight}] Usia ${age} thn`,
       });
     }
@@ -542,11 +594,15 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "gender",
+        required: requiredSet.has("gender"),
         text: `[+${weight}] Gender: ${cand.gender || "Tidak dicantumkan"}`,
       });
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "gender",
+        required: requiredSet.has("gender"),
         text: `[0/${weight}] Gender: ${cand.gender}`,
       });
     }
@@ -563,11 +619,15 @@ export function evaluateCandidate(
       earnedPoints += weight;
       reasons.push({
         passed: true,
+        criterionKey: "cert",
+        required: requiredSet.has("cert"),
         text: `[+${weight}] Sertifikat: ${matchedCert.join(", ")}`,
       });
     } else {
       reasons.push({
         passed: false,
+        criterionKey: "cert",
+        required: requiredSet.has("cert"),
         text: `[0/${weight}] Belum ada sertifikat yang diminta`,
       });
     }
@@ -664,7 +724,19 @@ export function evaluateCandidate(
       ? Math.min(100, Math.round((earnedPoints / maxPoints) * 100))
       : 100;
   const allPassed = reasons.every((r) => r.passed);
-  return { score: finalScore, reasons, wtInfo, allPassed, maxPoints };
+  const failedRequiredLabels = reasons
+    .filter((r) => r.required && !r.passed && r.criterionKey)
+    .map((r) => KNOCKOUT_LABELS[r.criterionKey!]);
+  const knockoutFailed = failedRequiredLabels.length > 0;
+  return {
+    score: finalScore,
+    reasons,
+    wtInfo,
+    allPassed,
+    maxPoints,
+    knockoutFailed,
+    failedRequiredLabels,
+  };
 }
 
 export type ViewScoreMode =
@@ -706,6 +778,8 @@ export function rankAndFilterCandidates(
         redFlags,
         allPassed: ev.allPassed,
         maxPoints: ev.maxPoints,
+        knockoutFailed: ev.knockoutFailed,
+        failedRequiredLabels: ev.failedRequiredLabels,
       };
     })
     .sort((a, b) => {

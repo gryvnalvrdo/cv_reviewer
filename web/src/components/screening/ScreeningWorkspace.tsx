@@ -26,6 +26,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Printer,
+  RefreshCw,
   Search,
   Share2,
   Star,
@@ -274,14 +275,35 @@ export function ScreeningWorkspace({
   const [onlyUninvitedWa, setOnlyUninvitedWa] = React.useState(
     () => searchParams.get("unwa") === "1"
   );
+  const [dateFilter, setDateFilter] = React.useState<
+    "all" | "today" | "3d" | "7d"
+  >(() => {
+    const d = searchParams.get("date");
+    return d === "today" || d === "3d" || d === "7d" ? d : "all";
+  });
+  const [cityFilter, setCityFilter] = React.useState(
+    () => searchParams.get("city") || "all"
+  );
+  const [redFlagFilter, setRedFlagFilter] = React.useState<
+    "all" | "clean" | "flagged"
+  >(() => {
+    const rf = searchParams.get("rf");
+    return rf === "clean" || rf === "flagged" ? rf : "all";
+  });
+  const [onlyMustPass, setOnlyMustPass] = React.useState(
+    () => searchParams.get("req") === "1"
+  );
+  const [refreshingCandidates, setRefreshingCandidates] = React.useState(false);
   const [quickQuery, setQuickQuery] = React.useState(
     () => searchParams.get("q") || ""
   );
   const [sortBy, setSortBy] = React.useState<
-    "score" | "exp" | "salary" | "active"
+    "score" | "newest" | "exp" | "salary" | "active"
   >(() => {
     const s = searchParams.get("sort");
-    return s === "exp" || s === "salary" || s === "active" ? s : "score";
+    return s === "newest" || s === "exp" || s === "salary" || s === "active"
+      ? s
+      : "score";
   });
   const [page, setPage] = React.useState(() => {
     const p = Number.parseInt(searchParams.get("page") || "1", 10);
@@ -352,8 +374,12 @@ export function ScreeningWorkspace({
   const activeFilterCount =
     (platformFilter !== "all" ? 1 : 0) +
     (campusFilter !== "all" ? 1 : 0) +
+    (cityFilter !== "all" ? 1 : 0) +
+    (dateFilter !== "all" ? 1 : 0) +
     (salaryFilter !== "all" ? 1 : 0) +
     (skillFilter !== "all" ? 1 : 0) +
+    (redFlagFilter !== "all" ? 1 : 0) +
+    (onlyMustPass ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
     (onlyUninvitedWa ? 1 : 0);
 
@@ -526,6 +552,61 @@ export function ScreeningWorkspace({
     [criteriaFiltered]
   );
 
+  const detectedCities = React.useMemo(() => {
+    const labelByKey = new Map<string, string>();
+    const counts = new Map<string, number>();
+    for (const c of allScored) {
+      const rawCity = (c.lokasi || "").split(",")[0]?.trim() || "";
+      if (rawCity.length < 2 || rawCity.length > 40) continue;
+      const key = rawCity.toLowerCase();
+      if (!labelByKey.has(key)) labelByKey.set(key, rawCity);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
+      .map(([key, count]) => ({
+        name: labelByKey.get(key) || key,
+        count,
+      }));
+  }, [allScored]);
+
+  const dateFilterCounts = React.useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const todayStart = start.getTime();
+    const threeDaysStart = todayStart - 2 * 86_400_000;
+    const sevenDaysStart = todayStart - 6 * 86_400_000;
+    let today = 0;
+    let d3 = 0;
+    let d7 = 0;
+    for (const c of criteriaFiltered) {
+      const ms = Date.parse(c.applied_at || c.tanggal_melamar || "");
+      if (!Number.isFinite(ms)) continue;
+      if (ms >= todayStart) today += 1;
+      if (ms >= threeDaysStart) d3 += 1;
+      if (ms >= sevenDaysStart) d7 += 1;
+    }
+    return { today, d3, d7 };
+  }, [criteriaFiltered]);
+
+  const redFlagCounts = React.useMemo(() => {
+    let clean = 0;
+    let flagged = 0;
+    for (const c of criteriaFiltered) {
+      if (c.redFlags.length > 0) flagged += 1;
+      else clean += 1;
+    }
+    return { clean, flagged };
+  }, [criteriaFiltered]);
+
+  const hasRequiredCriteria = (criteria.required_criteria || []).length > 0;
+
+  const mustPassCount = React.useMemo(() => {
+    if (!hasRequiredCriteria) return 0;
+    return criteriaFiltered.filter((c) => !c.knockoutFailed).length;
+  }, [criteriaFiltered, hasRequiredCriteria]);
+
   const filtered = React.useMemo(() => {
     let list =
       stagePreset === "shortlisted" ? baseFiltered : criteriaFiltered;
@@ -549,6 +630,36 @@ export function ScreeningWorkspace({
     }
     if (onlyUninvitedWa) {
       list = list.filter((c) => !c.whatsapp_invited_at);
+    }
+    if (onlyMustPass && hasRequiredCriteria) {
+      list = list.filter((c) => !c.knockoutFailed);
+    }
+    if (redFlagFilter === "clean") {
+      list = list.filter((c) => c.redFlags.length === 0);
+    } else if (redFlagFilter === "flagged") {
+      list = list.filter((c) => c.redFlags.length > 0);
+    }
+    if (dateFilter !== "all") {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const todayStart = start.getTime();
+      const cutoff =
+        dateFilter === "today"
+          ? todayStart
+          : dateFilter === "3d"
+            ? todayStart - 2 * 86_400_000
+            : todayStart - 6 * 86_400_000;
+      list = list.filter((c) => {
+        const ms = Date.parse(c.applied_at || c.tanggal_melamar || "");
+        return Number.isFinite(ms) && ms >= cutoff;
+      });
+    }
+    if (cityFilter !== "all") {
+      const targetCity = cityFilter.toLowerCase();
+      list = list.filter((c) => {
+        const candCity = (c.lokasi || "").split(",")[0]?.trim().toLowerCase();
+        return candCity === targetCity;
+      });
     }
     if (campusFilter !== "all") {
       list = list.filter(
@@ -592,6 +703,11 @@ export function ScreeningWorkspace({
 
     if (sortBy !== "score") {
       list = [...list].sort((a, b) => {
+        if (sortBy === "newest") {
+          const tb = Date.parse(b.applied_at || b.tanggal_melamar || "") || 0;
+          const ta = Date.parse(a.applied_at || a.tanggal_melamar || "") || 0;
+          return tb - ta;
+        }
         if (sortBy === "exp") {
           return (
             (Number(b.pengalaman_tahun) || 0) - (Number(a.pengalaman_tahun) || 0)
@@ -613,6 +729,11 @@ export function ScreeningWorkspace({
     stagePreset,
     onlyWithCv,
     onlyUninvitedWa,
+    onlyMustPass,
+    hasRequiredCriteria,
+    redFlagFilter,
+    dateFilter,
+    cityFilter,
     campusFilter,
     salaryFilter,
     skillFilter,
@@ -631,8 +752,12 @@ export function ScreeningWorkspace({
     minScoreThreshold,
     platformFilter,
     campusFilter,
+    cityFilter,
+    dateFilter,
     salaryFilter,
     skillFilter,
+    redFlagFilter,
+    onlyMustPass,
     onlyWithCv,
     onlyUninvitedWa,
     quickQuery,
@@ -656,8 +781,12 @@ export function ScreeningWorkspace({
     if (stagePreset !== "all") params.set("stage", stagePreset);
     if (platformFilter !== "all") params.set("platform", platformFilter);
     if (campusFilter !== "all") params.set("campus", campusFilter);
+    if (cityFilter !== "all") params.set("city", cityFilter);
+    if (dateFilter !== "all") params.set("date", dateFilter);
     if (salaryFilter !== "all") params.set("sal", salaryFilter);
     if (skillFilter !== "all") params.set("skill", skillFilter);
+    if (redFlagFilter !== "all") params.set("rf", redFlagFilter);
+    if (onlyMustPass) params.set("req", "1");
     if (sortBy !== "score") params.set("sort", sortBy);
     if (onlyWithCv) params.set("cv", "1");
     if (onlyUninvitedWa) params.set("unwa", "1");
@@ -678,8 +807,12 @@ export function ScreeningWorkspace({
     stagePreset,
     platformFilter,
     campusFilter,
+    cityFilter,
+    dateFilter,
     salaryFilter,
     skillFilter,
+    redFlagFilter,
+    onlyMustPass,
     sortBy,
     onlyWithCv,
     onlyUninvitedWa,
@@ -1285,11 +1418,51 @@ export function ScreeningWorkspace({
     setStagePreset("all");
     setPlatformFilter("all");
     setCampusFilter("all");
+    setCityFilter("all");
+    setDateFilter("all");
     setSalaryFilter("all");
     setSkillFilter("all");
+    setRedFlagFilter("all");
+    setOnlyMustPass(false);
     setOnlyWithCv(false);
     setOnlyUninvitedWa(false);
     setQuickQuery("");
+  }
+
+  async function handleRefreshCandidates() {
+    if (refreshingCandidates) return;
+    setRefreshingCandidates(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.id}/candidates`, {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data?.candidates)) {
+        showToast(data?.error || "Gagal menyegarkan daftar pelamar.", "error");
+        return;
+      }
+      const nextList = data.candidates as CandidateRecord[];
+      const prevIds = new Set(candidates.map((c) => c.id));
+      const newCount = nextList.filter((c) => !prevIds.has(c.id)).length;
+      const prevEnriched = candidates.filter((c) =>
+        Boolean(c.ai_summary?.trim())
+      ).length;
+      const nextEnriched = nextList.filter((c) =>
+        Boolean(c.ai_summary?.trim())
+      ).length;
+      setCandidates(nextList);
+      if (newCount > 0) {
+        showToast(`${newCount} pelamar baru masuk ke daftar.`, "success");
+      } else if (nextEnriched > prevEnriched) {
+        showToast("Hasil pembacaan AI CV pelamar berhasil diperbarui.", "success");
+      } else {
+        showToast("Daftar pelamar sudah paling baru.", "info");
+      }
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setRefreshingCandidates(false);
+    }
   }
 
   return (
@@ -1323,6 +1496,18 @@ export function ScreeningWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={refreshingCandidates}
+            title="Cek pelamar baru atau pembaruan hasil AI CV"
+            onClick={() => void handleRefreshCandidates()}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshingCandidates ? "animate-spin" : ""}`}
+            />
+            <span>Segarkan</span>
+          </Button>
           <Button
             variant={showCriteria ? "primary" : "secondary"}
             size="sm"
@@ -1492,6 +1677,9 @@ export function ScreeningWorkspace({
           saveStatus={criteriaSaveStatus}
           onRetrySave={() => void saveCriteriaNow(criteria)}
           onClose={() => setShowCriteria(false)}
+          jobId={job.id}
+          hasJobDescription={Boolean(job.description?.trim())}
+          onNotify={showToast}
         />
       )}
 
@@ -1725,7 +1913,29 @@ export function ScreeningWorkspace({
 
           {filtersOpen && (
             <div className="border-t border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5 last:rounded-b-xl">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <Select
+                  compact
+                  aria-label="Filter tanggal melamar"
+                  value={dateFilter}
+                  onChange={(e) =>
+                    setDateFilter(
+                      e.target.value as "all" | "today" | "3d" | "7d"
+                    )
+                  }
+                >
+                  <option value="all">Semua Tanggal Melamar</option>
+                  <option value="today">
+                    Masuk Hari Ini ({dateFilterCounts.today})
+                  </option>
+                  <option value="3d">
+                    3 Hari Terakhir ({dateFilterCounts.d3})
+                  </option>
+                  <option value="7d">
+                    7 Hari Terakhir ({dateFilterCounts.d7})
+                  </option>
+                </Select>
+
                 <Select
                   compact
                   aria-label="Filter platform"
@@ -1742,6 +1952,22 @@ export function ScreeningWorkspace({
                   <option value="apply_link">Form Lamaran</option>
                   <option value="manual_upload">Upload PDF</option>
                 </Select>
+
+                {detectedCities.length > 0 && (
+                  <Select
+                    compact
+                    aria-label="Filter domisili kota"
+                    value={cityFilter}
+                    onChange={(e) => setCityFilter(e.target.value)}
+                  >
+                    <option value="all">Semua Domisili</option>
+                    {detectedCities.map((city) => (
+                      <option key={city.name} value={city.name}>
+                        {city.name} ({city.count})
+                      </option>
+                    ))}
+                  </Select>
+                )}
 
                 {detectedCampuses.length > 0 && (
                   <Select
@@ -1841,6 +2067,52 @@ export function ScreeningWorkspace({
                     <MessageCircle className="h-3 w-3" />
                     <span>Belum Dihubungi WA ({uninvitedWaCount})</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRedFlagFilter((v) => (v === "clean" ? "all" : "clean"))
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      redFlagFilter === "clean"
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>Tanpa Red Flag ({redFlagCounts.clean})</span>
+                  </button>
+                  {redFlagCounts.flagged > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRedFlagFilter((v) =>
+                          v === "flagged" ? "all" : "flagged"
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                        redFlagFilter === "flagged"
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-white text-rose-700 border-rose-200 hover:bg-rose-50"
+                      }`}
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      <span>Ada Red Flag ({redFlagCounts.flagged})</span>
+                    </button>
+                  )}
+                  {hasRequiredCriteria && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyMustPass((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                        onlyMustPass
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                      }`}
+                    >
+                      <ListChecks className="h-3 w-3" />
+                      <span>Lolos Syarat Wajib ({mustPassCount})</span>
+                    </button>
+                  )}
                 </div>
 
                 {activeFilterCount > 0 && (
@@ -1858,6 +2130,56 @@ export function ScreeningWorkspace({
 
           {!filtersOpen && activeFilterCount > 0 && (
             <div className="border-t border-zinc-100 bg-zinc-50/40 px-3.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px] last:rounded-b-xl">
+              {dateFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setDateFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>
+                    {dateFilter === "today"
+                      ? "Masuk Hari Ini"
+                      : dateFilter === "3d"
+                        ? "3 Hari Terakhir"
+                        : "7 Hari Terakhir"}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {cityFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setCityFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>Kota: {cityFilter}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {redFlagFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setRedFlagFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>
+                    {redFlagFilter === "clean"
+                      ? "Tanpa Red Flag"
+                      : "Ada Red Flag"}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {onlyMustPass && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyMustPass(false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <span>Lolos Syarat Wajib</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
               {platformFilter !== "all" && (
                 <button
                   type="button"
@@ -2069,11 +2391,17 @@ export function ScreeningWorkspace({
                     value={sortBy}
                     onChange={(e) =>
                       setSortBy(
-                        e.target.value as "score" | "exp" | "salary" | "active"
+                        e.target.value as
+                          | "score"
+                          | "newest"
+                          | "exp"
+                          | "salary"
+                          | "active"
                       )
                     }
                   >
                     <option value="score">Urutkan: Skor Tertinggi</option>
+                    <option value="newest">Urutkan: Terbaru Melamar</option>
                     <option value="exp">Urutkan: Pengalaman Terlama</option>
                     <option value="salary">Urutkan: Gaji Terendah</option>
                     <option value="active">Urutkan: Paling Aktif</option>
@@ -2270,6 +2598,27 @@ export function ScreeningWorkspace({
                             className="text-zinc-500 shrink-0"
                           >
                             <Bookmark className="h-3.5 w-3.5" />
+                          </span>
+                        ) : null}
+                        {c.knockoutFailed ? (
+                          <span
+                            title={`Syarat wajib belum terpenuhi: ${(c.failedRequiredLabels || []).join(", ")}`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-rose-100 text-rose-800 border border-rose-200"
+                          >
+                            Gagal Wajib
+                          </span>
+                        ) : null}
+                        {Boolean(c.cv_file_path) &&
+                        ((c.ai_summary || "").includes("scan gambar") ||
+                          (!c.pengalaman_kerja &&
+                            !c.pendidikan &&
+                            !c.email &&
+                            !c.phone)) ? (
+                          <span
+                            title="Teks CV minim atau scan gambar, periksa lampiran PDF"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                          >
+                            Perlu cek CV
                           </span>
                         ) : null}
                         {c.redFlags.length > 0 && (

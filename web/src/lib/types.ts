@@ -59,6 +59,17 @@ export interface CustomRule {
   weight: number;
 }
 
+export type KnockoutCriterionKey =
+  | "edu"
+  | "location"
+  | "skill"
+  | "work"
+  | "exp_years"
+  | "salary"
+  | "age"
+  | "gender"
+  | "cert";
+
 export interface ScreeningCriteria {
   top_n: number;
   max_salary_rp: number;
@@ -82,6 +93,14 @@ export interface ScreeningCriteria {
   quality_filter: "Semua" | "ExpBidang1Thn" | "DetailedOnly";
   weights: ScreeningWeights;
   custom_rules: CustomRule[];
+  required_criteria?: KnockoutCriterionKey[];
+}
+
+export interface ScreeningPresetRecord {
+  id: string;
+  name: string;
+  criteria: Partial<ScreeningCriteria>;
+  created_at: string;
 }
 
 export interface ScreeningQuestion {
@@ -190,6 +209,8 @@ export interface WorkTypeInfo {
 export interface EvaluationReason {
   passed: boolean;
   text: string;
+  required?: boolean;
+  criterionKey?: KnockoutCriterionKey;
 }
 
 export interface ScoredCandidate extends CandidateRecord {
@@ -200,6 +221,8 @@ export interface ScoredCandidate extends CandidateRecord {
   allPassed: boolean;
   maxPoints: number;
   notesCount?: number;
+  knockoutFailed?: boolean;
+  failedRequiredLabels?: string[];
 }
 
 export interface CandidateNote {

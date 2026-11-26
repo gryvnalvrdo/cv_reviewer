@@ -300,9 +300,11 @@ export function PublicApplyForm({
           data?.error ||
             (res.status === 413
               ? "Ukuran file CV sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil."
-              : res.status === 504
-                ? "Waktu pemrosesan CV habis. Silakan coba kirim ulang."
-                : `Gagal mengirim lamaran (HTTP ${res.status}). Silakan coba lagi.`)
+              : res.status === 429 || res.status === 403
+                ? "Terlalu banyak percobaan pengiriman dari jaringan ini. Silakan tunggu beberapa menit lalu coba lagi."
+                : res.status === 504
+                  ? "Waktu pemrosesan CV habis. Silakan coba kirim ulang."
+                  : `Gagal mengirim lamaran (HTTP ${res.status}). Silakan coba lagi.`)
         );
         return;
       }

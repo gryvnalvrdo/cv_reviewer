@@ -131,6 +131,29 @@ describe("scoring parity", () => {
     });
     assert.equal(ranked.filtered[0].id, "strong");
   });
+
+  it("evaluates required_criteria knockout status without breaking weighted scores", () => {
+    const crit = mergeCriteria({
+      location_keywords: ["Makassar"],
+      skill_keywords: ["Excel"],
+      required_criteria: ["location"],
+    });
+
+    const remoteCand = makeCandidate({
+      id: "remote",
+      lokasi: "Jakarta Selatan",
+      preferensi_kerja: "Jakarta",
+    });
+    const localCand = makeCandidate({ id: "local" });
+
+    const remoteEval = evaluateCandidate(remoteCand, crit);
+    const localEval = evaluateCandidate(localCand, crit);
+
+    assert.equal(remoteEval.knockoutFailed, true);
+    assert.deepEqual(remoteEval.failedRequiredLabels, ["Lokasi"]);
+    assert.equal(localEval.knockoutFailed, false);
+    assert.deepEqual(localEval.failedRequiredLabels, []);
+  });
 });
 
 describe("normalization, red-flags & security", () => {

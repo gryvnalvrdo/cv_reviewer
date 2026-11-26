@@ -8,6 +8,7 @@ interface ParsedReason {
   label: string;
   detail: string;
   passed: boolean;
+  required: boolean;
 }
 
 function formatCriterionLabel(rawLabel: string): string {
@@ -36,6 +37,7 @@ function parseReasonItem(reason: EvaluationReason): ParsedReason {
       label: formatCriterionLabel(rawLabel),
       detail,
       passed: reason.passed,
+      required: Boolean(reason.required),
     };
   }
 
@@ -46,6 +48,7 @@ function parseReasonItem(reason: EvaluationReason): ParsedReason {
         label: prefix.trim(),
         detail: body.slice(prefix.length).trim(),
         passed: reason.passed,
+        required: Boolean(reason.required),
       };
     }
   }
@@ -55,6 +58,7 @@ function parseReasonItem(reason: EvaluationReason): ParsedReason {
     label: body,
     detail: "",
     passed: reason.passed,
+    required: Boolean(reason.required),
   };
 }
 
@@ -69,7 +73,10 @@ export function CriteriaEvaluationCard({
 
   const passedCount = reasons.filter((r) => r.passed).length;
   const sorted = [...reasons]
-    .sort((a, b) => Number(a.passed) - Number(b.passed))
+    .sort((a, b) => {
+      if (a.passed !== b.passed) return Number(a.passed) - Number(b.passed);
+      return Number(Boolean(b.required)) - Number(Boolean(a.required));
+    })
     .map(parseReasonItem);
 
   const badgeClass =
@@ -114,11 +121,22 @@ export function CriteriaEvaluationCard({
               )}
               <div className="min-w-0 space-y-0.5">
                 <div
-                  className={`text-xs font-semibold leading-snug ${
+                  className={`flex flex-wrap items-center gap-1.5 text-xs font-semibold leading-snug ${
                     item.passed ? "text-zinc-900" : "text-rose-900"
                   }`}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {item.required ? (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        item.passed
+                          ? "bg-zinc-200/80 text-zinc-700"
+                          : "bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      Wajib
+                    </span>
+                  ) : null}
                 </div>
                 {item.detail ? (
                   <div
