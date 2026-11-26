@@ -2,14 +2,17 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
   Award,
   BadgeCheck,
   Briefcase,
   Building2,
   ClipboardCheck,
   Compass,
+  FileText,
   GraduationCap,
   Languages,
+  RefreshCw,
   User,
   Users,
   Wrench,
@@ -19,17 +22,21 @@ import { HighlightText } from "@/components/ui/HighlightText";
 import { cn } from "@/lib/cn";
 import {
   cleanDisplayText,
+  isDeterministicFallbackSummary,
+  isSuspiciousCandidateName,
   localizeScrapedTerms,
   resolveCleanEducationField,
 } from "@/lib/format";
 import {
   cleanAboutText,
+  computeTotalTimelineDurationLabel,
   hasEnglishProfileContent,
   parseDescriptionLines,
   parseHrQaItems,
   parseSkillChips,
   parseTimelineEntries,
   parseWorkPreferences,
+  splitEmbeddedExperienceFromEducation,
   type DescriptionBlock,
 } from "@/lib/profile-sections";
 import { splitHighlightSegments } from "@/lib/scoring";
@@ -53,6 +60,25 @@ function DescriptionBlocksView({
               className="text-[11px] font-semibold text-zinc-900 pt-1.5 first:pt-0"
             >
               <HighlightText text={block.text} keywords={keywords} />
+            </div>
+          );
+        }
+        if (block.type === "tags") {
+          return (
+            <div key={idx} className="pt-1 space-y-1.5">
+              <div className="text-[11px] font-semibold text-zinc-600">
+                {block.label}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {block.items.map((item, tIdx) => (
+                  <span
+                    key={`${item}-${tIdx}`}
+                    className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700"
+                  >
+                    <HighlightText text={item} keywords={keywords} />
+                  </span>
+                ))}
+              </div>
             </div>
           );
         }
@@ -94,6 +120,7 @@ function TimelineSectionCard({
   headerMeta,
   rawText,
   keywords,
+  mode = "generic",
   subtitleIcon = "building",
   compact = false,
 }: {
@@ -102,21 +129,33 @@ function TimelineSectionCard({
   headerMeta?: string;
   rawText: string;
   keywords: string[];
-  subtitleIcon?: "building" | "badge";
+  mode?: "work" | "education" | "generic";
+  subtitleIcon?: "building" | "badge" | "graduation";
   compact?: boolean;
 }) {
-  const entries = React.useMemo(() => parseTimelineEntries(rawText), [rawText]);
+  const entries = React.useMemo(
+    () => parseTimelineEntries(rawText, { mode }),
+    [rawText, mode]
+  );
+  const promoteActionBullets = mode === "work";
   const fallbackBlocks = React.useMemo(
     () =>
       entries.length === 0
-        ? parseDescriptionLines(cleanDisplayText(rawText).split("\n"))
+        ? parseDescriptionLines(cleanDisplayText(rawText).split("\n"), {
+            promoteActionBullets,
+          })
         : [],
-    [entries.length, rawText]
+    [entries.length, rawText, promoteActionBullets]
   );
 
   if (!cleanDisplayText(rawText)) return null;
 
-  const SubtitleIcon = subtitleIcon === "badge" ? BadgeCheck : Building2;
+  const SubtitleIcon =
+    subtitleIcon === "badge"
+      ? BadgeCheck
+      : subtitleIcon === "graduation"
+        ? GraduationCap
+        : Building2;
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
@@ -150,7 +189,9 @@ function TimelineSectionCard({
         {entries.length > 0 ? (
           <div className={compact ? "space-y-4" : "space-y-5"}>
             {entries.map((entry, idx) => {
-              const descBlocks = parseDescriptionLines(entry.descriptionLines);
+              const descBlocks = parseDescriptionLines(entry.descriptionLines, {
+                promoteActionBullets,
+              });
               const isHighlightedNode = idx === 0 || entry.isCurrent;
               return (
                 <div
@@ -179,8 +220,13 @@ function TimelineSectionCard({
                       <HighlightText text={entry.title} keywords={keywords} />
                     </h4>
 
-                    {(entry.period || entry.duration) && (
+                    {(entry.period || entry.duration || entry.metaBadge) && (
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {entry.metaBadge ? (
+                          <span className="font-mono-num text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md px-2 py-0.5 whitespace-nowrap">
+                            {entry.metaBadge}
+                          </span>
+                        ) : null}
                         {entry.period ? (
                           <span
                             className={cn(
@@ -244,12 +290,18 @@ export function ProfileSectionsView({
   highlightKeywords,
   onTranslateProfile,
   translatingProfile = false,
+  onReparseCv,
+  reparsingCv = false,
+  onOpenCvTab,
   compact = false,
 }: {
   candidate: ScoredCandidate;
   highlightKeywords: string[];
   onTranslateProfile?: () => Promise<void>;
   translatingProfile?: boolean;
+  onReparseCv?: () => Promise<void>;
+  reparsingCv?: boolean;
+  onOpenCvTab?: () => void;
   compact?: boolean;
 }) {
   const hrQaItems = React.useMemo(
@@ -269,30 +321,57 @@ export function ProfileSectionsView({
     [candidate.preferensi_kerja]
   );
 
-  const expSource = cleanDisplayText(
+  const rawExpSource = cleanDisplayText(
     candidate.pengalaman_kerja || candidate.tabel_pengalaman
   );
-  const eduSource = cleanDisplayText(resolveCleanEducationField(candidate));
+  const rawEduSource = cleanDisplayText(resolveCleanEducationField(candidate));
+
+  const {
+    education: eduSource,
+    experience: expSource,
+    wasUntangled,
+  } = React.useMemo(
+    () => splitEmbeddedExperienceFromEducation(rawEduSource, rawExpSource),
+    [rawEduSource, rawExpSource]
+  );
+
+  const workEntries = React.useMemo(
+    () => parseTimelineEntries(expSource, { mode: "work" }),
+    [expSource]
+  );
+  const eduEntries = React.useMemo(
+    () => parseTimelineEntries(eduSource, { mode: "education" }),
+    [eduSource]
+  );
+
   const totalExpBadge = localizeScrapedTerms(
     (candidate.pengalaman_raw || "").trim() ||
-      (candidate.pengalaman_tahun ? `${candidate.pengalaman_tahun} thn` : "")
+      (candidate.pengalaman_tahun
+        ? `${candidate.pengalaman_tahun} thn`
+        : computeTotalTimelineDurationLabel(workEntries))
   );
 
   const showTranslatePrompt =
     Boolean(onTranslateProfile) &&
     hasEnglishProfileContent([
       candidate.tentang_saya,
-      candidate.pengalaman_kerja,
-      candidate.tabel_pengalaman,
-      candidate.pendidikan,
-      candidate.tabel_pendidikan,
+      expSource,
+      eduSource,
       candidate.sertifikat,
       candidate.organisasi,
       candidate.informasi_tambahan,
       candidate.ai_summary,
     ]);
 
-  const quickFacts = [
+  const showReparseBanner =
+    Boolean(candidate.cv_file_path) &&
+    Boolean(onReparseCv) &&
+    (wasUntangled ||
+      isSuspiciousCandidateName(candidate.nama) ||
+      isDeterministicFallbackSummary(candidate.ai_summary) ||
+      (!expSource && !eduSource));
+
+  const baseQuickFacts = [
     {
       label: "Domisili",
       value: candidate.lokasi
@@ -322,8 +401,58 @@ export function ProfileSectionsView({
     },
   ].filter((item) => item.value.length > 0);
 
+  if (baseQuickFacts.length < 4 && eduEntries[0]) {
+    const eduSummary = [eduEntries[0].title, eduEntries[0].metaBadge]
+      .filter(Boolean)
+      .join(" · ");
+    if (eduSummary) {
+      baseQuickFacts.push({
+        label: "Pendidikan Terakhir",
+        value: eduSummary,
+      });
+    }
+  }
+
+  const quickFactsGridCols = compact
+    ? "grid-cols-2"
+    : baseQuickFacts.length === 1
+      ? "grid-cols-1"
+      : baseQuickFacts.length === 2
+        ? "grid-cols-2"
+        : baseQuickFacts.length === 3
+          ? "grid-cols-2 sm:grid-cols-3"
+          : "grid-cols-2 sm:grid-cols-4";
+
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
+      {showReparseBanner && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-amber-900 min-w-0">
+            <AlertCircle className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+            <span>
+              Beberapa bagian dari file CV belum terbaca optimal.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenCvTab && (
+              <Button variant="secondary" size="sm" onClick={onOpenCvTab}>
+                <FileText className="h-3.5 w-3.5" />
+                <span>Lihat CV Asli</span>
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              loading={reparsingCv}
+              onClick={onReparseCv}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Baca Ulang CV</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {showTranslatePrompt && (
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-zinc-700 min-w-0">
@@ -342,14 +471,9 @@ export function ProfileSectionsView({
         </div>
       )}
 
-      {quickFacts.length > 0 && (
-        <div
-          className={cn(
-            "grid grid-cols-2 gap-2",
-            !compact && "sm:grid-cols-4"
-          )}
-        >
-          {quickFacts.map((fact) => (
+      {baseQuickFacts.length > 0 && (
+        <div className={cn("grid gap-2", quickFactsGridCols)}>
+          {baseQuickFacts.map((fact) => (
             <div
               key={fact.label}
               className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-2.5 space-y-0.5"
@@ -438,6 +562,7 @@ export function ProfileSectionsView({
         headerMeta={totalExpBadge || undefined}
         rawText={expSource}
         keywords={highlightKeywords}
+        mode="work"
         subtitleIcon="building"
         compact={compact}
       />
@@ -447,7 +572,8 @@ export function ProfileSectionsView({
         icon={GraduationCap}
         rawText={eduSource}
         keywords={highlightKeywords}
-        subtitleIcon="building"
+        mode="education"
+        subtitleIcon="graduation"
         compact={compact}
       />
 
@@ -456,6 +582,7 @@ export function ProfileSectionsView({
         icon={Award}
         rawText={cleanDisplayText(candidate.sertifikat)}
         keywords={highlightKeywords}
+        mode="generic"
         subtitleIcon="badge"
         compact={compact}
       />
@@ -465,6 +592,7 @@ export function ProfileSectionsView({
         icon={Users}
         rawText={cleanDisplayText(candidate.organisasi)}
         keywords={highlightKeywords}
+        mode="work"
         subtitleIcon="badge"
         compact={compact}
       />

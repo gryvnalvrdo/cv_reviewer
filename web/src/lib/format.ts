@@ -9,6 +9,8 @@ const SCRAPED_TERM_RULES: Array<[RegExp, string]> = [
   [/\bJuly\b/gi, "Juli"],
   [/\bAugust\b/gi, "Agustus"],
   [/\bAug\b/gi, "Agt"],
+  [/\bSeptember\b/gi, "September"],
+  [/\bSept\b/gi, "Sep"],
   [/\bOctober\b/gi, "Oktober"],
   [/\bOct\b/gi, "Okt"],
   [/\bDecember\b/gi, "Desember"],
@@ -113,20 +115,38 @@ export function extractCleanRole(
         ln.length > 2 &&
         !/^Rp\.?\s*[\d.,]/i.test(ln) &&
         !/^\d+(?:[.,]\d+)?\s*(?:tahun|thn|bulan|bln)\b/i.test(ln) &&
-        !/^(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Okt|Oct|Nov|Des|Dec)['’]?\d{2,4}/i.test(
+        !/^(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\d{2,4}/i.test(
           ln
         ) &&
         !/^\d{4}\s*[-/]\s*(\d{4}|sekarang|present|kini)/i.test(ln)
     );
 
-  const firstRole = localizeScrapedTerms(
-    (lines[0] || "").replace(/\s*\.{2,}$/, "").trim()
+  const nonIntroLine = lines.find(
+    (ln) =>
+      ln.length <= 80 &&
+      !/^(?:lulusan|saya|mahasiswa|berpengalaman|memiliki|tertarik)\b/i.test(ln)
   );
+  const candidateRole = nonIntroLine || lines[0] || "";
+  const localized = localizeScrapedTerms(
+    candidateRole.replace(/\s*\.{2,}$/, "").trim()
+  );
+  const firstRole = trimDisplayWords(localized, 75);
   const exp = localizeScrapedTerms((c.pengalaman_raw || "").trim());
   if (firstRole && exp && !firstRole.toLowerCase().includes(exp.toLowerCase())) {
     return `${firstRole} · ${exp}`;
   }
   return firstRole || exp || "Pengalaman belum diisi";
+}
+
+function trimDisplayWords(text: string, maxLen: number): string {
+  const clean = text.trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  if (lastSpace > Math.floor(maxLen * 0.55)) {
+    return sliced.slice(0, lastSpace).trimEnd();
+  }
+  return sliced.trimEnd();
 }
 
 export function extractCleanEducation(
@@ -135,9 +155,16 @@ export function extractCleanEducation(
   const cleaned = cleanDisplayText(c.tabel_pendidikan || c.pendidikan);
   const first = cleaned
     .split("\n")
-    .map((s) => localizeScrapedTerms(s.replace(/\s*\.{2,}$/, "").trim()))
+    .map((s) =>
+      localizeScrapedTerms(s.replace(/\s*\.{2,}$/, "").trim())
+        .replace(
+          /\s+(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\s*(?:\d{2,4})?\s*[-\u2013\u2014]?\s*(?:(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\s*(?:\d{2,4})?|\d{4}|Sekarang|Present)?$/i,
+          ""
+        )
+        .trim()
+    )
     .find(Boolean);
-  return (first || "Pendidikan belum diisi").slice(0, 160);
+  return trimDisplayWords(first || "Pendidikan belum diisi", 120);
 }
 
 export function buildCandidateMetaLine(
@@ -189,4 +216,266 @@ export function extractCampusName(
   }
 
   return "";
+}
+
+export type CvSectionKey =
+  | "header"
+  | "contact"
+  | "summary"
+  | "skills"
+  | "experience"
+  | "projects"
+  | "education"
+  | "certificates"
+  | "organizations"
+  | "languages"
+  | "misc";
+
+const CV_SECTION_HEADINGS: Array<[CvSectionKey, RegExp]> = [
+  [
+    "contact",
+    /^(?:contact(?: info| information| details)?|personal(?: info| information| data| details)?|kontak|informasi kontak|data pribadi|data diri|biodata|media sosial|social media)$/i,
+  ],
+  [
+    "summary",
+    /^(?:professional summary|career summary|summary|profile|about(?: me)?|career objective|objective|ringkasan(?: profil| karier)?|tentang saya|profil(?: singkat)?|deskripsi diri|tentang)$/i,
+  ],
+  [
+    "skills",
+    /^(?:technical skills|hard skills?|soft skills?|skills?(?:\s*(?:&|dan|\/)\s*(?:competencies|tools|expertise))?|core competencies|competencies|keahlian(?:\s*(?:&|dan|\/)\s*keterampilan)?|kemampuan|keterampilan)$/i,
+  ],
+  [
+    "organizations",
+    /^(?:organizational experience|organizations?|volunteer(?:ing)?|leadership(?: experience)?|extracurriculars?|pengalaman\s+organisasi(?:\s*(?:&|dan|\/)\s*kepanitiaan)?|organisasi(?:\s*(?:&|dan|\/)\s*kepanitiaan)?|kepanitiaan|relawan)$/i,
+  ],
+  [
+    "experience",
+    /^(?:work experience|professional experience|internship experience|experience|employment(?: history)?|pengalaman\s+kerja(?:\s*(?:&|dan|\/)\s*magang)?|pengalaman\s+magang|pengalaman\s+profesional|pengalaman|riwayat\s+(?:pekerjaan|kerja|pengalaman)|magang|internship)$/i,
+  ],
+  [
+    "projects",
+    /^(?:projects?|key projects?|selected projects?|portfolio|proyek|portofolio)$/i,
+  ],
+  [
+    "education",
+    /^(?:educational background|education|academic background|academics|pendidikan(?:\s+formal)?|riwayat\s+pendidikan|latar belakang pendidikan)$/i,
+  ],
+  [
+    "certificates",
+    /^(?:certifications?|certificates?|training|licenses?(?:\s*(?:&|dan|\/)\s*certifications?)?|awards?|achievements?|sertifikat|sertifikasi|pelatihan|kursus(?:\s*(?:&|dan|\/)\s*pelatihan)?|prestasi|penghargaan)$/i,
+  ],
+  [
+    "languages",
+    /^(?:languages?|language proficiency|bahasa|kemampuan bahasa)$/i,
+  ],
+  ["misc", /^(?:hobbies|interests?|references?|hobi|minat|referensi)$/i],
+];
+
+const FUZZY_HEADING_TOKENS: Array<[string, CvSectionKey]> = [
+  ["languages", "languages"],
+  ["language", "languages"],
+  ["bahasa", "languages"],
+  ["education", "education"],
+  ["educational", "education"],
+  ["pendidikan", "education"],
+  ["experience", "experience"],
+  ["pengalaman", "experience"],
+  ["internship", "experience"],
+  ["skills", "skills"],
+  ["keahlian", "skills"],
+  ["kemampuan", "skills"],
+  ["keterampilan", "skills"],
+  ["competencies", "skills"],
+  ["contact", "contact"],
+  ["kontak", "contact"],
+  ["biodata", "contact"],
+  ["profile", "summary"],
+  ["summary", "summary"],
+  ["objective", "summary"],
+  ["ringkasan", "summary"],
+  ["tentangsaya", "summary"],
+  ["certificates", "certificates"],
+  ["certifications", "certificates"],
+  ["sertifikat", "certificates"],
+  ["sertifikasi", "certificates"],
+  ["pelatihan", "certificates"],
+  ["organizations", "organizations"],
+  ["organisasi", "organizations"],
+  ["projects", "projects"],
+  ["portfolio", "projects"],
+  ["portofolio", "projects"],
+  ["curriculumvitae", "contact"],
+  ["hobbies", "misc"],
+  ["references", "misc"],
+];
+
+const CV_KNOWN_CITY_LOWER = new Set([
+  "makassar",
+  "jakarta",
+  "jakarta selatan",
+  "jakarta barat",
+  "jakarta timur",
+  "jakarta utara",
+  "jakarta pusat",
+  "surabaya",
+  "bandung",
+  "medan",
+  "semarang",
+  "yogyakarta",
+  "tangerang",
+  "tangerang selatan",
+  "bekasi",
+  "depok",
+  "bogor",
+  "palembang",
+  "balikpapan",
+  "samarinda",
+  "manado",
+  "denpasar",
+  "malang",
+  "batam",
+  "solo",
+  "surakarta",
+  "pontianak",
+  "banjarmasin",
+  "pekanbaru",
+  "padang",
+  "lampung",
+  "gowa",
+  "maros",
+]);
+
+function levenshteinDist(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+function normalizeHeadingProbe(line: string): string {
+  const stripped = line
+    .replace(/^[\u2022\u25CF\u25CB\-*|#:.\s\d]+/, "")
+    .replace(/[:.\s|*\-_]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!stripped) return "";
+  const tokens = stripped.split(" ");
+  if (
+    tokens.length >= 4 &&
+    tokens.every((t) => t.length === 1 && /[A-Za-z]/.test(t))
+  ) {
+    return tokens.join("");
+  }
+  return stripped;
+}
+
+export function matchCvSectionHeading(line: string): CvSectionKey | null {
+  const normalized = normalizeHeadingProbe(line);
+  if (!normalized || normalized.length > 52) return null;
+
+  for (const [key, pattern] of CV_SECTION_HEADINGS) {
+    if (pattern.test(normalized)) {
+      return key;
+    }
+  }
+
+  const isMostlyAlphaHeading =
+    /^[A-Za-z\s/&]+$/.test(normalized) &&
+    normalized.split(/\s+/).length <= 3 &&
+    normalized === normalized.toUpperCase();
+  const hasKernedSplit =
+    normalized.split(/\s+/).length === 2 &&
+    normalized.split(/\s+/)[1].length === 1 &&
+    normalized.split(/\s+/)[0].length >= 4;
+
+  if (isMostlyAlphaHeading || hasKernedSplit) {
+    const compact = normalized.toLowerCase().replace(/[^a-z]/g, "");
+    if (compact.length >= 5 && compact.length <= 20) {
+      for (const [token, sectionKey] of FUZZY_HEADING_TOKENS) {
+        const maxDist = token.length <= 6 ? 1 : 2;
+        if (Math.abs(compact.length - token.length) <= maxDist) {
+          if (levenshteinDist(compact, token) <= maxDist) {
+            return sectionKey;
+          }
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export function isSuspiciousCandidateName(
+  rawName: string | null | undefined
+): boolean {
+  const name = (rawName || "").trim();
+  if (!name || name.length < 2 || name.length > 90) return true;
+  if (/[@\d:/\\|]/.test(name)) return true;
+  if (
+    /^(?:pelamar tanpa nama|untitled|document|cv|resume|curriculum vitae|daftar riwayat hidup|my cv|my resume)$/i.test(
+      name
+    )
+  ) {
+    return true;
+  }
+  if (matchCvSectionHeading(name) !== null) return true;
+
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 7) return true;
+
+  if (
+    words.length === 2 &&
+    words[0].length >= 4 &&
+    words[1].length === 1 &&
+    name === name.toUpperCase() &&
+    !/\.$/.test(words[1])
+  ) {
+    return true;
+  }
+
+  if (
+    /^(?:bahasa|english|indonesia|native|fluent|active|passive|aktif|pasif|fresh graduate|internship|admin|staff|manager|supervisor|pt\.?|cv\.?|ud\.?|universitas|institut|politeknik|sekolah|unit pelaksana|program studi|mata kuliah|ipk|gpa)/i.test(
+      name
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(?:lulusan|memiliki|berpengalaman|menginput|melakukan|mengelola|bertanggung|kandidat|pelamar|perusahaan|akuntansi|psikologi|informatika)\b/i.test(
+      name
+    )
+  ) {
+    return true;
+  }
+
+  if (CV_KNOWN_CITY_LOWER.has(name.toLowerCase())) return true;
+
+  return false;
+}
+
+export function isDeterministicFallbackSummary(
+  summary: string | null | undefined
+): boolean {
+  const clean = (summary || "").trim();
+  if (!clean) return true;
+  if (
+    clean.startsWith("CV terbaca oleh sistem dari dokumen") ||
+    clean.startsWith("Dokumen berupa scan gambar tanpa teks")
+  ) {
+    return true;
+  }
+  return /^(?:Pendidikan:\s|Pengalaman sekitar\s|Keahlian utama:\s)/.test(
+    clean
+  );
 }

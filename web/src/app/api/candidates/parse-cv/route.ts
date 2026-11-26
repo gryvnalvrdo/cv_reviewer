@@ -14,6 +14,8 @@ import { createClient } from "@/lib/supabase/server";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
+export const maxDuration = 60;
+
 const PlatformEnum = z.enum([
   "glints",
   "jobstreet",

@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
-import { extractQuickCvPreview, parseCvDocument } from "@/lib/ai-cv-parser";
+import {
+  extractQuickCvPreview,
+  isDeterministicFallbackSummary,
+  isSuspiciousCandidateName,
+  parseCvDocument,
+} from "@/lib/ai-cv-parser";
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import {
@@ -189,7 +194,7 @@ async function handleQuickCvUpload(params: {
   if (candidateId && summary.merged > 0) {
     const { data: existingRow } = await admin
       .from("candidates")
-      .select("cv_file_path, ai_summary")
+      .select("cv_file_path, ai_summary, nama")
       .eq("id", candidateId)
       .maybeSingle();
     if (
@@ -198,9 +203,10 @@ async function handleQuickCvUpload(params: {
     ) {
       await removeStorageFileQuietly(admin, cvFilePath);
     }
-    shouldEnrichAi = !(
-      existingRow?.ai_summary && existingRow.ai_summary.trim().length > 0
-    );
+    shouldEnrichAi =
+      !existingRow?.ai_summary?.trim() ||
+      isDeterministicFallbackSummary(existingRow.ai_summary) ||
+      isSuspiciousCandidateName(existingRow.nama);
   }
 
   if (candidateId) {
@@ -222,14 +228,17 @@ async function handleQuickCvUpload(params: {
               enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
             const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
             const cleanPhone = normalizePhone(enriched.phone);
+            const cleanName = !isSuspiciousCandidateName(enriched.nama)
+              ? enriched.nama
+              : parsedCv.nama;
             await admin
               .from("candidates")
               .update({
-                nama: enriched.nama || parsedCv.nama,
+                nama: cleanName,
                 email: enriched.email || parsedCv.email,
                 phone: cleanPhone || normalizePhone(parsedCv.phone),
                 usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
-                gender: enriched.gender || parsedCv.gender,
+                gender: enriched.gender,
                 lokasi: enriched.lokasi || parsedCv.lokasi,
                 gaji_raw: gajiRaw,
                 gaji_rp: parseSalaryRp(gajiRaw),

@@ -38,7 +38,10 @@ import {
   PLATFORM_META,
   REJECT_REASONS,
 } from "@/lib/constants";
-import { localizeScrapedTerms } from "@/lib/format";
+import {
+  isSuspiciousCandidateName,
+  localizeScrapedTerms,
+} from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
   buildIcsContent,
@@ -1216,6 +1219,28 @@ export function CandidateDrawer({
                 ) : null}
               </div>
 
+              {isSuspiciousCandidateName(candidate.nama) && (
+                <form
+                  onSubmit={handleSaveQuickCvInfo}
+                  className="flex items-center gap-2 pt-1 border-t border-zinc-100"
+                >
+                  <Input
+                    compact
+                    value={quickNameDraft}
+                    onChange={(e) => setQuickNameDraft(e.target.value)}
+                    placeholder="Koreksi nama lengkap sesuai CV..."
+                  />
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    size="sm"
+                    loading={savingQuickCvInfo}
+                  >
+                    Simpan Nama
+                  </Button>
+                </form>
+              )}
+
               <div className="flex items-center gap-2 pt-1 border-t border-zinc-100">
                 <Input
                   compact
@@ -1314,6 +1339,9 @@ export function CandidateDrawer({
               highlightKeywords={highlightKeywords}
               onTranslateProfile={handleTranslateProfile}
               translatingProfile={translatingProfile}
+              onReparseCv={handleReparseCv}
+              reparsingCv={reparsingCv}
+              onOpenCvTab={() => setTab("cv")}
             />
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">
@@ -1425,7 +1453,7 @@ export function CandidateDrawer({
                 </div>
                 {(!candidate.phone?.trim() ||
                   (candidate.ai_summary || "").includes("scan gambar") ||
-                  candidate.nama.toLowerCase().startsWith("pelamar")) && (
+                  isSuspiciousCandidateName(candidate.nama)) && (
                   <form
                     onSubmit={handleSaveQuickCvInfo}
                     className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2"

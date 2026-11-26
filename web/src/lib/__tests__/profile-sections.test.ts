@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { deterministicFallbackFromText } from "../ai-cv-parser";
+import {
+  deterministicFallbackFromText,
+  isSuspiciousCandidateName,
+} from "../ai-cv-parser";
 import { resolveCleanEducationField } from "../format";
 import {
   cleanAboutText,
+  computeTotalTimelineDurationLabel,
   hasEnglishProfileContent,
   localizeScrapedTerms,
   parseDescriptionLines,
@@ -11,6 +15,7 @@ import {
   parseSkillChips,
   parseTimelineEntries,
   parseWorkPreferences,
+  splitEmbeddedExperienceFromEducation,
 } from "../profile-sections";
 
 describe("profile sections parser", () => {
@@ -306,5 +311,145 @@ Melaksanakan kegiatan administrasi proyek dan pelaporan lapangan.
     assert.doesNotMatch(parsed.tentang_saya, /PT Kota Cloud/i);
     assert.doesNotMatch(parsed.tentang_saya, /Backend Engineer/i);
     assert.match(parsed.pengalaman_kerja, /PT Kota Cloud Indonesia/i);
+  });
+
+  it("handles two-column PDFs with kerned headings, false gender phrases, and PENGALAMAN KERJA/MAGANG", () => {
+    const weirdPdfText = `
+LANGUAGS E
+Bahasa Indonesia (Aktif)
+Bahasa Inggris (Pasif)
+
+NURUL HIKMAH
+Makassar · 0812-3456-7890 · nurul.hikmah@example.com
+Lulusan S1 Psikologi Universitas Negeri Makassar dengan pengalaman magang dan kerja di bidang administrasi dan HRD.
+
+PENGALAMAN ORGANISASI
+Unit Pelaksana Teknis Daerah Perlindungan Perempuan dan Anak- Makassar Feb 2024 - Jul 2024
+Anggota Divisi Pendampingan
+
+PENDIDIKAN
+UNIVERSITAS NEGERI MAKASSAR Aug 2021- Dec 2025
+Program Studi Psikologi | IPK 3.45/4.00
+Mata Kuliah Relevan: Metode Wawancara, Metode Observasi, Psikologi Industri dan Organisasi, Pengukuran Kepribadian Proyektif, Analisis Jabatan, Psikologi Konseling dan Psikologi Konsumen
+
+PENGALAMAN KERJA/MAGANG
+PT MAHAMERU MITRA MAKMUR- Makassar Jul 2026 - Sept 2026
+Admin
+Menginput 100+ data suplai depo berdasarkan dokumen administrasi yang tersedia.
+Menginput 50+ data suplai kontainer setiap bulan ke dalam sistem.
+Memverifikasi data Purchase Order (PO) melalui email dan sistem pelanggan, termasuk Indomaret,
+Hero,
+Alfamidi, Alfamart, Lotte Mart, dan Lotte Shopping.
+
+PT Trans Kalla Makassar Aug 2025 - Sep 2025
+Internship Department HR dan GA
+Melakukan screening 200+ CV kandidat berdasarkan kualifikasi dan persyaratan posisi yang dilamar.
+Melaksanakan tes psikologi terhadap 50+ kandidat dalam proses rekrutmen dan seleksi karyawan.
+`;
+
+    const parsed = deterministicFallbackFromText(weirdPdfText, "CV_Nurul.pdf");
+    assert.equal(parsed.nama, "NURUL HIKMAH");
+    assert.equal(parsed.gender, "");
+    assert.equal(parsed.lokasi, "Makassar");
+    assert.match(parsed.pendidikan, /UNIVERSITAS NEGERI MAKASSAR/i);
+    assert.match(parsed.pendidikan, /IPK 3\.45\/4\.00/);
+    assert.doesNotMatch(parsed.pendidikan, /PENGALAMAN KERJA/i);
+    assert.doesNotMatch(parsed.pendidikan, /PT MAHAMERU/i);
+    assert.match(parsed.pengalaman_kerja, /PT MAHAMERU MITRA MAKMUR/i);
+    assert.match(parsed.pengalaman_kerja, /PT Trans Kalla Makassar/i);
+    assert.match(parsed.organisasi, /Perlindungan Perempuan dan Anak/i);
+    assert.doesNotMatch(parsed.pengalaman_raw, /0\.\d+ thn/);
+  });
+
+  it("untangles embedded experience from polluted education and parses trailing-date PDF work & education cards", () => {
+    const legacyPollutedEdu = `
+UNIVERSITAS NEGERI MAKASSAR Aug 2021- Dec 2025
+Program Studi Psikologi | IPK 3.45/4.00
+Mata Kuliah Relevan: Metode Wawancara, Metode Observasi, Psikologi Industri dan Organisasi
+PENGALAMAN KERJA/MAGANG
+PT MAHAMERU MITRA MAKMUR- Makassar Jul 2026 - Sept 2026
+Admin
+Menginput 100+ data suplai depo berdasarkan dokumen administrasi yang tersedia.
+Memverifikasi data Purchase Order (PO) melalui email dan sistem pelanggan, termasuk Indomaret,
+Hero,
+Alfamidi, Alfamart, Lotte Mart, dan Lotte Shopping.
+PT Trans Kalla Makassar Aug 2025 - Sep 2025
+Internship Department HR dan GA
+Melakukan screening 200+ CV kandidat berdasarkan kualifikasi posisi.
+Melaksanakan tes psikologi terhadap 50+ kandidat dalam proses seleksi.
+`;
+
+    const split = splitEmbeddedExperienceFromEducation(
+      legacyPollutedEdu,
+      "Unit Pelaksana Teknis Daerah Perlindungan Perempuan dan Anak- Makassar Feb 2024 - Jul 2024"
+    );
+    assert.equal(split.wasUntangled, true);
+    assert.doesNotMatch(split.education, /PT MAHAMERU/i);
+    assert.match(split.experience, /PT MAHAMERU MITRA MAKMUR/i);
+    assert.match(split.experience, /PT Trans Kalla Makassar/i);
+
+    const eduEntries = parseTimelineEntries(split.education, { mode: "education" });
+    assert.equal(eduEntries.length, 1);
+    assert.equal(eduEntries[0].title, "Program Studi Psikologi");
+    assert.equal(eduEntries[0].subtitle, "UNIVERSITAS NEGERI MAKASSAR");
+    assert.equal(eduEntries[0].period, "Agt 2021 s.d. Des 2025");
+    assert.equal(eduEntries[0].duration, "4 thn 4 bln");
+    assert.equal(eduEntries[0].metaBadge, "IPK 3.45/4.00");
+
+    const eduBlocks = parseDescriptionLines(eduEntries[0].descriptionLines);
+    assert.deepEqual(eduBlocks, [
+      {
+        type: "tags",
+        label: "Mata Kuliah Relevan",
+        items: [
+          "Metode Wawancara",
+          "Metode Observasi",
+          "Psikologi Industri dan Organisasi",
+        ],
+      },
+    ]);
+
+    const workEntries = parseTimelineEntries(split.experience, { mode: "work" });
+    assert.equal(workEntries.length, 3);
+    assert.equal(workEntries[1].title, "Admin");
+    assert.equal(workEntries[1].subtitle, "PT MAHAMERU MITRA MAKMUR · Makassar");
+    assert.equal(workEntries[1].period, "Jul 2026 s.d. Sep 2026");
+    assert.equal(workEntries[1].duration, "2 bln");
+
+    const workBlocks1 = parseDescriptionLines(workEntries[1].descriptionLines, {
+      promoteActionBullets: true,
+    });
+    assert.equal(workBlocks1.length, 2);
+    assert.equal(workBlocks1[0].type, "bullet");
+    assert.equal(workBlocks1[1].type, "bullet");
+    if (workBlocks1[1].type === "bullet") {
+      assert.match(
+        workBlocks1[1].text,
+        /termasuk Indomaret, Hero, Alfamidi, Alfamart, Lotte Mart, dan Lotte Shopping\.$/
+      );
+    }
+
+    assert.equal(workEntries[2].title, "Magang Department HR dan GA");
+    assert.equal(workEntries[2].subtitle, "PT Trans Kalla Makassar");
+    assert.equal(workEntries[2].badge, "Magang");
+    assert.equal(workEntries[2].duration, "1 bln");
+    assert.equal(
+      computeTotalTimelineDurationLabel(workEntries),
+      "8 bln pengalaman"
+    );
+  });
+
+  it("flags kerned headings and boilerplate words as suspicious candidate names", () => {
+    assert.equal(isSuspiciousCandidateName("LANGUAGS E"), true);
+    assert.equal(isSuspiciousCandidateName("L A N G U A G E S"), true);
+    assert.equal(isSuspiciousCandidateName("SKILLS"), true);
+    assert.equal(isSuspiciousCandidateName("CONTACT"), true);
+    assert.equal(isSuspiciousCandidateName("CURRICULUM VITAE"), true);
+    assert.equal(isSuspiciousCandidateName("Pelamar Tanpa Nama"), true);
+
+    assert.equal(isSuspiciousCandidateName("Aisyah Putri"), false);
+    assert.equal(isSuspiciousCandidateName("SYAHRUL RAMADHAN"), false);
+    assert.equal(isSuspiciousCandidateName("Muhammad A. Pratama"), false);
+    assert.equal(isSuspiciousCandidateName("St Alfaysa Maharani Adeilla"), false);
   });
 });

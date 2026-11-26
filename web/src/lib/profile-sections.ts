@@ -9,6 +9,7 @@ export interface TimelineEntry {
   isCurrent: boolean;
   subtitle: string;
   badge: string;
+  metaBadge?: string;
   descriptionLines: string[];
 }
 
@@ -16,6 +17,7 @@ export type DescriptionBlock =
   | { type: "heading"; text: string }
   | { type: "bullet"; text: string }
   | { type: "numbered"; index: string; text: string }
+  | { type: "tags"; label: string; items: string[] }
   | { type: "paragraph"; text: string };
 
 export interface HrQaItem {
@@ -32,9 +34,22 @@ const MONTH_NAME_PATTERN =
   "(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec|Januari|Februari|Maret|April|Juni|Juli|Agustus|September|Oktober|November|Desember|January|February|March|June|July|August|October|December)";
 
 const DATE_TOKEN_PATTERN = `(?:${MONTH_NAME_PATTERN}(?:['’]\\d{2}|\\s+\\d{4})|\\d{4})`;
+const MONTH_YEAR_TOKEN_PATTERN = `${MONTH_NAME_PATTERN}(?:['’]\\d{2}|\\s+\\d{4})`;
 
 const DATE_LINE_RE = new RegExp(
   `^(?:Diterbitkan pada:?\\s*)?${DATE_TOKEN_PATTERN}(?:\\s*[-\\u2013\\u2014]\\s*(?:${DATE_TOKEN_PATTERN}|Sekarang|Present|Saat ini|Kini)?)?(?:\\s*[·•|]\\s*.+)?$`,
+  "i"
+);
+
+const RANGE_DATE_CORE = `${DATE_TOKEN_PATTERN}\\s*(?:-|–|—|\\bs\\.d\\.\\b|\\bto\\b|\\bhingga\\b)\\s*(?:${DATE_TOKEN_PATTERN}|Sekarang|Present|Saat ini|Kini)`;
+
+const TRAILING_PAREN_DATE_RE = new RegExp(
+  `^(.{3,130}?)\\s*\\((${RANGE_DATE_CORE}|${MONTH_YEAR_TOKEN_PATTERN})(?:\\s*[·•|]\\s*([^)]+))?\\)\\s*$`,
+  "i"
+);
+
+const TRAILING_BARE_RANGE_RE = new RegExp(
+  `^(.{3,130}?)\\s*[|·•\\u2013\\u2014]?\\s*(${RANGE_DATE_CORE})(?:\\s*[·•|]\\s*(\\d+\\s*(?:thn|tahun|bln|bulan|yr|yrs|years?|mo|mos|months?)[^\\n]*))?\\s*$`,
   "i"
 );
 
@@ -44,13 +59,32 @@ const INLINE_TIMELINE_RE = new RegExp(
 );
 
 const CURRENT_KEYWORD_RE = /\b(?:Sekarang|Present|Saat ini|Kini)\b/i;
-const DURATION_TEXT_RE = /\b\d+\s*(?:thn|tahun|bln|bulan|yr|yrs|years?|mo|mos|months?)\b/i;
+const DURATION_TEXT_RE =
+  /\b\d+\s*(?:thn|tahun|bln|bulan|yr|yrs|years?|mo|mos|months?)\b/i;
 const BULLET_PREFIX_RE = /^(?:[•*°◦▪▸►]\s*|-(?:\s+|\s*(?=[A-Za-z])))/;
 const NUMBERED_PREFIX_RE = /^(\d{1,2})[.)]\s*(?=[^\d\s])(.+)$/;
 const WORK_BADGE_RE =
   /^(?:magang|intern|internship|freelance|kontrak|contract|paruh waktu|part[- ]?time|full[- ]?time|penuh waktu|sukarelawan|relawan|volunteer)$/i;
 const NOISE_LINE_RE =
   /^(?:selengkapnya|lihat semua|view all|lihat|link pendukung|portofolio\/situs web)$/i;
+
+const ACTION_VERB_START_RE =
+  /^(?:menginput|mengelola|memproses|memverifikasi|melakukan|melaksanakan|membantu|menyusun|membuat|bertanggung\s+jawab|mengatur|mengontrol|menangani|berkoordinasi|menganalisis|menyiapkan|mengembangkan|memastikan|mencatat|mengarsipkan|menjalankan|memonitor|memantau|merancang|mengarahkan|memberikan|melayani|mendukung|menjaga|mengoperasikan|mengawasi|memimpin|merencanakan|meningkatkan|mengevaluasi|managed|assisted|prepared|developed|handled|supported|led|created|maintained|coordinated|processed|verified|responsible)\b/i;
+
+const COMPANY_OR_ORG_RE =
+  /^(?:PT\.?\s|CV\.?\s|UD\.?\s|RS\.?\s|RSU\.?\s|Klinik\s|Bank\s|Koperasi\s|Yayasan\s|Dinas\s|Unit\s+Pelaksana\b|UPTD\b|Kementerian\b|Badan\s|BUMN\b|PLN\b|Telkom\b|Pertamina\b|Toko\s|Hotel\s|Restoran\s|Kantor\s|Lembaga\s|Perumda\b|KKP\s|KAP\s|KJPP\s)/i;
+
+const CAMPUS_NAME_RE =
+  /\b(?:Universitas|University|Institut|Institute|Politeknik|Polytechnic|Sekolah\s+Tinggi|STIE|STIKOM|STMIK|UIN|IAIN|UPN|College|Akademi|SMA|SMK|MAN)\b/i;
+
+const EMBEDDED_EXPERIENCE_HEADING_RE =
+  /^(?:work\s+experience|professional\s+experience|internship\s+experience|employment(?:\s+history)?|pengalaman\s+(?:kerja(?:\s*(?:&|dan|\/)\s*magang)?|magang|profesional)|riwayat\s+(?:pekerjaan|kerja|pengalaman))[:\s]*$/i;
+
+const IPK_GPA_RE =
+  /\b(?:IPK|GPA|Cumulative GPA)\s*[:=]?\s*(\d(?:[.,]\d{1,2})?(?:\s*\/\s*\d(?:[.,]\d{1,2})?)?)/i;
+
+const TAG_LIST_LABEL_RE =
+  /^(Mata Kuliah Relevan|Relevant Coursework|Fokus Studi|Keahlian Terkait|Tools|Teknologi)\s*:\s*(.+)$/i;
 
 const ENGLISH_PROFILE_TOKEN_RE =
   /\b(?:the|and|with|for|from|that|this|have|has|was|were|are|assisted|prepared|managed|responsible|worked|graduated|monthly|statements|entries|including|across|under|during|between|through|ensure|ensuring|maintain|maintaining|developed|supported|duties|responsibilities|achievements)\b/gi;
@@ -108,19 +142,26 @@ const MONTH_INDEX_MAP: Record<string, number> = {
 function parseMonthYearToken(
   token: string
 ): { month: number; year: number } | null {
-  const m = token
-    .trim()
-    .match(new RegExp(`^(${MONTH_NAME_PATTERN})(?:['’](\\d{2})|\\s+(\\d{4}))$`, "i"));
-  if (!m) return null;
-  const monthIdx = MONTH_INDEX_MAP[m[1].toLowerCase()];
-  if (monthIdx === undefined) return null;
-  const year = m[3]
-    ? parseInt(m[3], 10)
-    : (() => {
-        const y2 = parseInt(m[2], 10);
-        return y2 < 70 ? 2000 + y2 : 1900 + y2;
-      })();
-  return { month: monthIdx, year };
+  const cleaned = token.trim();
+  const m = cleaned.match(
+    new RegExp(`^(${MONTH_NAME_PATTERN})(?:['’](\\d{2})|\\s+(\\d{4}))$`, "i")
+  );
+  if (m) {
+    const monthIdx = MONTH_INDEX_MAP[m[1].toLowerCase()];
+    if (monthIdx === undefined) return null;
+    const year = m[3]
+      ? parseInt(m[3], 10)
+      : (() => {
+          const y2 = parseInt(m[2], 10);
+          return y2 < 70 ? 2000 + y2 : 1900 + y2;
+        })();
+    return { month: monthIdx, year };
+  }
+  const yearOnly = cleaned.match(/^((?:19|20)\d{2})$/);
+  if (yearOnly) {
+    return { month: 0, year: parseInt(yearOnly[1], 10) };
+  }
+  return null;
 }
 
 function computeAutoDuration(periodText: string): string {
@@ -170,7 +211,7 @@ function normalizePeriodAndDuration(rawLine: string): {
 
   const period = localizeScrapedTerms(
     periodRaw
-      .replace(/\s*[-\u2013\u2014]\s*/g, " s.d. ")
+      .replace(/\s*(?:[-\u2013\u2014]|\bto\b|\bhingga\b)\s*/gi, " s.d. ")
       .replace(/\s{2,}/g, " ")
       .trim()
   );
@@ -205,14 +246,171 @@ function splitSubtitleAndBadge(rawSubtitle: string): {
   return { subtitle: localizeScrapedTerms(rawSubtitle.trim()), badge: "" };
 }
 
+function extractWorkBadgeFromRole(roleText: string): string {
+  if (/\b(?:intern|internship|magang|pkl)\b/i.test(roleText)) return "Magang";
+  if (/\b(?:freelance|pekerja lepas)\b/i.test(roleText)) return "Freelance";
+  if (/\b(?:contract|kontrak)\b/i.test(roleText)) return "Kontrak";
+  if (/\b(?:part[- ]?time|paruh waktu)\b/i.test(roleText)) return "Paruh Waktu";
+  if (/\b(?:volunteer|relawan|sukarelawan)\b/i.test(roleText)) return "Relawan";
+  return "";
+}
+
+function extractMetaBadge(text: string): {
+  cleanText: string;
+  metaBadge: string;
+} {
+  const match = text.match(IPK_GPA_RE);
+  if (!match) {
+    return { cleanText: text.trim(), metaBadge: "" };
+  }
+  const value = match[1].replace(/\s*\/\s*/, "/").trim();
+  const metaBadge = `IPK ${value}`;
+  const cleaned = text
+    .replace(IPK_GPA_RE, "")
+    .replace(/\s*[|·•,]\s*$/, "")
+    .replace(/^\s*[|·•,]\s*/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { cleanText: cleaned, metaBadge };
+}
+
 function isBulletOrNumbered(line: string): boolean {
   return BULLET_PREFIX_RE.test(line) || NUMBERED_PREFIX_RE.test(line);
 }
 
-export function parseTimelineEntries(raw: string | null | undefined): TimelineEntry[] {
+function normalizeHeadingPrefix(rawPrefix: string): string {
+  return rawPrefix
+    .replace(/[\s|·•,\-\u2013\u2014]+$/, "")
+    .replace(/(\S)-\s+([A-Z])/g, "$1 · $2")
+    .replace(/\s+-\s+/g, " · ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function parseTrailingDateLine(line: string): {
+  prefix: string;
+  dateRaw: string;
+} | null {
+  if (!line || isBulletOrNumbered(line)) return null;
+
+  const parenMatch = line.match(TRAILING_PAREN_DATE_RE);
+  if (parenMatch) {
+    const prefix = normalizeHeadingPrefix(parenMatch[1]);
+    if (
+      prefix.length >= 3 &&
+      !ACTION_VERB_START_RE.test(prefix) &&
+      !/^periode\b/i.test(prefix)
+    ) {
+      const dateRaw = parenMatch[3]
+        ? `${parenMatch[2]} · ${parenMatch[3]}`
+        : parenMatch[2];
+      return { prefix, dateRaw: dateRaw.trim() };
+    }
+  }
+
+  const bareMatch = line.match(TRAILING_BARE_RANGE_RE);
+  if (bareMatch) {
+    const prefix = normalizeHeadingPrefix(bareMatch[1]);
+    if (
+      prefix.length >= 3 &&
+      !ACTION_VERB_START_RE.test(prefix) &&
+      !/^periode\b/i.test(prefix) &&
+      !/[.;!?]$/.test(prefix)
+    ) {
+      const dateRaw = bareMatch[3]
+        ? `${bareMatch[2]} · ${bareMatch[3]}`
+        : bareMatch[2];
+      return { prefix, dateRaw: dateRaw.trim() };
+    }
+  }
+
+  return null;
+}
+
+export function splitEmbeddedExperienceFromEducation(
+  educationRaw: string | null | undefined,
+  experienceRaw: string | null | undefined
+): {
+  education: string;
+  experience: string;
+  wasUntangled: boolean;
+} {
+  const eduCleaned = cleanDisplayText(educationRaw);
+  const expCleaned = cleanDisplayText(experienceRaw);
+  if (!eduCleaned) {
+    return {
+      education: "",
+      experience: expCleaned,
+      wasUntangled: false,
+    };
+  }
+
+  const lines = eduCleaned.split("\n");
+  const splitIdx = lines.findIndex((line) =>
+    EMBEDDED_EXPERIENCE_HEADING_RE.test(line.trim())
+  );
+
+  if (splitIdx < 0) {
+    return {
+      education: eduCleaned,
+      experience: expCleaned,
+      wasUntangled: false,
+    };
+  }
+
+  const cleanEdu = lines.slice(0, splitIdx).join("\n").trim();
+  const leakedTail = lines.slice(splitIdx + 1).join("\n").trim();
+
+  if (!leakedTail) {
+    return {
+      education: cleanEdu,
+      experience: expCleaned,
+      wasUntangled: true,
+    };
+  }
+
+  const firstLeakedLine =
+    leakedTail.split("\n").find((l) => l.trim())?.trim() || "";
+  if (
+    expCleaned &&
+    firstLeakedLine &&
+    expCleaned.toLowerCase().includes(firstLeakedLine.toLowerCase())
+  ) {
+    return {
+      education: cleanEdu,
+      experience: expCleaned,
+      wasUntangled: true,
+    };
+  }
+
+  return {
+    education: cleanEdu,
+    experience: [expCleaned, leakedTail].filter(Boolean).join("\n\n"),
+    wasUntangled: true,
+  };
+}
+
+type LineMarker =
+  | { kind: "standalone"; index: number; dateRaw: string }
+  | { kind: "trailing"; index: number; prefix: string; dateRaw: string };
+
+function isSentenceLikeLine(line: string): boolean {
+  return (
+    isBulletOrNumbered(line) ||
+    ACTION_VERB_START_RE.test(line) ||
+    line.length > 75 ||
+    /[.;!?]$/.test(line)
+  );
+}
+
+export function parseTimelineEntries(
+  raw: string | null | undefined,
+  options?: { mode?: "work" | "education" | "generic" }
+): TimelineEntry[] {
   const cleaned = cleanDisplayText(raw);
   if (!cleaned) return [];
 
+  const mode = options?.mode ?? "generic";
   const lines = cleaned
     .split("\n")
     .map((l) => l.trim())
@@ -220,68 +418,177 @@ export function parseTimelineEntries(raw: string | null | undefined): TimelineEn
 
   if (lines.length === 0) return [];
 
-  const dateIndices: number[] = [];
+  const markers: LineMarker[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (DATE_LINE_RE.test(lines[i]) && lines[i].length <= 65) {
-      dateIndices.push(i);
+      markers.push({ kind: "standalone", index: i, dateRaw: lines[i] });
+      continue;
+    }
+    const trailing = parseTrailingDateLine(lines[i]);
+    if (trailing) {
+      markers.push({
+        kind: "trailing",
+        index: i,
+        prefix: trailing.prefix,
+        dateRaw: trailing.dateRaw,
+      });
     }
   }
 
-  if (dateIndices.length > 0) {
-    const entries: TimelineEntry[] = [];
-    for (let i = 0; i < dateIndices.length; i++) {
-      const dateIdx = dateIndices[i];
-      const prevContentFloor = i === 0 ? 0 : dateIndices[i - 1] + 1;
-      const candidateTitleIdx = dateIdx - 1;
-      const hasDistinctTitle =
-        candidateTitleIdx >= prevContentFloor &&
-        !isBulletOrNumbered(lines[candidateTitleIdx]) &&
-        lines[candidateTitleIdx].length <= 140;
+  if (markers.length > 0) {
+    const startLineOfMarker: number[] = markers.map((marker, idx) => {
+      if (marker.kind === "trailing") return marker.index;
+      const prevMarkerEnd = idx === 0 ? 0 : markers[idx - 1].index + 1;
+      const titleIdx = marker.index - 1;
+      if (
+        titleIdx < prevMarkerEnd ||
+        isBulletOrNumbered(lines[titleIdx]) ||
+        lines[titleIdx].length > 140
+      ) {
+        return marker.index;
+      }
+      const companyAboveIdx = titleIdx - 1;
+      const nextLineAfterDate = lines[marker.index + 1] || "";
+      if (
+        companyAboveIdx >= prevMarkerEnd &&
+        !isBulletOrNumbered(lines[companyAboveIdx]) &&
+        lines[companyAboveIdx].length <= 100 &&
+        (COMPANY_OR_ORG_RE.test(lines[companyAboveIdx]) ||
+          lines[companyAboveIdx].includes(" · ")) &&
+        nextLineAfterDate &&
+        isSentenceLikeLine(nextLineAfterDate)
+      ) {
+        return companyAboveIdx;
+      }
+      return titleIdx;
+    });
 
-      const title = hasDistinctTitle
-        ? localizeScrapedTerms(lines[candidateTitleIdx])
-        : "";
+    const entries: TimelineEntry[] = [];
+    for (let i = 0; i < markers.length; i++) {
+      const marker = markers[i];
       const { period, duration, isCurrent } = normalizePeriodAndDuration(
-        lines[dateIdx]
+        marker.dateRaw
+      );
+      const bodyEnd =
+        i + 1 < markers.length ? startLineOfMarker[i + 1] : lines.length;
+      const afterLines = lines.slice(
+        marker.index + 1,
+        Math.max(marker.index + 1, bodyEnd)
       );
 
-      const nextDateIdx =
-        i + 1 < dateIndices.length ? dateIndices[i + 1] : lines.length;
-      let bodyEnd = nextDateIdx;
-      if (i + 1 < dateIndices.length) {
-        const nextTitleIdx = nextDateIdx - 1;
-        if (
-          nextTitleIdx > dateIdx &&
-          !isBulletOrNumbered(lines[nextTitleIdx]) &&
-          lines[nextTitleIdx].length <= 140
+      let title = "";
+      let subtitle = "";
+      let badge = "";
+      let metaBadge = "";
+      let descriptionLines = afterLines;
+
+      if (marker.kind === "standalone") {
+        const consumedAboveCount = marker.index - startLineOfMarker[i];
+        const aboveTitle =
+          consumedAboveCount >= 1
+            ? localizeScrapedTerms(lines[marker.index - 1])
+            : "";
+        const aboveCompany =
+          consumedAboveCount === 2
+            ? localizeScrapedTerms(lines[marker.index - 2])
+            : "";
+
+        title = aboveTitle;
+        if (aboveCompany) {
+          subtitle = aboveCompany;
+        } else if (
+          afterLines.length > 0 &&
+          !isBulletOrNumbered(afterLines[0]) &&
+          afterLines[0].length <= 120
         ) {
-          bodyEnd = nextTitleIdx;
+          const split = splitSubtitleAndBadge(afterLines[0]);
+          subtitle = split.subtitle;
+          badge = split.badge;
+          descriptionLines = afterLines.slice(1);
+        }
+
+        if (!title && subtitle) {
+          title = subtitle;
+          subtitle = "";
+        }
+      } else {
+        const headingPrefix = localizeScrapedTerms(marker.prefix);
+        const firstBody =
+          afterLines.length > 0 && !isSentenceLikeLine(afterLines[0])
+            ? localizeScrapedTerms(afterLines[0])
+            : "";
+
+        if (
+          mode === "work" &&
+          firstBody &&
+          firstBody.length <= 75 &&
+          (COMPANY_OR_ORG_RE.test(headingPrefix) ||
+            headingPrefix.includes(" · ") ||
+            headingPrefix === headingPrefix.toUpperCase())
+        ) {
+          const splitSub = splitSubtitleAndBadge(headingPrefix);
+          title = firstBody;
+          subtitle = splitSub.subtitle;
+          badge = splitSub.badge || extractWorkBadgeFromRole(firstBody);
+          descriptionLines = afterLines.slice(1);
+        } else if (
+          mode === "education" &&
+          firstBody &&
+          firstBody.length <= 110 &&
+          CAMPUS_NAME_RE.test(headingPrefix)
+        ) {
+          title = firstBody;
+          subtitle = headingPrefix;
+          descriptionLines = afterLines.slice(1);
+        } else {
+          const splitParts = headingPrefix.split(/\s*[|·]\s*/);
+          if (
+            mode === "work" &&
+            splitParts.length === 2 &&
+            splitParts[0].length <= 65 &&
+            splitParts[1].length <= 75 &&
+            COMPANY_OR_ORG_RE.test(splitParts[1])
+          ) {
+            title = splitParts[0].trim();
+            subtitle = splitParts[1].trim();
+            badge = extractWorkBadgeFromRole(title);
+          } else {
+            title = headingPrefix;
+            if (firstBody && firstBody.length <= 95) {
+              const split = splitSubtitleAndBadge(firstBody);
+              subtitle = split.subtitle;
+              badge = split.badge;
+              descriptionLines = afterLines.slice(1);
+            }
+          }
         }
       }
 
-      const afterLines = lines.slice(dateIdx + 1, Math.max(dateIdx + 1, bodyEnd));
-      let subtitle = "";
-      let badge = "";
-      let descriptionLines = afterLines;
+      if (mode === "work" && !badge && title) {
+        badge = extractWorkBadgeFromRole(title);
+      }
 
-      if (
-        afterLines.length > 0 &&
-        !isBulletOrNumbered(afterLines[0]) &&
-        afterLines[0].length <= 120
-      ) {
-        const split = splitSubtitleAndBadge(afterLines[0]);
-        subtitle = split.subtitle;
-        badge = split.badge;
-        descriptionLines = afterLines.slice(1);
+      if (mode === "education") {
+        const fromTitle = extractMetaBadge(title);
+        if (fromTitle.metaBadge) {
+          title = fromTitle.cleanText || title;
+          metaBadge = fromTitle.metaBadge;
+        }
+        const fromSubtitle = extractMetaBadge(subtitle);
+        if (fromSubtitle.metaBadge) {
+          subtitle = fromSubtitle.cleanText;
+          metaBadge = metaBadge || fromSubtitle.metaBadge;
+        }
       }
 
       entries.push({
-        title: title || subtitle,
+        title,
         period,
         duration,
         isCurrent,
-        subtitle: title ? subtitle : "",
+        subtitle,
         badge,
+        ...(metaBadge ? { metaBadge } : {}),
         descriptionLines,
       });
     }
@@ -304,15 +611,35 @@ export function parseTimelineEntries(raw: string | null | undefined): TimelineEn
     });
   }
 
-  if (inlineEntries.length > 0 && inlineEntries.length >= Math.ceil(lines.length / 2)) {
+  if (
+    inlineEntries.length > 0 &&
+    inlineEntries.length >= Math.ceil(lines.length / 2)
+  ) {
     return inlineEntries;
   }
 
   return [];
 }
 
-export function parseDescriptionLines(lines: string[]): DescriptionBlock[] {
+function endsWithContinuationMarker(text: string): boolean {
+  return /(?:,|;|\(|:\s*$|\b(?:dan|serta|atau|untuk|dengan|termasuk|seperti|melalui|dari|ke|yang|and|or|with|including|such\s+as))$/i.test(
+    text.trim()
+  );
+}
+
+function splitTagItems(rawList: string): string[] {
+  return rawList
+    .split(/[,;]+/)
+    .map((item) => item.replace(/\.\s*$/, "").trim())
+    .filter((item) => item.length > 1);
+}
+
+export function parseDescriptionLines(
+  lines: string[],
+  options?: { promoteActionBullets?: boolean }
+): DescriptionBlock[] {
   const blocks: DescriptionBlock[] = [];
+  const promoteActionBullets = Boolean(options?.promoteActionBullets);
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -338,18 +665,39 @@ export function parseDescriptionLines(lines: string[]): DescriptionBlock[] {
       continue;
     }
 
+    const tagMatch = line.match(TAG_LIST_LABEL_RE);
+    if (tagMatch) {
+      const items = splitTagItems(tagMatch[2]);
+      if (items.length >= 2) {
+        blocks.push({ type: "tags", label: tagMatch[1].trim(), items });
+        continue;
+      }
+    }
+
     if (line.length <= 85 && line.endsWith(":")) {
       blocks.push({ type: "heading", text: line });
       continue;
     }
 
     const prev = blocks[blocks.length - 1];
+    const isNegativeMetric = /^-\d/.test(line);
+    if (prev && prev.type === "tags" && !isNegativeMetric && !ACTION_VERB_START_RE.test(line)) {
+      const extraItems = splitTagItems(line);
+      if (extraItems.length > 0 && line.length <= 160 && !/[!?]$/.test(line)) {
+        prev.items.push(...extraItems);
+        continue;
+      }
+    }
+
     if (
       prev &&
       (prev.type === "bullet" ||
         prev.type === "numbered" ||
         prev.type === "paragraph") &&
-      /^[a-z]/.test(line)
+      !isNegativeMetric &&
+      (/^[a-z]/.test(line) ||
+        (endsWithContinuationMarker(prev.text) &&
+          !ACTION_VERB_START_RE.test(line)))
     ) {
       prev.text = `${prev.text} ${line}`;
       continue;
@@ -358,7 +706,49 @@ export function parseDescriptionLines(lines: string[]): DescriptionBlock[] {
     blocks.push({ type: "paragraph", text: line });
   }
 
+  if (promoteActionBullets) {
+    const actionIndices = blocks
+      .map((b, idx) =>
+        b.type === "paragraph" && ACTION_VERB_START_RE.test(b.text) ? idx : -1
+      )
+      .filter((idx) => idx >= 0);
+
+    if (actionIndices.length >= 2) {
+      for (const idx of actionIndices) {
+        const block = blocks[idx];
+        if (block.type === "paragraph") {
+          blocks[idx] = { type: "bullet", text: block.text };
+        }
+      }
+    }
+  }
+
   return blocks;
+}
+
+function durationLabelToMonths(duration: string): number {
+  if (!duration) return 0;
+  let months = 0;
+  const yr = duration.match(/(\d+)\s*(?:thn|tahun|yr|yrs|years?)/i);
+  const mo = duration.match(/(\d+)\s*(?:bln|bulan|mo|mos|months?)/i);
+  if (yr) months += parseInt(yr[1], 10) * 12;
+  if (mo) months += parseInt(mo[1], 10);
+  return months;
+}
+
+export function computeTotalTimelineDurationLabel(
+  entries: TimelineEntry[]
+): string {
+  const totalMonths = entries.reduce(
+    (sum, entry) => sum + durationLabelToMonths(entry.duration),
+    0
+  );
+  if (totalMonths <= 0) return "";
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  if (years > 0 && months > 0) return `${years} thn ${months} bln pengalaman`;
+  if (years > 0) return `${years} thn pengalaman`;
+  return `${months} bln pengalaman`;
 }
 
 function isLikelyQuestion(line: string): boolean {
