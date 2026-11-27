@@ -114,21 +114,13 @@ const SpeedReviewView = dynamic(
   { ssr: false }
 );
 
-const KanbanBoardView = dynamic(
-  () =>
-    import("@/components/screening/KanbanBoardView").then(
-      (m) => m.KanbanBoardView
-    ),
-  { ssr: false }
-);
-
 const BatchWaModal = dynamic(
   () =>
     import("@/components/screening/BatchWaModal").then((m) => m.BatchWaModal),
   { ssr: false }
 );
 
-type DisplayMode = "list" | "kanban" | "focus";
+type DisplayMode = "list" | "focus";
 type CriteriaFitMode = "min" | "strict" | "all";
 type StagePreset =
   | "all"
@@ -195,10 +187,7 @@ export function ScreeningWorkspace({
   >("idle");
 
   const [displayMode, setDisplayMode] = React.useState<DisplayMode>(() => {
-    const viewParam = searchParams.get("view");
-    if (viewParam === "focus") return "focus";
-    if (viewParam === "kanban") return "kanban";
-    return "list";
+    return searchParams.get("view") === "focus" ? "focus" : "list";
   });
   const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
     const minParam = searchParams.get("min");
@@ -2095,7 +2084,6 @@ export function ScreeningWorkspace({
                 {(
                   [
                     ["list", "Daftar", LayoutList],
-                    ["kanban", "Kanban", Columns3],
                     ["focus", "Fokus", Zap],
                   ] as const
                 ).map(([mode, label, Icon]) => (
@@ -2718,23 +2706,6 @@ export function ScreeningWorkspace({
               </Button>
             </>
           }
-        />
-      ) : displayMode === "kanban" ? (
-        <KanbanBoardView
-          candidates={filtered}
-          crossJobByHash={crossJobByHash}
-          onOpenCandidate={(id) => {
-            setDrawerTabOverride("profile");
-            setActiveCandidateId(id);
-          }}
-          onChangeStage={(id, stage) => {
-            const target = candidates.find((item) => item.id === id);
-            if (!target || target.stage === stage) return;
-            void handleChangeStage(id, stage);
-          }}
-          onToggleShortlist={(id, next) => {
-            void handleToggleShortlist(id, next);
-          }}
         />
       ) : displayMode === "focus" ? (
         <SpeedReviewView
