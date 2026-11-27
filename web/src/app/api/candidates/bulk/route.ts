@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isHrRole } from "@/lib/roles";
+import { isAdminOrAbove, isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -44,6 +44,15 @@ export async function POST(request: Request) {
   const supabase = await createClient();
 
   if (parsed.data.action === "delete") {
+    if (!isAdminOrAbove(profile.role)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Hanya Super Admin atau HR Admin yang dapat menghapus pelamar secara massal.",
+        },
+        { status: 403 }
+      );
+    }
     const { data: cvRows } = await supabase
       .from("candidates")
       .select("cv_file_path")

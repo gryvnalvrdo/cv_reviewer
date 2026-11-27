@@ -81,6 +81,7 @@ export function CandidateDrawer({
   candidate,
   jobTitle,
   initialTab = "profile",
+  isAdmin = false,
   waSettings = DEFAULT_WA_SETTINGS,
   allJobs = [],
   onClose,
@@ -94,6 +95,7 @@ export function CandidateDrawer({
   candidate: ScoredCandidate | null;
   jobTitle: string;
   initialTab?: DrawerTab;
+  isAdmin?: boolean;
   waSettings?: WorkspaceWaSettings;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
   onClose: () => void;
@@ -1503,6 +1505,7 @@ export function CandidateDrawer({
               onOpenCvTab={() => setTab("cv")}
             />
 
+            {isAdmin && (
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">
               {!confirmDelete ? (
                 <div className="flex items-center justify-between gap-2">
@@ -1545,6 +1548,7 @@ export function CandidateDrawer({
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 

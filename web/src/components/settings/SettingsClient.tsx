@@ -38,6 +38,7 @@ import {
   formatRoleLabel,
   isAdminOrAbove,
   isSuperAdmin,
+  resolvePrimarySuperAdminId,
 } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
 import type {
@@ -197,6 +198,11 @@ export function SettingsClient({
     () => team.some((m) => m.role === "super_admin" && m.is_active),
     [team]
   );
+  const primarySuperAdminId = React.useMemo(
+    () => resolvePrimarySuperAdminId(team),
+    [team]
+  );
+  const actorIsPrimarySuperAdmin = currentUser.id === primarySuperAdminId;
   const [addMemberOpen, setAddMemberOpen] = React.useState(false);
   const [newFullName, setNewFullName] = React.useState("");
   const [newEmail, setNewEmail] = React.useState("");
@@ -901,7 +907,10 @@ export function SettingsClient({
           <div className="md:hidden divide-y divide-zinc-200">
             {sortedTeam.map((m) => {
               const display = m.full_name || m.email;
-              const roleLabel = formatRoleLabel(m.role);
+              const isPrimarySuperAdmin = m.id === primarySuperAdminId;
+              const roleLabel = isPrimarySuperAdmin
+                ? `${formatRoleLabel(m.role)} · Utama`
+                : formatRoleLabel(m.role);
               const deviceCount = tokenCountByUser.get(m.id) || 0;
               const scopedJobCount = (jobAccessByUser[m.id] || []).length;
               const canManageMember =
@@ -909,7 +918,11 @@ export function SettingsClient({
                 canManageTargetUser(
                   currentUser.role,
                   m.role,
-                  hasActiveSuperAdmin
+                  hasActiveSuperAdmin,
+                  {
+                    actorIsPrimarySuperAdmin,
+                    targetIsPrimarySuperAdmin: isPrimarySuperAdmin,
+                  }
                 );
               return (
                 <div key={m.id} className="p-4 space-y-3 text-xs">
@@ -986,14 +999,16 @@ export function SettingsClient({
                             {canAssignTargetRole(
                               currentUser.role,
                               "super_admin",
-                              hasActiveSuperAdmin
+                              hasActiveSuperAdmin,
+                              { actorIsPrimarySuperAdmin }
                             ) && (
                               <option value="super_admin">Super Admin (IT)</option>
                             )}
                             {canAssignTargetRole(
                               currentUser.role,
                               "admin",
-                              hasActiveSuperAdmin
+                              hasActiveSuperAdmin,
+                              { actorIsPrimarySuperAdmin }
                             ) && <option value="admin">HR Admin</option>}
                             <option value="recruiter">HR Staff</option>
                           </Select>
@@ -1068,7 +1083,10 @@ export function SettingsClient({
               <tbody className="divide-y divide-zinc-200">
                 {sortedTeam.map((m) => {
                   const display = m.full_name || m.email;
-                  const roleLabel = formatRoleLabel(m.role);
+                  const isPrimarySuperAdmin = m.id === primarySuperAdminId;
+                  const roleLabel = isPrimarySuperAdmin
+                    ? `${formatRoleLabel(m.role)} · Utama`
+                    : formatRoleLabel(m.role);
                   const deviceCount = tokenCountByUser.get(m.id) || 0;
                   const scopedJobCount = (jobAccessByUser[m.id] || []).length;
                   const canManageMember =
@@ -1076,7 +1094,11 @@ export function SettingsClient({
                     canManageTargetUser(
                       currentUser.role,
                       m.role,
-                      hasActiveSuperAdmin
+                      hasActiveSuperAdmin,
+                      {
+                        actorIsPrimarySuperAdmin,
+                        targetIsPrimarySuperAdmin: isPrimarySuperAdmin,
+                      }
                     );
                   return (
                     <tr key={m.id} className="hover:bg-zinc-50/60">
@@ -1152,14 +1174,16 @@ export function SettingsClient({
                               {canAssignTargetRole(
                                 currentUser.role,
                                 "super_admin",
-                                hasActiveSuperAdmin
+                                hasActiveSuperAdmin,
+                                { actorIsPrimarySuperAdmin }
                               ) && (
                                 <option value="super_admin">Super Admin (IT)</option>
                               )}
                               {canAssignTargetRole(
                                 currentUser.role,
                                 "admin",
-                                hasActiveSuperAdmin
+                                hasActiveSuperAdmin,
+                                { actorIsPrimarySuperAdmin }
                               ) && <option value="admin">HR Admin</option>}
                               <option value="recruiter">HR Staff</option>
                             </Select>
@@ -1534,14 +1558,29 @@ export function SettingsClient({
                               <span>Aktivitas</span>
                             </Button>
                           )}
-                          <Button
-                            variant="destructive-outline"
-                            size="sm"
-                            onClick={() => void revokeToken(t.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Cabut</span>
-                          </Button>
+                          {(t.user_id === currentUser.id ||
+                            Boolean(
+                              owner &&
+                                canManageTargetUser(
+                                  currentUser.role,
+                                  owner.role,
+                                  hasActiveSuperAdmin,
+                                  {
+                                    actorIsPrimarySuperAdmin,
+                                    targetIsPrimarySuperAdmin:
+                                      owner.id === primarySuperAdminId,
+                                  }
+                                )
+                            )) && (
+                            <Button
+                              variant="destructive-outline"
+                              size="sm"
+                              onClick={() => void revokeToken(t.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Cabut</span>
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2173,12 +2212,14 @@ export function SettingsClient({
               {canAssignTargetRole(
                 currentUser.role,
                 "admin",
-                hasActiveSuperAdmin
+                hasActiveSuperAdmin,
+                { actorIsPrimarySuperAdmin }
               ) && <option value="admin">HR Admin</option>}
               {canAssignTargetRole(
                 currentUser.role,
                 "super_admin",
-                hasActiveSuperAdmin
+                hasActiveSuperAdmin,
+                { actorIsPrimarySuperAdmin }
               ) && <option value="super_admin">Super Admin (IT)</option>}
             </Select>
             <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-600 leading-relaxed">

@@ -9,6 +9,7 @@ import {
 } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const UpdateJobAccessSchema = z.object({
@@ -81,18 +82,15 @@ export async function PUT(request: Request) {
   const writer = createAdminClient() || supabase;
   const uniqueJobIds = Array.from(new Set(parsed.data.job_ids));
 
-  const [{ data: target }, { count: superAdminCount }] = await Promise.all([
-    writer
-      .from("profiles")
-      .select("id, full_name, email, role")
-      .eq("id", parsed.data.user_id)
-      .maybeSingle(),
-    writer
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("role", "super_admin")
-      .eq("is_active", true),
-  ]);
+  const [{ data: target }, { hasActiveSuperAdmin, primarySuperAdminId }] =
+    await Promise.all([
+      writer
+        .from("profiles")
+        .select("id, full_name, email, role")
+        .eq("id", parsed.data.user_id)
+        .maybeSingle(),
+      getSuperAdminContext(writer),
+    ]);
 
   if (!target) {
     return NextResponse.json(
@@ -101,10 +99,16 @@ export async function PUT(request: Request) {
     );
   }
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
   const targetRole = normalizeUserRole(target.role);
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
+  const targetIsPrimarySuperAdmin = target.id === primarySuperAdminId;
 
-  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+  if (
+    !canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+      targetIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,

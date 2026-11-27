@@ -12,6 +12,7 @@ import {
 } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const PatchMemberSchema = z.object({
@@ -87,18 +88,15 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
-    writer
-      .from("profiles")
-      .select("id, role, is_active")
-      .eq("id", user_id)
-      .maybeSingle(),
-    writer
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("role", "super_admin")
-      .eq("is_active", true),
-  ]);
+  const [{ data: targetProfile }, { hasActiveSuperAdmin, primarySuperAdminId }] =
+    await Promise.all([
+      writer
+        .from("profiles")
+        .select("id, role, is_active")
+        .eq("id", user_id)
+        .maybeSingle(),
+      getSuperAdminContext(writer),
+    ]);
 
   if (!targetProfile) {
     return NextResponse.json(
@@ -107,24 +105,37 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
   const currentTargetRole = normalizeUserRole(targetProfile.role);
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
+  const targetIsPrimarySuperAdmin = targetProfile.id === primarySuperAdminId;
 
-  if (!canManageTargetUser(profile.role, currentTargetRole, hasActiveSuperAdmin)) {
+  if (
+    !canManageTargetUser(profile.role, currentTargetRole, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+      targetIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya Super Admin (IT) yang dapat mengelola akun HR Admin atau Super Admin.",
+        error: targetIsPrimarySuperAdmin
+          ? "Akun Super Admin Utama tidak dapat diubah atau dinonaktifkan oleh akun lain."
+          : "Anda tidak memiliki izin mengelola akun HR Admin atau Super Admin ini.",
       },
       { status: 403 }
     );
   }
 
-  if (role !== undefined && !canAssignTargetRole(profile.role, role, hasActiveSuperAdmin)) {
+  if (
+    role !== undefined &&
+    !canAssignTargetRole(profile.role, role, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Anda tidak memiliki izin menetapkan role tersebut.",
+        error: "Hanya Super Admin Utama yang dapat menetapkan role Super Admin (IT).",
       },
       { status: 403 }
     );
@@ -229,18 +240,15 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
-    admin
-      .from("profiles")
-      .select("id, full_name, email, role")
-      .eq("id", userId)
-      .maybeSingle(),
-    admin
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("role", "super_admin")
-      .eq("is_active", true),
-  ]);
+  const [{ data: targetProfile }, { hasActiveSuperAdmin, primarySuperAdminId }] =
+    await Promise.all([
+      admin
+        .from("profiles")
+        .select("id, full_name, email, role")
+        .eq("id", userId)
+        .maybeSingle(),
+      getSuperAdminContext(admin),
+    ]);
 
   if (!targetProfile) {
     return NextResponse.json(
@@ -249,13 +257,22 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
   const targetRole = normalizeUserRole(targetProfile.role);
-  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
+  const targetIsPrimarySuperAdmin = targetProfile.id === primarySuperAdminId;
+
+  if (
+    !canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+      targetIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya Super Admin (IT) yang dapat menghapus akun HR Admin atau Super Admin.",
+        error: targetIsPrimarySuperAdmin
+          ? "Akun Super Admin Utama tidak dapat dihapus."
+          : "Anda tidak memiliki izin menghapus akun HR Admin atau Super Admin ini.",
       },
       { status: 403 }
     );

@@ -4,6 +4,7 @@ import { recordActivity } from "@/lib/activity";
 import { canManageTargetUser, isAdminOrAbove, normalizeUserRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const ForceLogoutSchema = z.object({
@@ -52,18 +53,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const [{ data: target, error: targetErr }, { count: superAdminCount }] =
+  const [{ data: target, error: targetErr }, { hasActiveSuperAdmin, primarySuperAdminId }] =
     await Promise.all([
       admin
         .from("profiles")
         .select("id, email, full_name, role")
         .eq("id", parsed.data.user_id)
         .maybeSingle(),
-      admin
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "super_admin")
-        .eq("is_active", true),
+      getSuperAdminContext(admin),
     ]);
 
   if (targetErr || !target) {
@@ -73,14 +70,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
   const targetRole = normalizeUserRole(target.role);
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
+  const targetIsPrimarySuperAdmin = target.id === primarySuperAdminId;
 
-  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+  if (
+    !canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+      targetIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya Super Admin (IT) yang dapat memaksa keluar akun HR Admin atau Super Admin.",
+        error: targetIsPrimarySuperAdmin
+          ? "Sesi Super Admin Utama tidak dapat dipaksa keluar oleh akun lain."
+          : "Anda tidak memiliki izin mengeluarkan sesi akun ini.",
       },
       { status: 403 }
     );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyExtensionToken } from "@/lib/supabase/auth";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -29,11 +30,14 @@ export async function GET(request: Request) {
     );
   }
 
-  const { data: jobs, error } = await admin
-    .from("jobs")
-    .select("id, slug, title, department, location, status")
-    .eq("status", "active")
-    .order("created_at", { ascending: false });
+  const [{ data: jobs, error }, allowedJobIds] = await Promise.all([
+    admin
+      .from("jobs")
+      .select("id, slug, title, department, location, status")
+      .eq("status", "active")
+      .order("created_at", { ascending: false }),
+    getAllowedJobIdsForUser(auth.profile, admin),
+  ]);
 
   if (error) {
     return NextResponse.json(
@@ -42,6 +46,10 @@ export async function GET(request: Request) {
     );
   }
 
+  const visibleJobs = allowedJobIds
+    ? (jobs || []).filter((j) => allowedJobIds.has(String(j.id)))
+    : jobs || [];
+
   return NextResponse.json(
     {
       ok: true,
@@ -49,7 +57,7 @@ export async function GET(request: Request) {
         full_name: auth.profile.full_name,
         role: auth.profile.role,
       },
-      jobs: jobs || [],
+      jobs: visibleJobs,
     },
     { headers: CORS_HEADERS }
   );

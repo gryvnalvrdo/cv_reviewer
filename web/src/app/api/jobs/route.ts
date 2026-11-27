@@ -12,6 +12,7 @@ import { isHrRole } from "@/lib/roles";
 import { suggestCriteriaDeterministic } from "@/lib/suggest-criteria";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
 const ApplyFieldConfigSchema = z.object({
@@ -66,10 +67,13 @@ export async function GET() {
   }
 
   const supabase = await createClient();
-  const { data: jobs, error: dbErr } = await supabase
-    .from("jobs")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const [{ data: jobs, error: dbErr }, allowedJobIds] = await Promise.all([
+    supabase
+      .from("jobs")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    getAllowedJobIdsForUser(profile, supabase),
+  ]);
 
   if (dbErr) {
     return NextResponse.json(
@@ -78,9 +82,13 @@ export async function GET() {
     );
   }
 
+  const visibleJobs = allowedJobIds
+    ? (jobs || []).filter((job) => allowedJobIds.has(String(job.id)))
+    : jobs || [];
+
   return NextResponse.json({
     ok: true,
-    jobs: (jobs || []).map((job) => ({
+    jobs: visibleJobs.map((job) => ({
       ...job,
       public_apply_code: derivePublicApplyCode(String(job.id)),
     })),

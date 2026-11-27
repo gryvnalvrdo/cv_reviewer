@@ -8,6 +8,7 @@ import {
 } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const ResetPasswordSchema = z.object({
@@ -54,18 +55,15 @@ export async function POST(request: Request) {
   }
 
   const { user_id, new_password } = parsed.data;
-  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
-    admin
-      .from("profiles")
-      .select("id, full_name, email, role")
-      .eq("id", user_id)
-      .maybeSingle(),
-    admin
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("role", "super_admin")
-      .eq("is_active", true),
-  ]);
+  const [{ data: targetProfile }, { hasActiveSuperAdmin, primarySuperAdminId }] =
+    await Promise.all([
+      admin
+        .from("profiles")
+        .select("id, full_name, email, role")
+        .eq("id", user_id)
+        .maybeSingle(),
+      getSuperAdminContext(admin),
+    ]);
 
   if (!targetProfile) {
     return NextResponse.json(
@@ -74,13 +72,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
   const targetRole = normalizeUserRole(targetProfile.role);
-  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
+  const targetIsPrimarySuperAdmin = targetProfile.id === primarySuperAdminId;
+
+  if (
+    !canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+      targetIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya Super Admin (IT) yang dapat mereset kata sandi HR Admin atau Super Admin.",
+        error: targetIsPrimarySuperAdmin
+          ? "Kata sandi Super Admin Utama tidak dapat direset oleh akun lain."
+          : "Anda tidak memiliki izin mereset kata sandi akun ini.",
       },
       { status: 403 }
     );

@@ -2,8 +2,15 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
-import { isAdminOrAbove, isHrRole } from "@/lib/roles";
+import {
+  canManageTargetUser,
+  isAdminOrAbove,
+  isHrRole,
+  normalizeUserRole,
+} from "@/lib/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile, hashApiToken } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const CreateTokenSchema = z.object({
@@ -112,13 +119,61 @@ export async function DELETE(request: Request) {
   }
 
   const supabase = await createClient();
-  const { data: targetToken } = await supabase
+  const reader = createAdminClient() || supabase;
+  const { data: targetToken } = await reader
     .from("api_tokens")
     .select("id, label, user_id")
     .eq("id", id)
     .maybeSingle();
 
-  const { error: dbErr } = await supabase
+  if (!targetToken) {
+    return NextResponse.json(
+      { ok: false, error: "Perangkat Chrome tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  if (targetToken.user_id !== profile.id) {
+    if (!isAdminOrAbove(profile.role)) {
+      return NextResponse.json(
+        { ok: false, error: "Anda hanya dapat mencabut perangkat Chrome milik Anda sendiri." },
+        { status: 403 }
+      );
+    }
+
+    const [{ data: ownerRow }, { hasActiveSuperAdmin, primarySuperAdminId }] =
+      await Promise.all([
+        reader
+          .from("profiles")
+          .select("id, role")
+          .eq("id", targetToken.user_id)
+          .maybeSingle(),
+        getSuperAdminContext(reader),
+      ]);
+
+    const ownerRole = normalizeUserRole(ownerRow?.role);
+    const allowed = canManageTargetUser(
+      profile.role,
+      ownerRole,
+      hasActiveSuperAdmin,
+      {
+        actorIsPrimarySuperAdmin: profile.id === primarySuperAdminId,
+        targetIsPrimarySuperAdmin: targetToken.user_id === primarySuperAdminId,
+      }
+    );
+
+    if (!allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Anda tidak memiliki izin mencabut perangkat milik akun ini.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
+  const { error: dbErr } = await reader
     .from("api_tokens")
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", id);

@@ -8,6 +8,7 @@ import {
 } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getSuperAdminContext } from "@/lib/supabase/roles-server";
 import { createClient } from "@/lib/supabase/server";
 
 const CreateMemberSchema = z.object({
@@ -53,18 +54,22 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
-  const { count: superAdminCount } = await admin
-    .from("profiles")
-    .select("id", { count: "exact", head: true })
-    .eq("role", "super_admin")
-    .eq("is_active", true);
+  const { hasActiveSuperAdmin, primarySuperAdminId } =
+    await getSuperAdminContext(admin);
+  const actorIsPrimarySuperAdmin = profile.id === primarySuperAdminId;
 
-  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
-  if (!canAssignTargetRole(profile.role, input.role, hasActiveSuperAdmin)) {
+  if (
+    !canAssignTargetRole(profile.role, input.role, hasActiveSuperAdmin, {
+      actorIsPrimarySuperAdmin,
+    })
+  ) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya Super Admin (IT) yang dapat membuat akun HR Admin atau Super Admin.",
+        error:
+          input.role === "super_admin"
+            ? "Hanya Super Admin Utama yang dapat membuat akun Super Admin (IT)."
+            : "Hanya Super Admin (IT) yang dapat membuat akun HR Admin atau Super Admin.",
       },
       { status: 403 }
     );

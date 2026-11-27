@@ -3,7 +3,7 @@ import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { normalizePhone } from "@/lib/normalize";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isHrRole } from "@/lib/roles";
+import { isAdminOrAbove, isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -134,9 +134,9 @@ export async function DELETE(
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!isHrRole(profile.role)) {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: "Hanya HR Admin atau HR Staff yang dapat menghapus pelamar." },
+      { ok: false, error: "Hanya Super Admin atau HR Admin yang dapat menghapus pelamar permanen." },
       { status: 403 }
     );
   }

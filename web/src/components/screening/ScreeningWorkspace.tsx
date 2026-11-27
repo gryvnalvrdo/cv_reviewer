@@ -2718,7 +2718,9 @@ export function ScreeningWorkspace({
           onToggleTalentPool={handleToggleTalentPool}
           onOpenFullDrawer={(id) => setActiveCandidateId(id)}
           onUpdateCandidate={handlePatchLocalCandidate}
-          onRequestDelete={(candidate) => setDeleteTarget(candidate)}
+          onRequestDelete={
+            isAdmin ? (candidate) => setDeleteTarget(candidate) : undefined
+          }
         />
       ) : (
         <div className="space-y-3">
@@ -3155,15 +3157,17 @@ export function ScreeningWorkspace({
                         >
                           <XCircle className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(c)}
-                          title="Hapus pelamar"
-                          aria-label={`Hapus ${c.nama}`}
-                          className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(c)}
+                            title="Hapus pelamar"
+                            aria-label={`Hapus ${c.nama}`}
+                            className="h-10 w-10 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-md transition cursor-pointer text-zinc-500 sm:text-zinc-400 sm:opacity-65 sm:group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           aria-label={`Buka detail ${c.nama}`}
@@ -3336,16 +3340,18 @@ export function ScreeningWorkspace({
               >
                 {allSelectedRejected ? "Batal Tolak" : "Tolak"}
               </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                className="shrink-0 whitespace-nowrap"
-                disabled={bulkBusy}
-                onClick={() => setConfirmBulkDelete(true)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Hapus</span>
-              </Button>
+              {isAdmin && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmBulkDelete(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus</span>
+                </Button>
+              )}
               <span
                 className="h-4 w-px bg-zinc-700 shrink-0 mx-0.5"
                 aria-hidden="true"
@@ -3366,6 +3372,7 @@ export function ScreeningWorkspace({
         candidate={activeCandidate}
         jobTitle={job.title}
         initialTab={drawerTabOverride}
+        isAdmin={isAdmin}
         waSettings={waSettings}
         allJobs={allJobs}
         onClose={() => setActiveCandidateId(null)}

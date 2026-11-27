@@ -18,6 +18,7 @@ import {
   isHrRole,
   isSuperAdmin,
   normalizeUserRole,
+  resolvePrimarySuperAdminId,
 } from "../roles";
 
 function buildSyntheticZip(
@@ -105,10 +106,72 @@ test("role hierarchy management and assignment rules", () => {
   assert.equal(canManageTargetUser("recruiter", "recruiter", false), false);
 
   assert.equal(canAssignTargetRole("super_admin", "super_admin", true), true);
+  assert.equal(
+    canAssignTargetRole("super_admin", "super_admin", true, {
+      actorIsPrimarySuperAdmin: false,
+    }),
+    false
+  );
+  assert.equal(
+    canManageTargetUser("super_admin", "super_admin", true, {
+      actorIsPrimarySuperAdmin: true,
+      targetIsPrimarySuperAdmin: false,
+    }),
+    true
+  );
+  assert.equal(
+    canManageTargetUser("super_admin", "super_admin", true, {
+      actorIsPrimarySuperAdmin: true,
+      targetIsPrimarySuperAdmin: true,
+    }),
+    false
+  );
+  assert.equal(
+    canManageTargetUser("super_admin", "super_admin", true, {
+      actorIsPrimarySuperAdmin: false,
+      targetIsPrimarySuperAdmin: false,
+    }),
+    false
+  );
+  assert.equal(
+    canManageTargetUser("super_admin", "admin", true, {
+      actorIsPrimarySuperAdmin: false,
+      targetIsPrimarySuperAdmin: false,
+    }),
+    true
+  );
   assert.equal(canAssignTargetRole("admin", "super_admin", false), false);
   assert.equal(canAssignTargetRole("admin", "admin", false), true);
   assert.equal(canAssignTargetRole("admin", "admin", true), false);
   assert.equal(canAssignTargetRole("admin", "recruiter", true), true);
+
+  const primaryId = resolvePrimarySuperAdminId([
+    {
+      id: "u2",
+      email: "backup@company.com",
+      role: "super_admin",
+      is_active: true,
+      created_at: "2026-11-27T08:00:00Z",
+    },
+    {
+      id: "u1",
+      email: "owner@company.com",
+      role: "super_admin",
+      is_active: true,
+      created_at: "2026-11-27T06:00:00Z",
+    },
+  ]);
+  assert.equal(primaryId, "u1");
+  assert.equal(
+    resolvePrimarySuperAdminId(
+      [
+        { id: "u1", email: "owner@company.com", role: "super_admin", is_active: true },
+        { id: "u2", email: "backup@company.com", role: "super_admin", is_active: true },
+      ],
+      "BACKUP@COMPANY.COM"
+    ),
+    "u2"
+  );
 });
 
 test("scanDocumentSecurity accepts clean PDF, benign OpenAction, DOCX, and images", () => {
