@@ -9,7 +9,9 @@ import {
   parseInterviewScheduleNote,
   type InterviewConfirmationStatus,
 } from "@/lib/interview-schedule";
+import { getSessionProfile } from "@/lib/supabase/auth";
 import { getCachedJobs } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { PlatformSource } from "@/lib/types";
@@ -17,7 +19,7 @@ import type { PlatformSource } from "@/lib/types";
 export default async function InterviewsPage() {
   const supabase = await createClient();
 
-  const [jobs, notesRes, interviewCandsRes, waSettings] = await Promise.all([
+  const [allJobs, notesRes, interviewCandsRes, waSettings, session] = await Promise.all([
     getCachedJobs(),
     supabase
       .from("candidate_notes")
@@ -33,7 +35,13 @@ export default async function InterviewsPage() {
       .eq("stage", "interview")
       .order("applied_at", { ascending: false }),
     getWorkspaceWaSettings(supabase),
+    getSessionProfile(),
   ]);
+
+  const allowedJobIds = await getAllowedJobIdsForUser(session.profile);
+  const jobs = allowedJobIds
+    ? allJobs.filter((j) => allowedJobIds.has(j.id))
+    : allJobs;
 
   const jobById = new Map(jobs.map((j) => [j.id, j]));
   const noteCandidateIds = Array.from(

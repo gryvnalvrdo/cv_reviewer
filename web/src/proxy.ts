@@ -16,9 +16,13 @@ export async function proxy(request: NextRequest) {
   if (
     pathname.startsWith("/api/public/") ||
     pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/api/cron/") ||
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/apply/") ||
     pathname.startsWith("/share/") ||
+    pathname === "/karir" ||
+    pathname.startsWith("/karir/") ||
+    pathname === "/careers" ||
     pathname === "/reset-password" ||
     pathname === "/api/health"
   ) {

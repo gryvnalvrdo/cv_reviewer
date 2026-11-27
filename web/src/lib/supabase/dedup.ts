@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { BLACKLIST_TAG, addBlacklistTag } from "../blacklist";
+import { normalizePhone } from "../normalize";
 import type { CandidateRecord } from "../types";
 
 export interface UpsertSummary {
@@ -294,6 +296,65 @@ export function upsertCandidatesWithDedup(
           job_id: jobId,
           created_by: createdBy,
         });
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const hashes = Array.from(
+        new Set(
+          toInsert
+            .map((r) => String(r.dedup_hash || ""))
+            .filter(Boolean)
+        )
+      );
+      const phones = Array.from(
+        new Set(
+          toInsert
+            .map((r) => normalizePhone(String(r.phone || "")))
+            .filter((p) => p.length >= 9)
+        )
+      );
+      const emails = Array.from(
+        new Set(
+          toInsert
+            .map((r) => String(r.email || "").trim().toLowerCase())
+            .filter((e) => e.includes("@"))
+        )
+      );
+
+      const { data: blacklistedRows } = await supabase
+        .from("candidates")
+        .select("dedup_hash, phone, email")
+        .contains("talent_tags", [BLACKLIST_TAG]);
+
+      if (blacklistedRows && blacklistedRows.length > 0) {
+        const blHashes = new Set<string>();
+        const blPhones = new Set<string>();
+        const blEmails = new Set<string>();
+
+        for (const bl of blacklistedRows) {
+          const h = String(bl.dedup_hash || "");
+          if (h && hashes.includes(h)) blHashes.add(h);
+          const p = normalizePhone(String(bl.phone || ""));
+          if (p.length >= 9 && phones.includes(p)) blPhones.add(p);
+          const e = String(bl.email || "").trim().toLowerCase();
+          if (e && emails.includes(e)) blEmails.add(e);
+        }
+
+        for (const row of toInsert) {
+          const rowHash = String(row.dedup_hash || "");
+          const rowPhone = normalizePhone(String(row.phone || ""));
+          const rowEmail = String(row.email || "").trim().toLowerCase();
+          if (
+            (rowHash && blHashes.has(rowHash)) ||
+            (rowPhone.length >= 9 && blPhones.has(rowPhone)) ||
+            (rowEmail && blEmails.has(rowEmail))
+          ) {
+            row.talent_tags = addBlacklistTag(
+              row.talent_tags as string[] | undefined
+            );
+          }
+        }
       }
     }
 

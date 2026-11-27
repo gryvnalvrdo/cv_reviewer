@@ -16,6 +16,7 @@ import {
   getCachedJobs,
   getCachedJobStatsCandidates,
 } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type {
@@ -27,7 +28,7 @@ import { TIMEZONE_CONFIG } from "@/lib/wa-templates";
 export default async function JobsPage() {
   const supabase = await createClient();
 
-  const [jobs, candidates, session, waSettings, notesRes] = await Promise.all([
+  const [allJobs, allCandidates, session, waSettings, notesRes] = await Promise.all([
     getCachedJobs(),
     getCachedJobStatsCandidates(supabase),
     getSessionProfile(),
@@ -39,6 +40,14 @@ export default async function JobsPage() {
       .order("created_at", { ascending: false })
       .limit(500),
   ]);
+
+  const allowedJobIds = await getAllowedJobIdsForUser(session.profile);
+  const jobs = allowedJobIds
+    ? allJobs.filter((j) => allowedJobIds.has(j.id))
+    : allJobs;
+  const candidates = allowedJobIds
+    ? allCandidates.filter((c) => allowedJobIds.has(c.job_id))
+    : allCandidates;
 
   const jobMap = new Map(jobs.map((j) => [j.id, j]));
   const candMap = new Map(candidates.map((c) => [c.id, c]));

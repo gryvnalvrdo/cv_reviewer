@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 
 const PatchMemberSchema = z.object({
   user_id: z.string().uuid(),
+  full_name: z.string().trim().min(2, "Nama minimal 2 karakter").max(100).optional(),
   role: z.enum(["super_admin", "admin", "recruiter"]).optional(),
   is_active: z.boolean().optional(),
 });
@@ -62,8 +63,8 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const { user_id, role, is_active } = parsed.data;
-  if (user_id === profile.id) {
+  const { user_id, full_name, role, is_active } = parsed.data;
+  if (user_id === profile.id && (role !== undefined || is_active !== undefined)) {
     return NextResponse.json(
       { ok: false, error: "Tidak dapat mengubah role atau menonaktifkan akun sendiri." },
       { status: 400 }
@@ -71,9 +72,11 @@ export async function PATCH(request: Request) {
   }
 
   const supabase = await createClient();
-  const writer = createAdminClient() || supabase;
+  const adminClient = createAdminClient();
+  const writer = adminClient || supabase;
 
   const patch: Record<string, unknown> = {};
+  if (full_name !== undefined) patch.full_name = full_name;
   if (role !== undefined) patch.role = role;
   if (is_active !== undefined) patch.is_active = is_active;
 
@@ -159,8 +162,17 @@ export async function PATCH(request: Request) {
     );
   }
 
+  if (full_name !== undefined && adminClient) {
+    await adminClient.auth.admin
+      .updateUserById(user_id, { user_metadata: { full_name } })
+      .catch(() => null);
+  }
+
   const targetName = updatedRow.full_name || updatedRow.email || user_id;
   const changes: string[] = [];
+  if (full_name !== undefined) {
+    changes.push(`nama menjadi ${full_name}`);
+  }
   if (role !== undefined) {
     changes.push(`role menjadi ${formatRoleLabel(role)}`);
   }

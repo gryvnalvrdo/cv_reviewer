@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  BellRing,
+  Briefcase,
   Check,
   Copy,
   Download,
@@ -13,6 +15,8 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  MoreHorizontal,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Search,
@@ -90,6 +94,8 @@ interface SystemStatusPayload {
     hasActiveSuperAdmin: boolean;
     superAdminCount: number;
     activeUsersCount: number;
+    digestTelegramConfigured?: boolean;
+    digestEmailConfigured?: boolean;
   };
 }
 
@@ -139,6 +145,8 @@ export function SettingsClient({
   initialTab,
   analyticsJobs = [],
   analyticsCandidates = [],
+  allJobs = [],
+  initialJobAccess = {},
 }: {
   currentUser: Profile;
   initialTokens: TokenRow[];
@@ -147,6 +155,8 @@ export function SettingsClient({
   initialTab?: string;
   analyticsJobs?: JobRecord[];
   analyticsCandidates?: CandidateRecord[];
+  allJobs?: Array<{ id: string; title: string; status: string }>;
+  initialJobAccess?: Record<string, string[]>;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -163,6 +173,26 @@ export function SettingsClient({
   const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
 
   const [team, setTeam] = React.useState<Profile[]>(initialTeam);
+  const sortedTeam = React.useMemo(() => {
+    const rank: Record<UserRole, number> = {
+      super_admin: 0,
+      admin: 1,
+      recruiter: 2,
+    };
+    return [...team].sort((a, b) => {
+      const diff = (rank[a.role] ?? 9) - (rank[b.role] ?? 9);
+      if (diff !== 0) return diff;
+      return (a.full_name || a.email).localeCompare(b.full_name || b.email);
+    });
+  }, [team]);
+  const tokenCountByUser = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of tokens) {
+      if (t.revoked_at) continue;
+      map.set(t.user_id, (map.get(t.user_id) || 0) + 1);
+    }
+    return map;
+  }, [tokens]);
   const hasActiveSuperAdmin = React.useMemo(
     () => team.some((m) => m.role === "super_admin" && m.is_active),
     [team]
@@ -191,6 +221,63 @@ export function SettingsClient({
   const [deleteMemberTarget, setDeleteMemberTarget] =
     React.useState<Profile | null>(null);
   const [deletingMember, setDeletingMember] = React.useState(false);
+
+  const [openMenu, setOpenMenu] = React.useState<{
+    member: Profile;
+    top: number;
+    right: number;
+  } | null>(null);
+  const [mobileActionTarget, setMobileActionTarget] =
+    React.useState<Profile | null>(null);
+  const [editNameTarget, setEditNameTarget] = React.useState<Profile | null>(
+    null
+  );
+  const [editNameValue, setEditNameValue] = React.useState("");
+  const [savingName, setSavingName] = React.useState(false);
+
+  const [jobAccessByUser, setJobAccessByUser] =
+    React.useState<Record<string, string[]>>(initialJobAccess);
+  const [accessTarget, setAccessTarget] = React.useState<Profile | null>(null);
+  const [accessDraftIds, setAccessDraftIds] = React.useState<string[]>([]);
+  const [savingAccess, setSavingAccess] = React.useState(false);
+
+  const [confirmCritical, setConfirmCritical] = React.useState<{
+    member: Profile;
+    type: "deactivate" | "force_logout";
+  } | null>(null);
+  const [runningCritical, setRunningCritical] = React.useState(false);
+
+  const [digestPreview, setDigestPreview] = React.useState<string | null>(null);
+  const [digestLoading, setDigestLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    setJobAccessByUser(initialJobAccess);
+  }, [initialJobAccess]);
+
+  React.useEffect(() => {
+    if (!openMenu) return;
+    function handleOutside(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-member-menu]")) return;
+      setOpenMenu(null);
+    }
+    function handleClose() {
+      setOpenMenu(null);
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpenMenu(null);
+    }
+    window.addEventListener("mousedown", handleOutside);
+    window.addEventListener("resize", handleClose);
+    window.addEventListener("scroll", handleClose, true);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("resize", handleClose);
+      window.removeEventListener("scroll", handleClose, true);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [openMenu]);
 
   React.useEffect(() => {
     setTeam(initialTeam);
@@ -343,7 +430,7 @@ export function SettingsClient({
 
   async function updateMember(
     userId: string,
-    patch: { role?: UserRole; is_active?: boolean }
+    patch: { full_name?: string; role?: UserRole; is_active?: boolean }
   ) {
     const prevTeam = team;
     setTeam((prev) =>
@@ -369,9 +456,11 @@ export function SettingsClient({
       }
       router.refresh();
       showToast(
-        patch.role !== undefined
-          ? "Role anggota diperbarui."
-          : "Status akun anggota diperbarui.",
+        patch.full_name !== undefined
+          ? "Nama anggota diperbarui."
+          : patch.role !== undefined
+            ? "Role anggota diperbarui."
+            : "Status akun anggota diperbarui.",
         "success"
       );
       return true;
@@ -381,6 +470,108 @@ export function SettingsClient({
       return false;
     } finally {
       setUpdatingMemberId(null);
+    }
+  }
+
+  async function handleSaveEditName(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editNameTarget || editNameValue.trim().length < 2) {
+      showToast("Nama lengkap minimal 2 karakter.", "error");
+      return;
+    }
+    setSavingName(true);
+    try {
+      const ok = await updateMember(editNameTarget.id, {
+        full_name: editNameValue.trim(),
+      });
+      if (ok) {
+        setEditNameTarget(null);
+      }
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  async function handleSaveJobAccess() {
+    if (!accessTarget) return;
+    setSavingAccess(true);
+    try {
+      const res = await fetch("/api/team/job-access", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: accessTarget.id,
+          job_ids: accessDraftIds,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal menyimpan akses lowongan.", "error");
+        return;
+      }
+      setJobAccessByUser((prev) => ({
+        ...prev,
+        [accessTarget.id]: data.job_ids || [],
+      }));
+      setAccessTarget(null);
+      router.refresh();
+      showToast(
+        accessDraftIds.length === 0
+          ? `Akses semua lowongan dibuka untuk ${accessTarget.full_name || accessTarget.email}.`
+          : `Akses ${accessDraftIds.length} lowongan diterapkan.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingAccess(false);
+    }
+  }
+
+  async function handleConfirmCriticalAction() {
+    if (!confirmCritical) return;
+    setRunningCritical(true);
+    try {
+      if (confirmCritical.type === "force_logout") {
+        await handleForceLogout(confirmCritical.member);
+      } else {
+        await updateMember(confirmCritical.member.id, { is_active: false });
+      }
+      setConfirmCritical(null);
+    } finally {
+      setRunningCritical(false);
+    }
+  }
+
+  async function handleRunDigest(dryRun: boolean) {
+    setDigestLoading(true);
+    try {
+      const res = await fetch("/api/cron/daily-digest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal memproses ringkasan digest.", "error");
+        return;
+      }
+      setDigestPreview(data.previewText || "");
+      if (!dryRun) {
+        const sentChannels: string[] = [];
+        if (data.delivered?.telegram) sentChannels.push("Telegram");
+        if (data.delivered?.email) sentChannels.push("Email");
+        showToast(
+          sentChannels.length > 0
+            ? `Digest terkirim melalui ${sentChannels.join(" & ")}.`
+            : "Pratinjau dibuat, kanal Telegram/Resend belum dikonfigurasi.",
+          sentChannels.length > 0 ? "success" : "info"
+        );
+      }
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setDigestLoading(false);
     }
   }
 
@@ -641,7 +832,7 @@ export function SettingsClient({
           Pengaturan &amp; Tim HR
         </h1>
         <p className="text-xs text-zinc-500 mt-1">
-          Kelola tim HR, laporan rekrutmen, riwayat aktivitas, Perangkat Chrome,
+          Kelola tim HR, laporan rekrutmen, riwayat aktivitas, perangkat Chrome,
           template WA, dan penyimpanan sistem.
         </p>
       </div>
@@ -708,9 +899,11 @@ export function SettingsClient({
           </div>
 
           <div className="md:hidden divide-y divide-zinc-200">
-            {team.map((m) => {
+            {sortedTeam.map((m) => {
               const display = m.full_name || m.email;
               const roleLabel = formatRoleLabel(m.role);
+              const deviceCount = tokenCountByUser.get(m.id) || 0;
+              const scopedJobCount = (jobAccessByUser[m.id] || []).length;
               const canManageMember =
                 m.id !== currentUser.id &&
                 canManageTargetUser(
@@ -720,7 +913,7 @@ export function SettingsClient({
                 );
               return (
                 <div key={m.id} className="p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="h-9 w-9 rounded-full bg-zinc-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
                         {getInitials(display) || "HR"}
@@ -735,20 +928,44 @@ export function SettingsClient({
                               Anda
                             </span>
                           ) : null}
-                          {!m.is_active && (
-                            <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                              Nonaktif
-                            </span>
-                          )}
                         </div>
                         <div className="text-[11px] text-zinc-500 truncate">
                           {m.email}
                         </div>
                       </div>
                     </div>
+
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                        m.is_active
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-rose-200 bg-rose-50 text-rose-700"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          m.is_active ? "bg-emerald-600" : "bg-rose-600"
+                        }`}
+                      />
+                      <span>{m.is_active ? "Aktif" : "Nonaktif"}</span>
+                    </span>
                   </div>
 
                   <div className="pt-2.5 border-t border-zinc-100 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-zinc-600">
+                      <span>Perangkat &amp; Akses</span>
+                      <span className="font-medium text-zinc-800">
+                        {deviceCount > 0 ? `${deviceCount} Chrome` : "Belum ada Chrome"}
+                        {m.role === "recruiter"
+                          ? ` · ${
+                              scopedJobCount > 0
+                                ? `${scopedJobCount} loker`
+                                : "Semua loker"
+                            }`
+                          : ""}
+                      </span>
+                    </div>
+
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-[11px] font-medium text-zinc-500">
                         Role Akses
@@ -782,8 +999,17 @@ export function SettingsClient({
                           </Select>
                         </div>
                       ) : (
-                        <span className="w-44 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
-                          {roleLabel}
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                            m.role === "super_admin"
+                              ? "border-zinc-300 bg-zinc-100 text-zinc-900"
+                              : "border-zinc-200 bg-zinc-50 text-zinc-700"
+                          }`}
+                        >
+                          {m.role === "super_admin" && (
+                            <ShieldCheck className="h-3 w-3" />
+                          )}
+                          <span>{roleLabel}</span>
                         </span>
                       )}
                     </div>
@@ -792,7 +1018,7 @@ export function SettingsClient({
                       <Button
                         variant="secondary"
                         size="md"
-                        className="w-full justify-center"
+                        className="w-full min-h-[44px] justify-center"
                         onClick={() => {
                           setSelfPassNew("");
                           setSelfPassConfirm("");
@@ -803,59 +1029,18 @@ export function SettingsClient({
                         <span>Ganti Sandi</span>
                       </Button>
                     ) : canManageMember ? (
-                      <div className="grid grid-cols-[1fr_1fr_40px_40px] items-center gap-2">
-                        <Button
-                          variant="secondary"
-                          size="md"
-                          className="w-full justify-center"
-                          disabled={updatingMemberId === m.id}
-                          onClick={() => {
-                            setResetPassValue("");
-                            setCopiedResetPass(false);
-                            setResetTarget(m);
-                          }}
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          <span>Reset Sandi</span>
-                        </Button>
-                        <Button
-                          variant={
-                            m.is_active ? "destructive-outline" : "secondary"
-                          }
-                          size="md"
-                          className="w-full justify-center"
-                          loading={updatingMemberId === m.id}
-                          onClick={() =>
-                            void updateMember(m.id, {
-                              is_active: !m.is_active,
-                            })
-                          }
-                        >
-                          {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-9 w-10 border border-zinc-200 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100"
-                          aria-label={`Paksa keluar ${display}`}
-                          title="Paksa keluar semua sesi"
-                          loading={loggingOutId === m.id}
-                          onClick={() => void handleForceLogout(m)}
-                        >
-                          <LogOut className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-9 w-10 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
-                          aria-label={`Hapus permanen ${display}`}
-                          title="Hapus akun permanen"
-                          disabled={updatingMemberId === m.id}
-                          onClick={() => setDeleteMemberTarget(m)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        className="w-full min-h-[44px] justify-center"
+                        loading={
+                          updatingMemberId === m.id || loggingOutId === m.id
+                        }
+                        onClick={() => setMobileActionTarget(m)}
+                      >
+                        <MoreHorizontal className="h-4 w-4" />
+                        <span>Kelola Akun</span>
+                      </Button>
                     ) : (
                       <span className="inline-block text-[11px] text-zinc-400">
                         {m.role === "super_admin" || m.role === "admin"
@@ -874,14 +1059,18 @@ export function SettingsClient({
               <thead>
                 <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
                   <th className="py-2.5 px-5">Anggota</th>
+                  <th className="py-2.5 px-4 w-32">Status</th>
+                  <th className="py-2.5 px-4 w-44">Perangkat &amp; Akses</th>
                   <th className="py-2.5 px-4 w-48">Role</th>
-                  <th className="py-2.5 px-5 w-[348px] text-right">Aksi</th>
+                  <th className="py-2.5 px-5 w-36 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
-                {team.map((m) => {
+                {sortedTeam.map((m) => {
                   const display = m.full_name || m.email;
                   const roleLabel = formatRoleLabel(m.role);
+                  const deviceCount = tokenCountByUser.get(m.id) || 0;
+                  const scopedJobCount = (jobAccessByUser[m.id] || []).length;
                   const canManageMember =
                     m.id !== currentUser.id &&
                     canManageTargetUser(
@@ -906,11 +1095,6 @@ export function SettingsClient({
                                   Anda
                                 </span>
                               ) : null}
-                              {!m.is_active && (
-                                <span className="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                                  Nonaktif
-                                </span>
-                              )}
                             </div>
                             <div className="text-[11px] text-zinc-500 truncate">
                               {m.email}
@@ -919,9 +1103,41 @@ export function SettingsClient({
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                            m.is_active
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-rose-200 bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              m.is_active ? "bg-emerald-600" : "bg-rose-600"
+                            }`}
+                          />
+                          <span>{m.is_active ? "Aktif" : "Nonaktif"}</span>
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-zinc-600">
+                        <div>
+                          {deviceCount > 0
+                            ? `${deviceCount} Chrome aktif`
+                            : "Belum ada Chrome"}
+                        </div>
+                        {m.role === "recruiter" && (
+                          <div className="text-zinc-400 mt-0.5">
+                            {scopedJobCount > 0
+                              ? `${scopedJobCount} loker terbatas`
+                              : "Semua lowongan"}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         {canManageMember ? (
-                          <div className="w-44">
+                          <div className="w-40">
                             <Select
                               compact
                               aria-label={`Role untuk ${display}`}
@@ -950,13 +1166,16 @@ export function SettingsClient({
                           </div>
                         ) : (
                           <span
-                            className={`w-44 h-8 inline-flex items-center rounded-lg border px-3 text-xs font-medium ${
+                            className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
                               m.role === "super_admin"
-                                ? "border-zinc-900 bg-zinc-900 text-white"
+                                ? "border-zinc-300 bg-zinc-100 text-zinc-900"
                                 : "border-zinc-200 bg-zinc-50 text-zinc-700"
                             }`}
                           >
-                            {roleLabel}
+                            {m.role === "super_admin" && (
+                              <ShieldCheck className="h-3 w-3" />
+                            )}
+                            <span>{roleLabel}</span>
                           </span>
                         )}
                       </td>
@@ -976,63 +1195,38 @@ export function SettingsClient({
                             <span>Ganti Sandi</span>
                           </Button>
                         ) : canManageMember ? (
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={updatingMemberId === m.id}
-                              onClick={() => {
-                                setResetPassValue("");
-                                setCopiedResetPass(false);
-                                setResetTarget(m);
-                              }}
-                            >
-                              <KeyRound className="h-3.5 w-3.5" />
-                              <span>Reset Sandi</span>
-                            </Button>
-                            <Button
-                              variant={
-                                m.is_active
-                                  ? "destructive-outline"
-                                  : "secondary"
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            data-member-menu="trigger"
+                            className="h-8 w-8 border border-zinc-200 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100"
+                            aria-label={`Menu aksi untuk ${display}`}
+                            loading={
+                              updatingMemberId === m.id || loggingOutId === m.id
+                            }
+                            onClick={(e) => {
+                              if (openMenu?.member.id === m.id) {
+                                setOpenMenu(null);
+                                return;
                               }
-                              size="sm"
-                              loading={updatingMemberId === m.id}
-                              onClick={() =>
-                                void updateMember(m.id, {
-                                  is_active: !m.is_active,
-                                })
-                              }
-                            >
-                              {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100"
-                              aria-label={`Paksa keluar ${display}`}
-                              title="Paksa keluar semua sesi & token"
-                              loading={loggingOutId === m.id}
-                              onClick={() => void handleForceLogout(m)}
-                            >
-                              <LogOut className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
-                              aria-label={`Hapus permanen ${display}`}
-                              title="Hapus akun permanen"
-                              disabled={updatingMemberId === m.id}
-                              onClick={() => setDeleteMemberTarget(m)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
+                              const rect =
+                                e.currentTarget.getBoundingClientRect();
+                              setOpenMenu({
+                                member: m,
+                                top: rect.bottom + 6,
+                                right: Math.max(
+                                  12,
+                                  window.innerWidth - rect.right
+                                ),
+                              });
+                            }}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
                         ) : (
                           <span className="text-[11px] text-zinc-400">
                             {m.role === "super_admin" || m.role === "admin"
-                              ? "Dikelola Super Admin (IT)"
+                              ? "Super Admin (IT)"
                               : "Anggota tim"}
                           </span>
                         )}
@@ -1774,6 +1968,84 @@ export function SettingsClient({
               </div>
             </section>
           )}
+
+          {systemStatus && (
+            <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BellRing className="h-4 w-4 text-zinc-700" />
+                  <h2 className="text-sm font-semibold text-zinc-900">
+                    Otomasi Notifikasi Harian &amp; Backup Database
+                  </h2>
+                </div>
+                {isItSuperAdmin && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={digestLoading}
+                      onClick={() => void handleRunDigest(true)}
+                    >
+                      Pratinjau Digest 24 Jam
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={digestLoading}
+                      onClick={() => void handleRunDigest(false)}
+                    >
+                      Kirim Digest Sekarang
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Digest Telegram Bot</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.digestTelegramConfigured
+                        ? "text-emerald-700"
+                        : "text-zinc-500"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.digestTelegramConfigured
+                      ? "Terkonfigurasi"
+                      : "Opsional (Env)"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Digest Email (Resend)</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.digestEmailConfigured
+                        ? "text-emerald-700"
+                        : "text-zinc-500"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.digestEmailConfigured
+                      ? "Terkonfigurasi"
+                      : "Opsional (Env)"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Workflow Backup Mingguan</span>
+                  <span className="font-semibold text-zinc-800">
+                    GitHub Actions
+                  </span>
+                </div>
+              </div>
+
+              {digestPreview !== null && (
+                <pre className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 text-[11px] font-mono-num text-zinc-700 whitespace-pre-wrap leading-relaxed">
+                  {digestPreview}
+                </pre>
+              )}
+            </section>
+          )}
         </div>
       )}
 
@@ -2127,6 +2399,384 @@ export function SettingsClient({
             bisa diaktifkan lagi, gunakan tombol <strong>Nonaktifkan</strong>.
           </p>
         </div>
+      </Modal>
+
+      {openMenu && (
+        <div
+          data-member-menu="popover"
+          style={{ top: openMenu.top, right: openMenu.right }}
+          className="fixed z-50 w-56 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg text-xs space-y-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.member;
+              setOpenMenu(null);
+              setEditNameValue(target.full_name || "");
+              setEditNameTarget(target);
+            }}
+            className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+            <span>Edit Nama Lengkap</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.member;
+              setOpenMenu(null);
+              setResetPassValue("");
+              setCopiedResetPass(false);
+              setResetTarget(target);
+            }}
+            className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-zinc-500" />
+            <span>Reset Kata Sandi</span>
+          </button>
+          {openMenu.member.role === "recruiter" && allJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = openMenu.member;
+                setOpenMenu(null);
+                setAccessDraftIds(jobAccessByUser[target.id] || []);
+                setAccessTarget(target);
+              }}
+              className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+            >
+              <Briefcase className="h-3.5 w-3.5 text-zinc-500" />
+              <span>Atur Akses Lowongan</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.member;
+              setOpenMenu(null);
+              setConfirmCritical({ member: target, type: "force_logout" });
+            }}
+            className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5 text-zinc-500" />
+            <span>Paksa Keluar Sesi</span>
+          </button>
+          <div className="my-1 border-t border-zinc-100" />
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.member;
+              setOpenMenu(null);
+              if (target.is_active) {
+                setConfirmCritical({ member: target, type: "deactivate" });
+              } else {
+                void updateMember(target.id, { is_active: true });
+              }
+            }}
+            className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <Shield className="h-3.5 w-3.5 text-zinc-500" />
+            <span>
+              {openMenu.member.is_active ? "Nonaktifkan Akun" : "Aktifkan Kembali"}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.member;
+              setOpenMenu(null);
+              setDeleteMemberTarget(target);
+            }}
+            className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Hapus Permanen</span>
+          </button>
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(mobileActionTarget)}
+        onClose={() => setMobileActionTarget(null)}
+        maxWidthClass="max-w-sm"
+        title={
+          mobileActionTarget
+            ? mobileActionTarget.full_name || mobileActionTarget.email
+            : "Kelola Akun"
+        }
+        subtitle={mobileActionTarget?.email}
+      >
+        {mobileActionTarget && (
+          <div className="space-y-2">
+            <Button
+              variant="secondary"
+              className="w-full min-h-[44px] justify-start"
+              onClick={() => {
+                const target = mobileActionTarget;
+                setMobileActionTarget(null);
+                setEditNameValue(target.full_name || "");
+                setEditNameTarget(target);
+              }}
+            >
+              <Pencil className="h-4 w-4" />
+              <span>Edit Nama Lengkap</span>
+            </Button>
+            <Button
+              variant="secondary"
+              className="w-full min-h-[44px] justify-start"
+              onClick={() => {
+                const target = mobileActionTarget;
+                setMobileActionTarget(null);
+                setResetPassValue("");
+                setCopiedResetPass(false);
+                setResetTarget(target);
+              }}
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>Reset Kata Sandi</span>
+            </Button>
+            {mobileActionTarget.role === "recruiter" && allJobs.length > 0 && (
+              <Button
+                variant="secondary"
+                className="w-full min-h-[44px] justify-start"
+                onClick={() => {
+                  const target = mobileActionTarget;
+                  setMobileActionTarget(null);
+                  setAccessDraftIds(jobAccessByUser[target.id] || []);
+                  setAccessTarget(target);
+                }}
+              >
+                <Briefcase className="h-4 w-4" />
+                <span>Atur Akses Lowongan</span>
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              className="w-full min-h-[44px] justify-start"
+              onClick={() => {
+                const target = mobileActionTarget;
+                setMobileActionTarget(null);
+                setConfirmCritical({ member: target, type: "force_logout" });
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Paksa Keluar Sesi</span>
+            </Button>
+            <Button
+              variant="secondary"
+              className="w-full min-h-[44px] justify-start"
+              onClick={() => {
+                const target = mobileActionTarget;
+                setMobileActionTarget(null);
+                if (target.is_active) {
+                  setConfirmCritical({ member: target, type: "deactivate" });
+                } else {
+                  void updateMember(target.id, { is_active: true });
+                }
+              }}
+            >
+              <Shield className="h-4 w-4" />
+              <span>
+                {mobileActionTarget.is_active
+                  ? "Nonaktifkan Akun"
+                  : "Aktifkan Kembali"}
+              </span>
+            </Button>
+            <Button
+              variant="destructive-outline"
+              className="w-full min-h-[44px] justify-start"
+              onClick={() => {
+                const target = mobileActionTarget;
+                setMobileActionTarget(null);
+                setDeleteMemberTarget(target);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Hapus Permanen</span>
+            </Button>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(editNameTarget)}
+        onClose={() => {
+          if (!savingName) setEditNameTarget(null);
+        }}
+        maxWidthClass="max-w-md"
+        title="Edit Nama Anggota Tim"
+        subtitle={editNameTarget?.email}
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto justify-center"
+              disabled={savingName}
+              onClick={() => setEditNameTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              className="w-full sm:w-auto justify-center"
+              loading={savingName}
+              onClick={() => {
+                const form = document.getElementById(
+                  "edit-member-name-form"
+                ) as HTMLFormElement | null;
+                form?.requestSubmit();
+              }}
+            >
+              Simpan Nama
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="edit-member-name-form"
+          onSubmit={handleSaveEditName}
+          className="space-y-3"
+        >
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-zinc-700">
+              Nama Lengkap *
+            </label>
+            <Input
+              required
+              minLength={2}
+              value={editNameValue}
+              onChange={(e) => setEditNameValue(e.target.value)}
+              placeholder="Nama lengkap anggota"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(accessTarget)}
+        onClose={() => {
+          if (!savingAccess) setAccessTarget(null);
+        }}
+        maxWidthClass="max-w-md"
+        title="Atur Akses Lowongan HR Staff"
+        subtitle={
+          accessTarget
+            ? `Pilih lowongan yang boleh diakses oleh ${
+                accessTarget.full_name || accessTarget.email
+              }. Jika tidak ada yang dicentang, staf tetap dapat melihat semua lowongan.`
+            : undefined
+        }
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto justify-center"
+              disabled={savingAccess}
+              onClick={() => setAccessTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="primary"
+              className="w-full sm:w-auto justify-center"
+              loading={savingAccess}
+              onClick={() => void handleSaveJobAccess()}
+            >
+              Simpan Akses
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          {allJobs.map((jobItem) => {
+            const checked = accessDraftIds.includes(jobItem.id);
+            return (
+              <label
+                key={jobItem.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 px-3 py-2.5 text-xs hover:bg-zinc-50 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      setAccessDraftIds((prev) =>
+                        e.target.checked
+                          ? [...prev, jobItem.id]
+                          : prev.filter((id) => id !== jobItem.id)
+                      );
+                    }}
+                    className="rounded accent-zinc-900"
+                  />
+                  <span className="font-medium text-zinc-900 truncate">
+                    {jobItem.title}
+                  </span>
+                </div>
+                <span className="text-[11px] text-zinc-400 shrink-0">
+                  {jobItem.status === "active"
+                    ? "Aktif"
+                    : jobItem.status === "closed"
+                      ? "Ditutup"
+                      : "Draf"}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmCritical)}
+        onClose={() => {
+          if (!runningCritical) setConfirmCritical(null);
+        }}
+        maxWidthClass="max-w-md"
+        title={
+          confirmCritical?.type === "force_logout"
+            ? "Paksa Keluar Semua Sesi"
+            : "Nonaktifkan Akun Anggota"
+        }
+        subtitle={
+          confirmCritical
+            ? confirmCritical.type === "force_logout"
+              ? `Semua sesi browser dan token ekstensi milik ${
+                  confirmCritical.member.full_name ||
+                  confirmCritical.member.email
+                } akan segera dihentikan.`
+              : `Akun ${
+                  confirmCritical.member.full_name ||
+                  confirmCritical.member.email
+                } tidak akan bisa masuk ke portal hingga Anda mengaktifkannya kembali.`
+            : undefined
+        }
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto justify-center"
+              disabled={runningCritical}
+              onClick={() => setConfirmCritical(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              className="w-full sm:w-auto justify-center"
+              loading={runningCritical}
+              onClick={() => void handleConfirmCriticalAction()}
+            >
+              {confirmCritical?.type === "force_logout"
+                ? "Ya, Paksa Keluar"
+                : "Ya, Nonaktifkan"}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-xs text-zinc-600 leading-relaxed">
+          {confirmCritical?.type === "force_logout"
+            ? "Pengguna harus memasukkan ulang email dan kata sandi pada perangkat mereka."
+            : "Seluruh data lowongan, pelamar, dan catatan HR yang pernah dibuat oleh akun ini tetap tersimpan aman."}
+        </p>
       </Modal>
     </div>
   );

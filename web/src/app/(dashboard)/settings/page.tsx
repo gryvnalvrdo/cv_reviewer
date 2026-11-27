@@ -38,8 +38,9 @@ export default async function SettingsPage({
     { data: tokens },
     { data: profiles },
     waSettings,
-    analyticsJobs,
+    allJobs,
     analyticsCandidates,
+    jobMembersRes,
   ] = await Promise.all([
     tokensQuery,
     supabase
@@ -49,7 +50,19 @@ export default async function SettingsPage({
     getWorkspaceWaSettings(supabase),
     isAdmin ? getCachedJobs() : Promise.resolve([]),
     isAdmin ? getCachedJobStatsCandidates(supabase) : Promise.resolve([]),
+    isAdmin
+      ? supabase.from("job_members").select("user_id, job_id")
+      : Promise.resolve({ data: [] }),
   ]);
+
+  const initialJobAccess: Record<string, string[]> = {};
+  for (const row of jobMembersRes.data || []) {
+    const uid = String(row.user_id || "");
+    const jid = String(row.job_id || "");
+    if (!uid || !jid) continue;
+    if (!initialJobAccess[uid]) initialJobAccess[uid] = [];
+    initialJobAccess[uid].push(jid);
+  }
 
   return (
     <SettingsClient
@@ -58,8 +71,14 @@ export default async function SettingsPage({
       initialTeam={(profiles || []) as Profile[]}
       initialWaSettings={waSettings}
       initialTab={sp.tab}
-      analyticsJobs={analyticsJobs}
+      analyticsJobs={allJobs}
       analyticsCandidates={analyticsCandidates}
+      allJobs={allJobs.map((j) => ({
+        id: j.id,
+        title: j.title,
+        status: j.status,
+      }))}
+      initialJobAccess={initialJobAccess}
     />
   );
 }

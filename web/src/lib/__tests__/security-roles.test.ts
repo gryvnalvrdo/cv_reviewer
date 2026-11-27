@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  BLACKLIST_TAG,
+  addBlacklistTag,
+  formatBlacklistNote,
+  getVisibleTalentTags,
+  isCandidateBlacklisted,
+  parseBlacklistNote,
+  removeBlacklistTag,
+} from "../blacklist";
 import { scanDocumentSecurity } from "../file-security";
 import {
   canAssignTargetRole,
@@ -175,4 +184,23 @@ test("scanDocumentSecurity rejects malicious DOCX archives", () => {
     },
   ]);
   assert.equal(scanDocumentSecurity(zipBombDocx, "docx").ok, false);
+});
+
+test("blacklist tag and note helpers isolate __blacklist cleanly", () => {
+  const initial = ["Kasir", "Sabar"];
+  const flagged = addBlacklistTag(initial);
+  assert.equal(isCandidateBlacklisted(flagged), true);
+  assert.equal(flagged.includes(BLACKLIST_TAG), true);
+  assert.deepEqual(getVisibleTalentTags(flagged), ["Kasir", "Sabar"]);
+
+  const flaggedAgain = addBlacklistTag(flagged);
+  assert.equal(flaggedAgain.filter((t) => t === BLACKLIST_TAG).length, 1);
+
+  const cleared = removeBlacklistTag(flagged);
+  assert.equal(isCandidateBlacklisted(cleared), false);
+  assert.deepEqual(getVisibleTalentTags(cleared), ["Kasir", "Sabar"]);
+
+  const note = formatBlacklistNote("Mangkir interview");
+  assert.equal(parseBlacklistNote(note), "Mangkir interview");
+  assert.equal(parseBlacklistNote("Catatan biasa"), null);
 });

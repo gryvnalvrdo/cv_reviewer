@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  Ban,
   Bookmark,
   Briefcase,
   FileText,
@@ -26,6 +27,10 @@ import { Input, Select } from "@/components/ui/Input";
 import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { isExternalJobPortal } from "@/lib/constants";
+import {
+  getVisibleTalentTags,
+  isCandidateBlacklisted,
+} from "@/lib/blacklist";
 import { extractCleanEducation } from "@/lib/format";
 import { normalizePhone } from "@/lib/normalize";
 import type {
@@ -37,7 +42,7 @@ import type {
 
 const PAGE_SIZE = 25;
 
-type QuickView = "all" | "shortlisted" | "repeat" | "talent_pool";
+type QuickView = "all" | "shortlisted" | "repeat" | "talent_pool" | "blacklist";
 
 interface PersonApplicationRow {
   id: string;
@@ -165,6 +170,11 @@ export function GlobalCandidatesClient({
     [candidates]
   );
 
+  const blacklistCount = React.useMemo(
+    () => candidates.filter((c) => isCandidateBlacklisted(c.talent_tags)).length,
+    [candidates]
+  );
+
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -216,6 +226,9 @@ export function GlobalCandidatesClient({
         return false;
       }
       if (quickView === "talent_pool" && !c.talent_pool) return false;
+      if (quickView === "blacklist" && !isCandidateBlacklisted(c.talent_tags)) {
+        return false;
+      }
       if (
         quickView === "repeat" &&
         (countByHash.get(c.dedup_hash || "") || 0) <= 1
@@ -357,14 +370,33 @@ export function GlobalCandidatesClient({
             <Bookmark className="h-3.5 w-3.5 shrink-0" />
             <span>Talent Pool ({talentPoolCount})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickView((v) => (v === "blacklist" ? "all" : "blacklist"));
+              setStageFilter("all");
+            }}
+            className={`whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+              quickView === "blacklist"
+                ? "bg-rose-700 text-white shadow-2xs"
+                : "text-zinc-600 hover:text-rose-700"
+            }`}
+          >
+            <Ban className="h-3.5 w-3.5 shrink-0" />
+            <span>Blacklist ({blacklistCount})</span>
+          </button>
         </div>
       </div>
 
-      {(quickView === "shortlisted" || quickView === "talent_pool") && (
+      {(quickView === "shortlisted" ||
+        quickView === "talent_pool" ||
+        quickView === "blacklist") && (
         <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs text-zinc-600">
           {quickView === "shortlisted"
             ? "Shortlist berisi kandidat unggulan yang sedang dipertimbangkan pada lowongan masing-masing."
-            : "Talent Pool adalah bank kandidat cadangan yang berpotensi untuk lowongan lain di masa depan."}
+            : quickView === "blacklist"
+              ? "Daftar kandidat yang ditandai jangan dipanggil ulang lintas seluruh lowongan."
+              : "Talent Pool adalah bank kandidat cadangan yang berpotensi untuk lowongan lain di masa depan."}
         </div>
       )}
 
@@ -511,6 +543,12 @@ export function GlobalCandidatesClient({
                           <span>Melamar {totalApplied} posisi</span>
                         </button>
                       ) : null}
+                      {isCandidateBlacklisted(c.talent_tags) ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                          <Ban className="h-2.5 w-2.5" />
+                          Blacklist
+                        </span>
+                      ) : null}
                       {c.talent_pool ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-100 border border-zinc-300 px-2 py-0.5 text-[10px] font-medium text-zinc-800">
                           <Bookmark className="h-2.5 w-2.5" />
@@ -616,7 +654,13 @@ export function GlobalCandidatesClient({
                                 <span>Melamar {totalApplied} posisi</span>
                               </button>
                             ) : null}
-                            {c.talent_pool ? (
+                            {isCandidateBlacklisted(c.talent_tags) ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                          <Ban className="h-2.5 w-2.5" />
+                          Blacklist
+                        </span>
+                      ) : null}
+                      {c.talent_pool ? (
                               <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-100 border border-zinc-300 px-2 py-0.5 text-[10px] font-medium text-zinc-800">
                                 <Bookmark className="h-2.5 w-2.5" />
                                 Talent Pool
@@ -629,9 +673,9 @@ export function GlobalCandidatesClient({
                               {c.lokasi || "Lokasi tidak dicantumkan"}
                             </span>
                           </div>
-                          {(c.talent_tags || []).length > 0 && (
+                          {getVisibleTalentTags(c.talent_tags).length > 0 && (
                             <div className="flex flex-wrap gap-1">
-                              {(c.talent_tags || []).map((t) => (
+                              {getVisibleTalentTags(c.talent_tags).map((t) => (
                                 <span
                                   key={t}
                                   className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-700"

@@ -52,6 +52,7 @@ import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
+import { isCandidateBlacklisted } from "@/lib/blacklist";
 import {
   isExternalJobPortal,
   mergeCriteria,
@@ -113,13 +114,21 @@ const SpeedReviewView = dynamic(
   { ssr: false }
 );
 
+const KanbanBoardView = dynamic(
+  () =>
+    import("@/components/screening/KanbanBoardView").then(
+      (m) => m.KanbanBoardView
+    ),
+  { ssr: false }
+);
+
 const BatchWaModal = dynamic(
   () =>
     import("@/components/screening/BatchWaModal").then((m) => m.BatchWaModal),
   { ssr: false }
 );
 
-type DisplayMode = "list" | "focus";
+type DisplayMode = "list" | "kanban" | "focus";
 type CriteriaFitMode = "min" | "strict" | "all";
 type StagePreset =
   | "all"
@@ -186,7 +195,10 @@ export function ScreeningWorkspace({
   >("idle");
 
   const [displayMode, setDisplayMode] = React.useState<DisplayMode>(() => {
-    return searchParams.get("view") === "focus" ? "focus" : "list";
+    const viewParam = searchParams.get("view");
+    if (viewParam === "focus") return "focus";
+    if (viewParam === "kanban") return "kanban";
+    return "list";
   });
   const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
     const minParam = searchParams.get("min");
@@ -2083,6 +2095,7 @@ export function ScreeningWorkspace({
                 {(
                   [
                     ["list", "Daftar", LayoutList],
+                    ["kanban", "Kanban", Columns3],
                     ["focus", "Fokus", Zap],
                   ] as const
                 ).map(([mode, label, Icon]) => (
@@ -2706,6 +2719,23 @@ export function ScreeningWorkspace({
             </>
           }
         />
+      ) : displayMode === "kanban" ? (
+        <KanbanBoardView
+          candidates={filtered}
+          crossJobByHash={crossJobByHash}
+          onOpenCandidate={(id) => {
+            setDrawerTabOverride("profile");
+            setActiveCandidateId(id);
+          }}
+          onChangeStage={(id, stage) => {
+            const target = candidates.find((item) => item.id === id);
+            if (!target || target.stage === stage) return;
+            void handleChangeStage(id, stage);
+          }}
+          onToggleShortlist={(id, next) => {
+            void handleToggleShortlist(id, next);
+          }}
+        />
       ) : displayMode === "focus" ? (
         <SpeedReviewView
           candidates={filtered}
@@ -3018,6 +3048,11 @@ export function ScreeningWorkspace({
                             No. WA belum terbaca
                           </button>
                         ) : null}
+                        {isCandidateBlacklisted(c.talent_tags) && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-100 text-rose-800 border border-rose-300">
+                            Blacklist
+                          </span>
+                        )}
                         {c.redFlags.length > 0 && (
                           <span
                             title={c.redFlags.map((rf) => rf.detail).join(" · ")}

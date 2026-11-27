@@ -6,6 +6,7 @@ import {
   getCachedJobCandidates,
   getCachedJobs,
 } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { CandidateStage } from "@/lib/types";
@@ -24,8 +25,14 @@ export default async function JobScreeningPage({
   ]);
   const supabase = await createClient();
 
-  const jobs = await getCachedJobs();
-  const job = jobs.find((j) => j.slug === slug);
+  const [jobs, allowedJobIds] = await Promise.all([
+    getCachedJobs(),
+    getAllowedJobIdsForUser(session.profile),
+  ]);
+  const visibleJobs = allowedJobIds
+    ? jobs.filter((j) => allowedJobIds.has(j.id))
+    : jobs;
+  const job = visibleJobs.find((j) => j.slug === slug);
 
   if (!job) {
     notFound();
@@ -33,7 +40,7 @@ export default async function JobScreeningPage({
 
   const [candidates, otherRes, waSettings] = await Promise.all([
     getCachedJobCandidates(supabase, job.id),
-    jobs.length > 1
+    visibleJobs.length > 1
       ? supabase
           .from("candidates")
           .select("dedup_hash, job_id, stage")
@@ -42,7 +49,7 @@ export default async function JobScreeningPage({
     getWorkspaceWaSettings(supabase),
   ]);
 
-  const jobMap = new Map(jobs.map((j) => [j.id, j]));
+  const jobMap = new Map(visibleJobs.map((j) => [j.id, j]));
   const crossJobByHash: Record<
     string,
     Array<{ jobTitle: string; stage: CandidateStage }>
@@ -59,7 +66,7 @@ export default async function JobScreeningPage({
     });
   }
 
-  const allJobs = jobs.map((j) => ({
+  const allJobs = visibleJobs.map((j) => ({
     id: j.id,
     slug: j.slug,
     title: j.title,

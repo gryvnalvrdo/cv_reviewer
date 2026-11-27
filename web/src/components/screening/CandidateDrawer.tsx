@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Ban,
   Bookmark,
   Calendar,
   CalendarPlus,
@@ -39,6 +40,11 @@ import {
   PLATFORM_META,
   REJECT_REASONS,
 } from "@/lib/constants";
+import {
+  getVisibleTalentTags,
+  isCandidateBlacklisted,
+  parseBlacklistNote,
+} from "@/lib/blacklist";
 import {
   isSuspiciousCandidateName,
   localizeScrapedTerms,
@@ -190,6 +196,9 @@ export function CandidateDrawer({
   const [rejectExtra, setRejectExtra] = React.useState("");
   const [rejectAddPool, setRejectAddPool] = React.useState(false);
   const [savingRejectReason, setSavingRejectReason] = React.useState(false);
+  const [blacklistOpen, setBlacklistOpen] = React.useState(false);
+  const [blacklistReason, setBlacklistReason] = React.useState("");
+  const [savingBlacklist, setSavingBlacklist] = React.useState(false);
   const cvInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
@@ -200,6 +209,8 @@ export function CandidateDrawer({
     setRejectReason("");
     setRejectExtra("");
     setRejectAddPool(Boolean(candidate.talent_pool));
+    setBlacklistOpen(false);
+    setBlacklistReason("");
     setConfirmDelete(false);
     setNotes([]);
     setHistory([]);
@@ -385,6 +396,52 @@ export function CandidateDrawer({
       next ? "Disimpan ke Talent Pool cadangan." : "Dikeluarkan dari Talent Pool.",
       "success"
     );
+  }
+
+  async function handleToggleBlacklist(nextBlacklisted: boolean, reasonText = "") {
+    if (!candidate) return;
+    setSavingBlacklist(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/blacklist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          blacklisted: nextBlacklisted,
+          reason: reasonText,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        talent_tags?: string[];
+        updatedCount?: number;
+      };
+      if (!res.ok) {
+        showToast(json.error || "Gagal memperbarui status blacklist.", "error");
+        return;
+      }
+      if (Array.isArray(json.talent_tags)) {
+        onUpdateCandidate(candidate.id, { talent_tags: json.talent_tags });
+      }
+      setBlacklistOpen(false);
+      setBlacklistReason("");
+      showToast(
+        nextBlacklisted
+          ? `Ditandai Blacklist lintas lowongan (${json.updatedCount || 1} entri).`
+          : "Status Blacklist dicabut.",
+        nextBlacklisted ? "info" : "success"
+      );
+      if (notes.length > 0) {
+        fetch(`/api/candidates/${candidate.id}/notes`)
+          .then((r) => r.json())
+          .then((d) => setNotes(d.notes || []))
+          .catch(() => null);
+      }
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setSavingBlacklist(false);
+    }
   }
 
   async function addTalentTag() {
@@ -1011,6 +1068,31 @@ export function CandidateDrawer({
               {candidate.talent_pool ? "Di Talent Pool" : "Talent Pool"}
             </span>
           </Button>
+          <Button
+            variant={
+              isCandidateBlacklisted(candidate.talent_tags)
+                ? "destructive-outline"
+                : "secondary"
+            }
+            size="sm"
+            className="w-full sm:w-auto"
+            loading={savingBlacklist}
+            title="Tandai Do-Not-Rehire / Blacklist lintas lowongan"
+            onClick={() => {
+              if (isCandidateBlacklisted(candidate.talent_tags)) {
+                void handleToggleBlacklist(false);
+              } else {
+                setBlacklistOpen((v) => !v);
+              }
+            }}
+          >
+            <Ban className="h-3.5 w-3.5" />
+            <span>
+              {isCandidateBlacklisted(candidate.talent_tags)
+                ? "Cabut Blacklist"
+                : "Blacklist"}
+            </span>
+          </Button>
         </div>
       }
       tabsBar={
@@ -1041,6 +1123,75 @@ export function CandidateDrawer({
       }
     >
       <div className="space-y-4">
+        {isCandidateBlacklisted(candidate.talent_tags) && (() => {
+          const latestBlNote = notes
+            .map((n) => parseBlacklistNote(n.note))
+            .find((txt): txt is string => Boolean(txt));
+          return (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+              <div className="flex items-start gap-2 min-w-0">
+                <Ban className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold">
+                    Peringatan Blacklist Lintas Lowongan
+                  </span>
+                  {latestBlNote ? (
+                    <span className="block text-[11px] text-rose-800 mt-0.5">
+                      Alasan: {latestBlNote}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={savingBlacklist}
+                onClick={() => void handleToggleBlacklist(false)}
+              >
+                Cabut Blacklist
+              </Button>
+            </div>
+          );
+        })()}
+
+        {blacklistOpen && !isCandidateBlacklisted(candidate.talent_tags) && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleToggleBlacklist(true, blacklistReason);
+            }}
+            className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-2.5 text-xs"
+          >
+            <div className="font-semibold text-rose-950">
+              Tandai Blacklist / Jangan Dipanggil Ulang
+            </div>
+            <Input
+              compact
+              value={blacklistReason}
+              onChange={(e) => setBlacklistReason(e.target.value)}
+              placeholder="Contoh: Mangkir interview 2x tanpa kabar / perilaku tidak sesuai"
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setBlacklistOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive-outline"
+                size="sm"
+                loading={savingBlacklist}
+              >
+                Simpan Blacklist Lintas Lowongan
+              </Button>
+            </div>
+          </form>
+        )}
+
         {rejectPromptOpen && candidate.stage === "rejected" && (() => {
           const cleanRejectPhone = normalizePhone(candidate.phone);
           const rejectWaHref =
@@ -1270,7 +1421,7 @@ export function CandidateDrawer({
                 <span className="text-[11px] text-zinc-500">
                   Tag Talent Pool:
                 </span>
-                {(candidate.talent_tags || []).map((t) => (
+                {getVisibleTalentTags(candidate.talent_tags).map((t) => (
                   <span
                     key={t}
                     className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-800"

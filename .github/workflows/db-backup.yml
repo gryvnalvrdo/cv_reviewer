@@ -1,0 +1,32 @@
+name: Weekly Supabase Database Backup
+
+on:
+  schedule:
+    - cron: "0 19 * * 0"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    if: ${{ vars.ENABLE_DB_BACKUP == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Dump Supabase database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "SUPABASE_DB_URL secret belum diatur"
+            exit 1
+          fi
+          mkdir -p backups
+          pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges | gzip > "backups/cv-reviewer-$(date -u +%Y-%m-%d).sql.gz"
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-db-backup-${{ github.run_number }}
+          path: backups/*.sql.gz
+          retention-days: 30

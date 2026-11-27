@@ -192,6 +192,12 @@ export async function GET() {
       hasActiveSuperAdmin: (superAdminCount || 0) > 0,
       superAdminCount: superAdminCount || 0,
       activeUsersCount: activeUsersCount || 0,
+      digestTelegramConfigured: Boolean(
+        process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID
+      ),
+      digestEmailConfigured: Boolean(
+        process.env.RESEND_API_KEY && process.env.DIGEST_FROM_EMAIL
+      ),
     },
   });
 }

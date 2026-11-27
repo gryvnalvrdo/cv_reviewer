@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   Files,
   Lock,
   LockOpen,
@@ -344,11 +345,37 @@ export function JobsBoardClient({
           </p>
         </div>
 
-        <div className="flex items-center justify-end w-full sm:w-auto shrink-0">
+        <div className="grid grid-cols-2 sm:flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
+          <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={async () => {
+                const url = `${window.location.origin}/karir`;
+                await navigator.clipboard.writeText(url);
+                showToast("Tautan Portal Karier (/karir) berhasil disalin.", "success");
+              }}
+              className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
+              title="Salin tautan daftar lowongan publik untuk bio Instagram atau web"
+            >
+              <Copy className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
+              <span>Portal Karier</span>
+            </button>
+            <Link
+              href="/karir"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Buka Portal Karier di tab baru"
+              title="Buka Portal Karier"
+              className="min-h-[40px] px-2.5 inline-flex items-center justify-center border-l border-zinc-200 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-50 transition"
+            >
+              <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </Link>
+          </div>
+
           <Button
             variant="primary"
             size="md"
-            className="w-full sm:w-auto justify-center"
+            className="w-full sm:w-auto justify-center min-h-[40px]"
             onClick={() => {
               setEditingJob(null);
               setDuplicateJob(null);
