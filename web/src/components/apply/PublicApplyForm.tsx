@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { compressImageCvFile } from "@/lib/image-compress";
 import {
   APPLY_FIELD_META,
   APPLY_FIELD_ORDER,
@@ -208,18 +209,23 @@ export function PublicApplyForm({
       setErrorMsg("File CV kosong. Silakan pilih file lain.");
       return;
     }
-    if (picked.size > MAX_PUBLIC_CV_BYTES) {
+
+    const readyFile = picked.type.startsWith("image/")
+      ? await compressImageCvFile(picked)
+      : picked;
+
+    if (readyFile.size > MAX_PUBLIC_CV_BYTES) {
       cvBytesRef.current = null;
       setCvFile(null);
       setErrorMsg(
-        `Ukuran file "${picked.name}" (${formatFileSizeMb(picked.size)}) sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
+        `Ukuran file "${readyFile.name}" (${formatFileSizeMb(readyFile.size)}) sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
       );
       return;
     }
 
     let bytes: ArrayBuffer;
     try {
-      bytes = await picked.arrayBuffer();
+      bytes = await readyFile.arrayBuffer();
     } catch {
       cvBytesRef.current = null;
       setCvFile(null);
@@ -230,15 +236,15 @@ export function PublicApplyForm({
     }
 
     const magicKind = detectMagicKind(bytes);
-    const lowerName = picked.name.toLowerCase();
-    const isPdfMime = picked.type === "application/pdf";
+    const lowerName = readyFile.name.toLowerCase();
+    const isPdfMime = readyFile.type === "application/pdf";
     const isDocxMime =
-      picked.type ===
+      readyFile.type ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     const isJpgMime =
-      picked.type === "image/jpeg" || picked.type === "image/jpg";
-    const isPngMime = picked.type === "image/png";
-    const isWebpMime = picked.type === "image/webp";
+      readyFile.type === "image/jpeg" || readyFile.type === "image/jpg";
+    const isPngMime = readyFile.type === "image/png";
+    const isWebpMime = readyFile.type === "image/webp";
     const isPdf = magicKind === "pdf" || lowerName.endsWith(".pdf") || isPdfMime;
     const isDocx =
       magicKind === "docx" || lowerName.endsWith(".docx") || isDocxMime;

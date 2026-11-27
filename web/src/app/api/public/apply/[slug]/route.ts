@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai-cv-parser";
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
+import { scanDocumentSecurity } from "@/lib/file-security";
 import {
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
@@ -22,7 +23,7 @@ import {
   validateFileMagicBytes,
 } from "@/lib/normalize";
 import { findJobByPublicApplyCode } from "@/lib/public-apply-code";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
@@ -250,9 +251,16 @@ async function handleQuickCvUpload(params: {
       { status: 400 }
     );
   }
+  const security = scanDocumentSecurity(buffer, magic.ext);
+  if (!security.ok) {
+    return NextResponse.json(
+      { ok: false, error: security.reason },
+      { status: 400 }
+    );
+  }
 
   const fileSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-  const fileRl = checkRateLimit(
+  const fileRl = await checkRateLimitPersistent(
     `public-apply-file:${jobId}:${fileSha256}`,
     3,
     15 * 60_000
@@ -492,7 +500,11 @@ export async function POST(
   try {
     const { slug } = await context.params;
     const ip = getClientIp(request);
-    const rl = checkRateLimit(`public-apply:${slug}:${ip}`, 25, 15 * 60_000);
+    const rl = await checkRateLimitPersistent(
+      `public-apply:${slug}:${ip}`,
+      25,
+      15 * 60_000
+    );
     if (!rl.allowed) {
       const waitMin = Math.max(1, Math.ceil(rl.retryAfterSec / 60));
       return NextResponse.json(

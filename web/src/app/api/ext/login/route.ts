@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
+import { isHrRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashApiToken } from "@/lib/supabase/auth";
 
@@ -23,13 +24,9 @@ export async function OPTIONS() {
 }
 
 export async function POST(request: Request) {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const ip =
-    (forwarded ? forwarded.split(",")[0].trim() : null) ||
-    request.headers.get("x-real-ip") ||
-    "local";
+  const ip = getClientIp(request);
 
-  const rl = checkRateLimit(`ext-login:${ip}`, 10, 15 * 60_000);
+  const rl = await checkRateLimitPersistent(`ext-login:${ip}`, 10, 15 * 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Terlalu banyak percobaan login. Coba lagi nanti." },
@@ -93,7 +90,7 @@ export async function POST(request: Request) {
   if (
     !profile ||
     !profile.is_active ||
-    !["admin", "recruiter"].includes(profile.role)
+    !isHrRole(profile.role)
   ) {
     return NextResponse.json(
       { ok: false, error: "Akun HR tidak aktif atau tidak memiliki akses." },

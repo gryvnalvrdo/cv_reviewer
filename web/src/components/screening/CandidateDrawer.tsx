@@ -19,6 +19,7 @@ import {
   Phone,
   RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Star,
   Trash2,
@@ -1493,6 +1494,13 @@ export function CandidateDrawer({
                     </div>
                   </form>
                 )}
+
+                <div className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span>
+                    Dokumen telah lolos pemeriksaan struktur keamanan otomatis. Gunakan pratinjau bawaan sebelum membuka di aplikasi eksternal.
+                  </span>
+                </div>
 
                 {cvIsPdf ? (
                   <iframe

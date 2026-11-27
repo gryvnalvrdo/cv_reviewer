@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import {
+  canAssignTargetRole,
+  formatRoleLabel,
+  isAdminOrAbove,
+} from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -9,7 +14,7 @@ const CreateMemberSchema = z.object({
   full_name: z.string().trim().min(2, "Nama minimal 2 karakter").max(100),
   email: z.string().trim().email("Format email tidak valid").max(150),
   password: z.string().min(8, "Kata sandi minimal 8 karakter").max(100),
-  role: z.enum(["admin", "recruiter"]).default("recruiter"),
+  role: z.enum(["super_admin", "admin", "recruiter"]).default("recruiter"),
 });
 
 export async function POST(request: Request) {
@@ -17,9 +22,9 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: "Hanya HR Admin yang dapat membuat akun tim baru." },
+      { ok: false, error: "Hanya Super Admin atau HR Admin yang dapat membuat akun tim baru." },
       { status: 403 }
     );
   }
@@ -48,6 +53,23 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
+  const { count: superAdminCount } = await admin
+    .from("profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("role", "super_admin")
+    .eq("is_active", true);
+
+  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
+  if (!canAssignTargetRole(profile.role, input.role, hasActiveSuperAdmin)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hanya Super Admin (IT) yang dapat membuat akun HR Admin atau Super Admin.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { data: created, error: createErr } =
     await admin.auth.admin.createUser({
       email: input.email.toLowerCase(),
@@ -83,14 +105,23 @@ export async function POST(request: Request) {
     .single();
 
   if (profErr) {
+    await admin.auth.admin.deleteUser(userId).catch(() => null);
+    const needsMigration =
+      profErr.message.includes("profiles_role_check") ||
+      profErr.code === "23514";
     return NextResponse.json(
-      { ok: false, error: profErr.message },
+      {
+        ok: false,
+        error: needsMigration
+          ? "Role Super Admin memerlukan migrasi SQL terbaru di Supabase SQL Editor terlebih dahulu."
+          : profErr.message,
+      },
       { status: 500 }
     );
   }
 
   const supabase = await createClient();
-  const roleLabel = input.role === "admin" ? "HR Admin" : "HR Staff";
+  const roleLabel = formatRoleLabel(input.role);
   await recordActivity(supabase, profile, {
     action: "create_user",
     entity_type: "profile",

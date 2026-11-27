@@ -4,6 +4,7 @@ import { recordActivity } from "@/lib/activity";
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { normalizeIncomingCandidate } from "@/lib/normalize";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya Admin atau Recruiter yang dapat mengimpor kandidat." },
       { status: 403 }

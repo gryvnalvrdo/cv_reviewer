@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { normalizeIncomingCandidate } from "@/lib/normalize";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyExtensionToken } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const rl = checkRateLimit(`ext:${auth.tokenId}`, 60, 60_000);
+  const rl = await checkRateLimitPersistent(`ext:${auth.tokenId}`, 60, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Terlalu banyak permintaan. Coba lagi sebentar." },

@@ -18,12 +18,8 @@ import {
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/client";
+import { ROLE_LABELS } from "@/lib/roles";
 import type { Profile } from "@/lib/types";
-
-const ROLE_LABEL: Record<Profile["role"], string> = {
-  admin: "HR Admin",
-  recruiter: "HR Staff",
-};
 
 const NAV_ITEMS = [
   { href: "/jobs", label: "Lowongan", icon: Briefcase },
@@ -270,7 +266,7 @@ export function AppShell({
                     {displayName}
                   </div>
                   <div className="text-[10px] text-zinc-500 truncate leading-tight">
-                    {ROLE_LABEL[profile.role] || profile.role}
+                    {ROLE_LABELS[profile.role] || profile.role}
                   </div>
                 </div>
               </div>
@@ -327,7 +323,7 @@ export function AppShell({
           </Link>
         </div>
         <span className="text-xs font-medium text-zinc-600 truncate">
-          {ROLE_LABEL[profile.role] || profile.role}
+          {ROLE_LABELS[profile.role] || profile.role}
         </span>
       </header>
 

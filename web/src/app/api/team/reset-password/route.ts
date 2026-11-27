@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import {
+  canManageTargetUser,
+  isAdminOrAbove,
+  normalizeUserRole,
+} from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -15,11 +20,11 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Hanya HR Admin yang dapat mereset kata sandi anggota tim.",
+        error: "Hanya Super Admin atau HR Admin yang dapat mereset kata sandi anggota tim.",
       },
       { status: 403 }
     );
@@ -49,16 +54,35 @@ export async function POST(request: Request) {
   }
 
   const { user_id, new_password } = parsed.data;
-  const { data: targetProfile } = await admin
-    .from("profiles")
-    .select("id, full_name, email")
-    .eq("id", user_id)
-    .maybeSingle();
+  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("id, full_name, email, role")
+      .eq("id", user_id)
+      .maybeSingle(),
+    admin
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "super_admin")
+      .eq("is_active", true),
+  ]);
 
   if (!targetProfile) {
     return NextResponse.json(
       { ok: false, error: "Akun anggota tim tidak ditemukan." },
       { status: 404 }
+    );
+  }
+
+  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
+  const targetRole = normalizeUserRole(targetProfile.role);
+  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hanya Super Admin (IT) yang dapat mereset kata sandi HR Admin atau Super Admin.",
+      },
+      { status: 403 }
     );
   }
 

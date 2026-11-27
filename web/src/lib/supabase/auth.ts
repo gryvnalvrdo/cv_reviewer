@@ -2,10 +2,11 @@ import crypto from "node:crypto";
 import { cache } from "react";
 import { createClient } from "./server";
 import { createAdminClient } from "./admin";
+import { isHrRole, normalizeUserRole } from "../roles";
 import type { Profile, UserRole } from "../types";
 
 function normalizeRole(raw: unknown): UserRole {
-  return raw === "admin" ? "admin" : "recruiter";
+  return normalizeUserRole(raw);
 }
 
 function normalizeProfileRow(row: Record<string, unknown>): Profile {
@@ -160,7 +161,7 @@ export async function verifyExtensionToken(
     .eq("id", tokenRow.user_id)
     .maybeSingle();
 
-  if (!profileRow || !profileRow.is_active || !["admin", "recruiter"].includes(profileRow.role)) {
+  if (!profileRow || !profileRow.is_active || !isHrRole(profileRow.role)) {
     return {
       ok: false,
       status: 403,

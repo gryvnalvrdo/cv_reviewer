@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "recruiter";
+export type UserRole = "super_admin" | "admin" | "recruiter";
 
 export type PlatformSource =
   | "glints"

@@ -2,13 +2,21 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import {
+  canAssignTargetRole,
+  canManageTargetUser,
+  formatRoleLabel,
+  isAdminOrAbove,
+  isHrRole,
+  normalizeUserRole,
+} from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
 const PatchMemberSchema = z.object({
   user_id: z.string().uuid(),
-  role: z.enum(["admin", "recruiter"]).optional(),
+  role: z.enum(["super_admin", "admin", "recruiter"]).optional(),
   is_active: z.boolean().optional(),
 });
 
@@ -17,7 +25,7 @@ export async function GET() {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json({ ok: false, error: "Akses ditolak." }, { status: 403 });
   }
 
@@ -38,9 +46,9 @@ export async function PATCH(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: "Hanya HR Admin yang dapat mengubah hak akses tim." },
+      { ok: false, error: "Hanya Super Admin atau HR Admin yang dapat mengubah hak akses tim." },
       { status: 403 }
     );
   }
@@ -76,6 +84,49 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
+    writer
+      .from("profiles")
+      .select("id, role, is_active")
+      .eq("id", user_id)
+      .maybeSingle(),
+    writer
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "super_admin")
+      .eq("is_active", true),
+  ]);
+
+  if (!targetProfile) {
+    return NextResponse.json(
+      { ok: false, error: "Akun anggota tim tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
+  const currentTargetRole = normalizeUserRole(targetProfile.role);
+
+  if (!canManageTargetUser(profile.role, currentTargetRole, hasActiveSuperAdmin)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hanya Super Admin (IT) yang dapat mengelola akun HR Admin atau Super Admin.",
+      },
+      { status: 403 }
+    );
+  }
+
+  if (role !== undefined && !canAssignTargetRole(profile.role, role, hasActiveSuperAdmin)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Anda tidak memiliki izin menetapkan role tersebut.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { data: updatedRow, error: upErr } = await writer
     .from("profiles")
     .update(patch)
@@ -84,8 +135,15 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (upErr) {
+    const needsMigration =
+      upErr.message.includes("profiles_role_check") || upErr.code === "23514";
     return NextResponse.json(
-      { ok: false, error: upErr.message },
+      {
+        ok: false,
+        error: needsMigration
+          ? "Role Super Admin memerlukan migrasi SQL terbaru di Supabase SQL Editor terlebih dahulu."
+          : upErr.message,
+      },
       { status: 500 }
     );
   }
@@ -95,7 +153,7 @@ export async function PATCH(request: Request) {
       {
         ok: false,
         error:
-          "Gagal memperbarui anggota tim. Pastikan akun target ditemukan dan izin HR Admin aktif.",
+          "Gagal memperbarui anggota tim. Pastikan akun target ditemukan dan hak akses aktif.",
       },
       { status: 404 }
     );
@@ -104,7 +162,7 @@ export async function PATCH(request: Request) {
   const targetName = updatedRow.full_name || updatedRow.email || user_id;
   const changes: string[] = [];
   if (role !== undefined) {
-    changes.push(`role menjadi ${role === "admin" ? "HR Admin" : "HR Staff"}`);
+    changes.push(`role menjadi ${formatRoleLabel(role)}`);
   }
   if (is_active !== undefined) {
     changes.push(`status menjadi ${is_active ? "Aktif" : "Nonaktif"}`);
@@ -128,9 +186,9 @@ export async function DELETE(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: "Hanya HR Admin yang dapat menghapus akun tim." },
+      { ok: false, error: "Hanya Super Admin atau HR Admin yang dapat menghapus akun tim." },
       { status: 403 }
     );
   }
@@ -159,16 +217,35 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const { data: targetProfile } = await admin
-    .from("profiles")
-    .select("id, full_name, email, role")
-    .eq("id", userId)
-    .maybeSingle();
+  const [{ data: targetProfile }, { count: superAdminCount }] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("id, full_name, email, role")
+      .eq("id", userId)
+      .maybeSingle(),
+    admin
+      .from("profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "super_admin")
+      .eq("is_active", true),
+  ]);
 
   if (!targetProfile) {
     return NextResponse.json(
       { ok: false, error: "Akun anggota tim tidak ditemukan." },
       { status: 404 }
+    );
+  }
+
+  const hasActiveSuperAdmin = (superAdminCount || 0) > 0;
+  const targetRole = normalizeUserRole(targetProfile.role);
+  if (!canManageTargetUser(profile.role, targetRole, hasActiveSuperAdmin)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hanya Super Admin (IT) yang dapat menghapus akun HR Admin atau Super Admin.",
+      },
+      { status: 403 }
     );
   }
 

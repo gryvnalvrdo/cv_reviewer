@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Mail } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput } from "@/components/ui/Input";
 import { createClient } from "@/lib/supabase/client";
@@ -12,11 +12,25 @@ export default function LoginPage() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [forgotMode, setForgotMode] = React.useState(false);
+  const [recoverySentMsg, setRecoverySentMsg] = React.useState<string | null>(
+    null
+  );
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error") === "link_expired") {
+      setErrorMsg(
+        "Tautan atur ulang kata sandi sudah kedaluwarsa atau tidak valid. Silakan minta tautan baru."
+      );
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
+    setRecoverySentMsg(null);
     setLoading(true);
     try {
       const supabase = createClient();
@@ -41,6 +55,37 @@ export default function LoginPage() {
     }
   }
 
+  async function handleForgotSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    setRecoverySentMsg(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setErrorMsg(json.error || "Gagal mengirim permintaan atur ulang sandi.");
+        return;
+      }
+      setRecoverySentMsg(
+        json.message ||
+          "Jika email terdaftar dan aktif, tautan atur ulang sandi telah dikirim."
+      );
+    } catch {
+      setErrorMsg("Terjadi gangguan jaringan saat mengirim tautan.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
       <div className="w-full max-w-[400px] rounded-2xl border border-zinc-200 bg-white p-7 space-y-6 shadow-2xs">
@@ -58,10 +103,12 @@ export default function LoginPage() {
 
           <div>
             <h1 className="text-xl font-bold text-zinc-900 tracking-tight">
-              Masuk ke Portal HR
+              {forgotMode ? "Lupa Kata Sandi" : "Masuk ke Portal HR"}
             </h1>
             <p className="text-xs text-zinc-500 mt-1">
-              Gunakan akun internal perusahaan yang dibuat oleh HR Admin.
+              {forgotMode
+                ? "Masukkan email kantor Anda untuk menerima tautan atur ulang kata sandi."
+                : "Gunakan akun internal perusahaan yang dikelola oleh Super Admin IT atau HR Admin."}
             </p>
           </div>
         </div>
@@ -72,48 +119,108 @@ export default function LoginPage() {
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-              <Mail className="h-3.5 w-3.5 text-zinc-400" />
-              <span>Email Kantor</span>
-            </label>
-            <Input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@perusahaan.com"
-            />
+        {recoverySentMsg ? (
+          <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+            <span>{recoverySentMsg}</span>
           </div>
+        ) : null}
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-zinc-400" />
-              <span>Kata Sandi</span>
-            </label>
-            <PasswordInput
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Masukkan kata sandi"
-            />
-          </div>
+        {forgotMode ? (
+          <form onSubmit={handleForgotSubmit} className="space-y-3.5">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Email Kantor</span>
+              </label>
+              <Input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@perusahaan.com"
+              />
+            </div>
 
-          <Button
-            type="submit"
-            size="lg"
-            loading={loading}
-            className="w-full"
-          >
-            Masuk
-          </Button>
-        </form>
+            <Button
+              type="submit"
+              size="lg"
+              loading={loading}
+              className="w-full"
+            >
+              Kirim Tautan Atur Ulang
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setForgotMode(false);
+                setErrorMsg(null);
+                setRecoverySentMsg(null);
+              }}
+              className="inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Kembali ke halaman masuk</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
+                <Mail className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Email Kantor</span>
+              </label>
+              <Input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@perusahaan.com"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>Kata Sandi</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true);
+                    setErrorMsg(null);
+                    setRecoverySentMsg(null);
+                  }}
+                  className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                >
+                  Lupa kata sandi?
+                </button>
+              </div>
+              <PasswordInput
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Masukkan kata sandi"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              size="lg"
+              loading={loading}
+              className="w-full"
+            >
+              Masuk
+            </Button>
+          </form>
+        )}
 
         <p className="text-[11px] text-zinc-400 leading-relaxed">
-          Portal ini bersifat privat. Pembuatan akun baru dikelola oleh HR Admin
-          di menu Pengaturan.
+          Portal ini bersifat privat. Jika mengalami kendala akun, hubungi tim IT
+          (Super Admin) atau HR Admin.
         </p>
       </div>
     </div>

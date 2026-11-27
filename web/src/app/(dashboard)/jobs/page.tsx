@@ -10,6 +10,7 @@ import {
   parseInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { evaluateCandidate } from "@/lib/scoring";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobs,
@@ -170,7 +171,7 @@ export default async function JobsPage() {
       topCandidates={scoredTopPool.slice(0, 5)}
       todayInterviews={todayInterviews}
       waSettings={waSettings}
-      isAdmin={session.profile?.role === "admin"}
+      isAdmin={isAdminOrAbove(session.profile?.role)}
     />
   );
 }

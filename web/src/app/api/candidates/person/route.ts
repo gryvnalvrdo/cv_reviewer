@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Akses ditolak." },
       { status: 403 }

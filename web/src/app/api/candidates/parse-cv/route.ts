@@ -3,10 +3,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { parseCvDocument } from "@/lib/ai-cv-parser";
+import { scanDocumentSecurity } from "@/lib/file-security";
 import {
   normalizeIncomingCandidate,
   validateFileMagicBytes,
 } from "@/lib/normalize";
+import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
@@ -32,7 +34,7 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya Admin atau Recruiter yang dapat mengunggah CV." },
       { status: 403 }
@@ -87,6 +89,10 @@ export async function POST(request: Request) {
   const magic = validateFileMagicBytes(buffer, file.type, file.name);
   if (!magic.ok) {
     return NextResponse.json({ ok: false, error: magic.error }, { status: 400 });
+  }
+  const security = scanDocumentSecurity(buffer, magic.ext);
+  if (!security.ok) {
+    return NextResponse.json({ ok: false, error: security.reason }, { status: 400 });
   }
 
   const supabase = await createClient();

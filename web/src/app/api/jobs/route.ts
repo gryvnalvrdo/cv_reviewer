@@ -8,6 +8,7 @@ import {
 } from "@/lib/job-intake";
 import { slugify } from "@/lib/normalize";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
+import { isHrRole } from "@/lib/roles";
 import { suggestCriteriaDeterministic } from "@/lib/suggest-criteria";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya Admin atau Recruiter yang dapat membuat kotak lowongan." },
       { status: 403 }

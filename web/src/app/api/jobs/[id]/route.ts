@@ -7,6 +7,7 @@ import {
   normalizeScreeningQuestions,
 } from "@/lib/job-intake";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
+import { isAdminOrAbove, isHrRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -63,7 +64,7 @@ export async function PATCH(
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Anda tidak memiliki izin mengubah lowongan." },
       { status: 403 }
@@ -161,7 +162,7 @@ export async function DELETE(
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya HR Admin yang dapat menghapus lowongan." },
       { status: 403 }

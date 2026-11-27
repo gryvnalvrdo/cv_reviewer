@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { SettingsClient } from "@/components/settings/SettingsClient";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobs,
@@ -23,7 +24,7 @@ export default async function SettingsPage({
   }
 
   const supabase = await createClient();
-  const isAdmin = profile.role === "admin";
+  const isAdmin = isAdminOrAbove(profile.role);
   let tokensQuery = supabase
     .from("api_tokens")
     .select("id, user_id, label, last_used_at, revoked_at, created_at")

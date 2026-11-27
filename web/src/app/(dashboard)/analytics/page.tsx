@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getSessionProfile } from "@/lib/supabase/auth";
 
 export default async function AnalyticsPage() {
@@ -6,7 +7,7 @@ export default async function AnalyticsPage() {
   if (!profile) {
     redirect("/login");
   }
-  if (profile.role === "admin") {
+  if (isAdminOrAbove(profile.role)) {
     redirect("/settings?tab=analytics");
   }
   redirect("/jobs");

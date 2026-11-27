@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ScreeningWorkspace } from "@/components/screening/ScreeningWorkspace";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobCandidates,
@@ -77,7 +78,7 @@ export default async function JobScreeningPage({
       initialCandidates={candidates}
       initialCandidateId={sp.candidate || null}
       initialDrawerTab={initialDrawerTab}
-      isAdmin={session.profile?.role === "admin"}
+      isAdmin={isAdminOrAbove(session.profile?.role)}
       waSettings={waSettings}
       allJobs={allJobs}
       crossJobByHash={crossJobByHash}

@@ -15,8 +15,11 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (
     pathname.startsWith("/api/public/") ||
+    pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/auth/") ||
     pathname.startsWith("/apply/") ||
     pathname.startsWith("/share/") ||
+    pathname === "/reset-password" ||
     pathname === "/api/health"
   ) {
     return NextResponse.next();

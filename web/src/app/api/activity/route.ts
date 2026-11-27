@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya HR Admin yang dapat melihat riwayat aktivitas." },
       { status: 403 }

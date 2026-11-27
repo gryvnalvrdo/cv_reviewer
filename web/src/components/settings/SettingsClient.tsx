@@ -6,12 +6,18 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Check,
+  Copy,
+  Download,
   HardDrive,
   KeyRound,
+  LogOut,
   MessageCircle,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
+  ShieldCheck,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -22,6 +28,13 @@ import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import {
+  canAssignTargetRole,
+  canManageTargetUser,
+  formatRoleLabel,
+  isAdminOrAbove,
+  isSuperAdmin,
+} from "@/lib/roles";
 import { createClient } from "@/lib/supabase/client";
 import type {
   ActivityLog,
@@ -47,6 +60,50 @@ interface TokenRow {
   last_used_at: string | null;
   revoked_at: string | null;
   created_at: string;
+}
+
+interface SystemStatusPayload {
+  storage: {
+    totalBytes: number;
+    totalMb: number;
+    fileCount: number;
+    quotaMb: number;
+    usagePercent: number;
+    orphanCount: number;
+    orphanBytes: number;
+    orphanMb: number;
+    topJobs: Array<{
+      jobId: string;
+      title: string;
+      slug: string;
+      status: string;
+      fileCount: number;
+      totalBytes: number;
+    }>;
+  };
+  diagnostics: {
+    databaseOk: boolean;
+    storageOk: boolean;
+    aiGatewayConfigured: boolean;
+    documentScannerActive: boolean;
+    rateLimitBackend: "postgres" | "memory";
+    hasActiveSuperAdmin: boolean;
+    superAdminCount: number;
+    activeUsersCount: number;
+  };
+}
+
+function generateStrongPassword(length = 12): string {
+  const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#!";
+  const values = new Uint32Array(length);
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(values);
+  } else {
+    for (let i = 0; i < length; i++) {
+      values[i] = Math.floor(Math.random() * charset.length);
+    }
+  }
+  return Array.from(values, (v) => charset[v % charset.length]).join("");
 }
 
 type SettingsTab =
@@ -93,21 +150,28 @@ export function SettingsClient({
 }) {
   const router = useRouter();
   const { showToast } = useToast();
+  const isAdmin = isAdminOrAbove(currentUser.role);
+  const isItSuperAdmin = isSuperAdmin(currentUser.role);
   const [tab, setTab] = React.useState<SettingsTab>(() =>
-    resolveInitialTab(initialTab, currentUser.role === "admin")
+    resolveInitialTab(initialTab, isAdmin)
   );
 
   React.useEffect(() => {
-    setTab(resolveInitialTab(initialTab, currentUser.role === "admin"));
-  }, [initialTab, currentUser.role]);
+    setTab(resolveInitialTab(initialTab, isAdmin));
+  }, [initialTab, isAdmin]);
 
   const [tokens, setTokens] = React.useState<TokenRow[]>(initialTokens);
 
   const [team, setTeam] = React.useState<Profile[]>(initialTeam);
+  const hasActiveSuperAdmin = React.useMemo(
+    () => team.some((m) => m.role === "super_admin" && m.is_active),
+    [team]
+  );
   const [addMemberOpen, setAddMemberOpen] = React.useState(false);
   const [newFullName, setNewFullName] = React.useState("");
   const [newEmail, setNewEmail] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
+  const [copiedCreatePass, setCopiedCreatePass] = React.useState(false);
   const [newRole, setNewRole] = React.useState<UserRole>("recruiter");
   const [creatingUser, setCreatingUser] = React.useState(false);
 
@@ -118,10 +182,12 @@ export function SettingsClient({
 
   const [resetTarget, setResetTarget] = React.useState<Profile | null>(null);
   const [resetPassValue, setResetPassValue] = React.useState("");
+  const [copiedResetPass, setCopiedResetPass] = React.useState(false);
   const [savingResetPass, setSavingResetPass] = React.useState(false);
   const [updatingMemberId, setUpdatingMemberId] = React.useState<string | null>(
     null
   );
+  const [loggingOutId, setLoggingOutId] = React.useState<string | null>(null);
   const [deleteMemberTarget, setDeleteMemberTarget] =
     React.useState<Profile | null>(null);
   const [deletingMember, setDeletingMember] = React.useState(false);
@@ -138,7 +204,7 @@ export function SettingsClient({
   const [logsLoading, setLogsLoading] = React.useState(false);
   const [logsNeedsMigration, setLogsNeedsMigration] = React.useState(false);
   const [actorFilter, setActorFilter] = React.useState("all");
-  const [roleFilter, setRoleFilter] = React.useState<"all" | "admin" | "recruiter">("all");
+  const [roleFilter, setRoleFilter] = React.useState<"all" | UserRole>("all");
   const [logQuery, setLogQuery] = React.useState("");
   const [logPage, setLogPage] = React.useState(1);
 
@@ -146,6 +212,10 @@ export function SettingsClient({
     null
   );
   const [cleaningStorage, setCleaningStorage] = React.useState(false);
+  const [systemStatus, setSystemStatus] =
+    React.useState<SystemStatusPayload | null>(null);
+  const [systemLoading, setSystemLoading] = React.useState(false);
+  const [cleaningOrphans, setCleaningOrphans] = React.useState(false);
 
   const [waSettings, setWaSettings] =
     React.useState<WorkspaceWaSettings>(initialWaSettings);
@@ -155,8 +225,34 @@ export function SettingsClient({
     setWaSettings(initialWaSettings);
   }, [initialWaSettings]);
 
+  const loadSystemDiagnostics = React.useCallback(() => {
+    setSystemLoading(true);
+    Promise.all([
+      fetch("/api/storage/cleanup")
+        .then((r) => r.json())
+        .catch(() => null),
+      fetch("/api/system/status")
+        .then((r) => r.json())
+        .catch(() => null),
+    ])
+      .then(([cleanupJson, statusJson]) => {
+        if (cleanupJson?.ok) {
+          setCleanableCount(cleanupJson.cleanableCount ?? 0);
+        } else if (cleanableCount === null) {
+          setCleanableCount(0);
+        }
+        if (statusJson?.ok && statusJson.storage && statusJson.diagnostics) {
+          setSystemStatus({
+            storage: statusJson.storage,
+            diagnostics: statusJson.diagnostics,
+          });
+        }
+      })
+      .finally(() => setSystemLoading(false));
+  }, [cleanableCount]);
+
   React.useEffect(() => {
-    if (tab === "activity" && currentUser.role === "admin") {
+    if (tab === "activity" && isAdmin) {
       setLogsLoading(true);
       fetch(
         `/api/activity?actor_id=${encodeURIComponent(actorFilter)}&role=${encodeURIComponent(roleFilter)}`
@@ -169,13 +265,10 @@ export function SettingsClient({
         .catch(() => {})
         .finally(() => setLogsLoading(false));
     }
-    if (tab === "storage" && currentUser.role === "admin") {
-      fetch("/api/storage/cleanup")
-        .then((r) => r.json())
-        .then((d) => setCleanableCount(d.cleanableCount ?? 0))
-        .catch(() => {});
+    if (tab === "storage" && isAdmin) {
+      loadSystemDiagnostics();
     }
-  }, [tab, actorFilter, roleFilter, currentUser.role]);
+  }, [tab, actorFilter, roleFilter, isAdmin, loadSystemDiagnostics]);
 
   const filteredLogs = React.useMemo(() => {
     const q = logQuery.trim().toLowerCase();
@@ -379,6 +472,86 @@ export function SettingsClient({
     }
   }
 
+  async function handleForceLogout(member: Profile) {
+    const display = member.full_name || member.email;
+    setLoggingOutId(member.id);
+    try {
+      const res = await fetch("/api/team/force-logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: member.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal mengeluarkan sesi akun.", "error");
+        return;
+      }
+      setTokens((prev) => prev.filter((t) => t.user_id !== member.id));
+      router.refresh();
+      showToast(
+        data.note
+          ? data.note
+          : `Seluruh sesi aktif dan token ekstensi milik ${display} telah dihentikan.`,
+        "success"
+      );
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setLoggingOutId(null);
+    }
+  }
+
+  async function handleCleanupOrphans() {
+    setCleaningOrphans(true);
+    try {
+      const res = await fetch("/api/system/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cleanup_orphans" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal membersihkan file yatim.", "error");
+        return;
+      }
+      showToast(
+        `${data.deletedFiles ?? 0} file yatim berhasil dihapus dari penyimpanan.`,
+        "success"
+      );
+      loadSystemDiagnostics();
+    } catch {
+      showToast("Gagal menghubungi server.", "error");
+    } finally {
+      setCleaningOrphans(false);
+    }
+  }
+
+  function handleExportLogsCsv() {
+    if (filteredLogs.length === 0) return;
+    const headers = ["Waktu", "Nama", "Role", "Aksi", "Ringkasan"];
+    const escapeCell = (val: string) =>
+      `"${String(val || "").replace(/"/g, '""')}"`;
+    const rows = filteredLogs.map((log) => [
+      new Date(log.created_at).toISOString(),
+      log.actor_name,
+      formatRoleLabel(log.actor_role),
+      log.action,
+      log.summary,
+    ]);
+    const csv = [headers, ...rows]
+      .map((line) => line.map(escapeCell).join(","))
+      .join("\n");
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `riwayat-aktivitas-hr-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function runStorageCleanup() {
     setCleaningStorage(true);
     try {
@@ -389,6 +562,7 @@ export function SettingsClient({
         return;
       }
       setCleanableCount(0);
+      loadSystemDiagnostics();
       showToast(
         `${data.cleanedCount} file PDF tidak terpakai berhasil dibersihkan.`,
         "success"
@@ -454,7 +628,7 @@ export function SettingsClient({
     },
     {
       key: "storage",
-      label: "Penyimpanan PDF",
+      label: isItSuperAdmin ? "Penyimpanan & Sistem" : "Penyimpanan PDF",
       icon: HardDrive,
       adminOnly: true,
     },
@@ -468,13 +642,13 @@ export function SettingsClient({
         </h1>
         <p className="text-xs text-zinc-500 mt-1">
           Kelola tim HR, laporan rekrutmen, riwayat aktivitas, Perangkat Chrome,
-          template WA, dan penyimpanan file PDF.
+          template WA, dan penyimpanan sistem.
         </p>
       </div>
 
       <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-1 sm:border-b sm:border-zinc-200">
         {tabs
-          .filter((t) => !t.adminOnly || currentUser.role === "admin")
+          .filter((t) => !t.adminOnly || isAdmin)
           .map((t) => {
             const Icon = t.icon;
             const active = tab === t.key;
@@ -496,7 +670,7 @@ export function SettingsClient({
           })}
       </div>
 
-      {tab === "analytics" && currentUser.role === "admin" && (
+      {tab === "analytics" && isAdmin && (
         <AnalyticsClient
           jobs={analyticsJobs}
           candidates={analyticsCandidates}
@@ -514,7 +688,7 @@ export function SettingsClient({
               </h2>
             </div>
 
-            {currentUser.role === "admin" && (
+            {isAdmin && (
               <Button
                 variant="primary"
                 size="sm"
@@ -522,6 +696,7 @@ export function SettingsClient({
                   setNewFullName("");
                   setNewEmail("");
                   setNewPassword("");
+                  setCopiedCreatePass(false);
                   setNewRole("recruiter");
                   setAddMemberOpen(true);
                 }}
@@ -535,7 +710,14 @@ export function SettingsClient({
           <div className="md:hidden divide-y divide-zinc-200">
             {team.map((m) => {
               const display = m.full_name || m.email;
-              const roleLabel = m.role === "admin" ? "HR Admin" : "HR Staff";
+              const roleLabel = formatRoleLabel(m.role);
+              const canManageMember =
+                m.id !== currentUser.id &&
+                canManageTargetUser(
+                  currentUser.role,
+                  m.role,
+                  hasActiveSuperAdmin
+                );
               return (
                 <div key={m.id} className="p-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-3">
@@ -571,8 +753,8 @@ export function SettingsClient({
                       <span className="text-[11px] font-medium text-zinc-500">
                         Role Akses
                       </span>
-                      {currentUser.role === "admin" && m.id !== currentUser.id ? (
-                        <div className="w-40">
+                      {canManageMember ? (
+                        <div className="w-44">
                           <Select
                             compact
                             aria-label={`Role untuk ${display}`}
@@ -584,12 +766,23 @@ export function SettingsClient({
                               })
                             }
                           >
-                            <option value="admin">HR Admin</option>
+                            {canAssignTargetRole(
+                              currentUser.role,
+                              "super_admin",
+                              hasActiveSuperAdmin
+                            ) && (
+                              <option value="super_admin">Super Admin (IT)</option>
+                            )}
+                            {canAssignTargetRole(
+                              currentUser.role,
+                              "admin",
+                              hasActiveSuperAdmin
+                            ) && <option value="admin">HR Admin</option>}
                             <option value="recruiter">HR Staff</option>
                           </Select>
                         </div>
                       ) : (
-                        <span className="w-40 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
+                        <span className="w-44 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
                           {roleLabel}
                         </span>
                       )}
@@ -609,8 +802,8 @@ export function SettingsClient({
                         <KeyRound className="h-3.5 w-3.5" />
                         <span>Ganti Sandi</span>
                       </Button>
-                    ) : currentUser.role === "admin" ? (
-                      <div className="grid grid-cols-[1fr_1fr_40px] items-center gap-2">
+                    ) : canManageMember ? (
+                      <div className="grid grid-cols-[1fr_1fr_40px_40px] items-center gap-2">
                         <Button
                           variant="secondary"
                           size="md"
@@ -618,6 +811,7 @@ export function SettingsClient({
                           disabled={updatingMemberId === m.id}
                           onClick={() => {
                             setResetPassValue("");
+                            setCopiedResetPass(false);
                             setResetTarget(m);
                           }}
                         >
@@ -642,6 +836,17 @@ export function SettingsClient({
                         <Button
                           variant="ghost"
                           size="icon"
+                          className="h-9 w-10 border border-zinc-200 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100"
+                          aria-label={`Paksa keluar ${display}`}
+                          title="Paksa keluar semua sesi"
+                          loading={loggingOutId === m.id}
+                          onClick={() => void handleForceLogout(m)}
+                        >
+                          <LogOut className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           className="h-9 w-10 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
                           aria-label={`Hapus permanen ${display}`}
                           title="Hapus akun permanen"
@@ -651,7 +856,13 @@ export function SettingsClient({
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    ) : null}
+                    ) : (
+                      <span className="inline-block text-[11px] text-zinc-400">
+                        {m.role === "super_admin" || m.role === "admin"
+                          ? "Dikelola Super Admin (IT)"
+                          : "Anggota tim"}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -663,15 +874,21 @@ export function SettingsClient({
               <thead>
                 <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold uppercase text-zinc-500">
                   <th className="py-2.5 px-5">Anggota</th>
-                  <th className="py-2.5 px-4 w-44">Role</th>
-                  <th className="py-2.5 px-5 w-[312px] text-right">Aksi</th>
+                  <th className="py-2.5 px-4 w-48">Role</th>
+                  <th className="py-2.5 px-5 w-[348px] text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
                 {team.map((m) => {
                   const display = m.full_name || m.email;
-                  const roleLabel =
-                    m.role === "admin" ? "HR Admin" : "HR Staff";
+                  const roleLabel = formatRoleLabel(m.role);
+                  const canManageMember =
+                    m.id !== currentUser.id &&
+                    canManageTargetUser(
+                      currentUser.role,
+                      m.role,
+                      hasActiveSuperAdmin
+                    );
                   return (
                     <tr key={m.id} className="hover:bg-zinc-50/60">
                       <td className="py-3.5 px-5">
@@ -703,9 +920,8 @@ export function SettingsClient({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {currentUser.role === "admin" &&
-                        m.id !== currentUser.id ? (
-                          <div className="w-36">
+                        {canManageMember ? (
+                          <div className="w-44">
                             <Select
                               compact
                               aria-label={`Role untuk ${display}`}
@@ -717,85 +933,36 @@ export function SettingsClient({
                                 })
                               }
                             >
-                              <option value="admin">HR Admin</option>
+                              {canAssignTargetRole(
+                                currentUser.role,
+                                "super_admin",
+                                hasActiveSuperAdmin
+                              ) && (
+                                <option value="super_admin">Super Admin (IT)</option>
+                              )}
+                              {canAssignTargetRole(
+                                currentUser.role,
+                                "admin",
+                                hasActiveSuperAdmin
+                              ) && <option value="admin">HR Admin</option>}
                               <option value="recruiter">HR Staff</option>
                             </Select>
                           </div>
                         ) : (
-                          <span className="w-36 h-8 inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700">
+                          <span
+                            className={`w-44 h-8 inline-flex items-center rounded-lg border px-3 text-xs font-medium ${
+                              m.role === "super_admin"
+                                ? "border-zinc-900 bg-zinc-900 text-white"
+                                : "border-zinc-200 bg-zinc-50 text-zinc-700"
+                            }`}
+                          >
                             {roleLabel}
                           </span>
                         )}
                       </td>
 
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        {currentUser.role === "admin" ? (
-                          <div className="inline-grid grid-cols-[120px_108px_32px] items-center gap-2">
-                            {m.id === currentUser.id ? (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  className="w-full justify-center"
-                                  onClick={() => {
-                                    setSelfPassNew("");
-                                    setSelfPassConfirm("");
-                                    setSelfPassOpen(true);
-                                  }}
-                                >
-                                  <KeyRound className="h-3.5 w-3.5" />
-                                  <span>Ganti Sandi</span>
-                                </Button>
-                                <span aria-hidden="true" />
-                                <span aria-hidden="true" />
-                              </>
-                            ) : (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  className="w-full justify-center"
-                                  disabled={updatingMemberId === m.id}
-                                  onClick={() => {
-                                    setResetPassValue("");
-                                    setResetTarget(m);
-                                  }}
-                                >
-                                  <KeyRound className="h-3.5 w-3.5" />
-                                  <span>Reset Sandi</span>
-                                </Button>
-                                <Button
-                                  variant={
-                                    m.is_active
-                                      ? "destructive-outline"
-                                      : "secondary"
-                                  }
-                                  size="sm"
-                                  className="w-full justify-center"
-                                  loading={updatingMemberId === m.id}
-                                  onClick={() =>
-                                    void updateMember(m.id, {
-                                      is_active: !m.is_active,
-                                    })
-                                  }
-                                >
-                                  {m.is_active ? "Nonaktifkan" : "Aktifkan"}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
-                                  aria-label={`Hapus permanen ${display}`}
-                                  title="Hapus akun permanen"
-                                  disabled={updatingMemberId === m.id}
-                                  onClick={() => setDeleteMemberTarget(m)}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        ) : m.id === currentUser.id ? (
+                        {m.id === currentUser.id ? (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -808,9 +975,65 @@ export function SettingsClient({
                             <KeyRound className="h-3.5 w-3.5" />
                             <span>Ganti Sandi</span>
                           </Button>
+                        ) : canManageMember ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={updatingMemberId === m.id}
+                              onClick={() => {
+                                setResetPassValue("");
+                                setCopiedResetPass(false);
+                                setResetTarget(m);
+                              }}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              <span>Reset Sandi</span>
+                            </Button>
+                            <Button
+                              variant={
+                                m.is_active
+                                  ? "destructive-outline"
+                                  : "secondary"
+                              }
+                              size="sm"
+                              loading={updatingMemberId === m.id}
+                              onClick={() =>
+                                void updateMember(m.id, {
+                                  is_active: !m.is_active,
+                                })
+                              }
+                            >
+                              {m.is_active ? "Nonaktifkan" : "Aktifkan"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100"
+                              aria-label={`Paksa keluar ${display}`}
+                              title="Paksa keluar semua sesi & token"
+                              loading={loggingOutId === m.id}
+                              onClick={() => void handleForceLogout(m)}
+                            >
+                              <LogOut className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 border border-zinc-200 text-zinc-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200"
+                              aria-label={`Hapus permanen ${display}`}
+                              title="Hapus akun permanen"
+                              disabled={updatingMemberId === m.id}
+                              onClick={() => setDeleteMemberTarget(m)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         ) : (
                           <span className="text-[11px] text-zinc-400">
-                            Anggota tim
+                            {m.role === "super_admin" || m.role === "admin"
+                              ? "Dikelola Super Admin (IT)"
+                              : "Anggota tim"}
                           </span>
                         )}
                       </td>
@@ -823,7 +1046,7 @@ export function SettingsClient({
         </section>
       )}
 
-      {tab === "activity" && currentUser.role === "admin" && (
+      {tab === "activity" && isAdmin && (
         <section className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
           <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-zinc-50/70">
             <div className="flex items-center gap-2">
@@ -834,18 +1057,17 @@ export function SettingsClient({
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
-              <div className="w-full sm:w-36">
+              <div className="w-full sm:w-40">
                 <Select
                   compact
                   aria-label="Filter role pelaku"
                   value={roleFilter}
                   onChange={(e) =>
-                    setRoleFilter(
-                      e.target.value as "all" | "admin" | "recruiter"
-                    )
+                    setRoleFilter(e.target.value as "all" | UserRole)
                   }
                 >
                   <option value="all">Semua Role</option>
+                  <option value="super_admin">Super Admin (IT)</option>
                   <option value="admin">HR Admin</option>
                   <option value="recruiter">HR Staff</option>
                 </Select>
@@ -865,7 +1087,7 @@ export function SettingsClient({
                   ))}
                 </Select>
               </div>
-              <div className="relative col-span-2 sm:w-56">
+              <div className="relative col-span-2 sm:w-52">
                 <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
                 <Input
                   compact
@@ -875,6 +1097,18 @@ export function SettingsClient({
                   className="pl-8"
                 />
               </div>
+              {isItSuperAdmin && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={filteredLogs.length === 0}
+                  onClick={handleExportLogsCsv}
+                  className="col-span-2 sm:col-span-1 justify-center"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export CSV</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -933,11 +1167,7 @@ export function SettingsClient({
                           {log.actor_name}
                         </span>
                         <span className="rounded-md bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 shrink-0">
-                          {log.actor_role === "admin"
-                            ? "HR Admin"
-                            : log.actor_role === "recruiter"
-                              ? "HR Staff"
-                              : log.actor_role}
+                          {formatRoleLabel(log.actor_role)}
                         </span>
                       </div>
                       <span className="font-mono-num text-[10px] text-zinc-500 shrink-0">
@@ -977,11 +1207,7 @@ export function SettingsClient({
                         </td>
                         <td className="py-2.5 px-4">
                           <span className="rounded-md bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
-                            {log.actor_role === "admin"
-                              ? "HR Admin"
-                              : log.actor_role === "recruiter"
-                                ? "HR Staff"
-                                : log.actor_role}
+                            {formatRoleLabel(log.actor_role)}
                           </span>
                         </td>
                         <td className="py-2.5 px-4 text-zinc-700">
@@ -1006,7 +1232,6 @@ export function SettingsClient({
       )}
 
       {tab === "tokens" && (() => {
-        const isAdmin = currentUser.role === "admin";
         const activeTokens = tokens.filter((t) => !t.revoked_at);
         const teamById = new Map(team.map((m) => [m.id, m]));
         return (
@@ -1047,8 +1272,7 @@ export function SettingsClient({
                     const owner = teamById.get(t.user_id);
                     const ownerName =
                       owner?.full_name || owner?.email || currentUser.full_name || currentUser.email;
-                    const ownerRoleLabel =
-                      owner?.role === "admin" ? "HR Admin" : "HR Staff";
+                    const ownerRoleLabel = formatRoleLabel(owner?.role);
                     const createdLabel = new Date(
                       t.created_at
                     ).toLocaleDateString("id-ID");
@@ -1135,7 +1359,7 @@ export function SettingsClient({
         );
       })()}
 
-      {tab === "wa" && currentUser.role === "admin" && (
+      {tab === "wa" && isAdmin && (
         <form
           onSubmit={saveWaSettings}
           className="rounded-xl border border-zinc-200 bg-white overflow-hidden"
@@ -1285,51 +1509,272 @@ export function SettingsClient({
         </form>
       )}
 
-      {tab === "storage" && currentUser.role === "admin" && (
-        <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-zinc-700" />
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Pembersihan File PDF Lama
-            </h2>
-          </div>
-          <p className="text-xs text-zinc-600 leading-relaxed">
-            Agar kapasitas penyimpanan tetap hemat meski menampung ribuan
-            pelamar, HR Admin dapat menghapus file PDF fisik dari kandidat yang
-            berstatus <strong>Ditolak</strong> atau berada di lowongan yang
-            sudah <strong>Ditutup</strong>. Seluruh data teks profil dan catatan
-            HR tetap aman tersimpan di database.
-          </p>
-
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-zinc-900">
-                File PDF Siap Dibersihkan:{" "}
-                <span className="font-mono-num text-zinc-900">
-                  {cleanableCount === null ? (
-                    <Skeleton className="inline-block h-3.5 w-14 align-middle" />
-                  ) : (
-                    `${cleanableCount} file`
-                  )}
-                </span>
+      {tab === "storage" && isAdmin && (
+        <div className="space-y-4">
+          <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HardDrive className="h-4 w-4 text-zinc-700" />
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Kapasitas Penyimpanan Lampiran CV
+                </h2>
               </div>
-              <div className="text-[11px] text-zinc-500">
-                Hanya menghapus file lampiran milik kandidat Ditolak atau
-                lowongan Ditutup.
-              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={systemLoading}
+                onClick={loadSystemDiagnostics}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Muat Ulang</span>
+              </Button>
             </div>
-            <Button
-              variant="destructive-outline"
-              size="sm"
-              loading={cleaningStorage}
-              disabled={!cleanableCount}
-              onClick={runStorageCleanup}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Bersihkan Sekarang</span>
-            </Button>
-          </div>
-        </section>
+
+            {systemLoading && !systemStatus ? (
+              <div className="space-y-3">
+                <Skeleton className="h-3.5 w-52" />
+                <Skeleton className="h-2.5 w-full rounded-full" />
+              </div>
+            ) : systemStatus ? (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-zinc-700">
+                      Terpakai{" "}
+                      <strong className="font-mono-num text-zinc-950">
+                        {systemStatus.storage.totalMb.toLocaleString("id-ID")} MB
+                      </strong>{" "}
+                      dari target{" "}
+                      <strong className="font-mono-num text-zinc-950">
+                        {systemStatus.storage.quotaMb.toLocaleString("id-ID")} MB
+                      </strong>
+                    </span>
+                    <span className="font-mono-num text-[11px] font-semibold text-zinc-600">
+                      {systemStatus.storage.fileCount} file ({systemStatus.storage.usagePercent}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-100 border border-zinc-200">
+                    <div
+                      className={`h-full transition-all ${
+                        systemStatus.storage.usagePercent >= 85
+                          ? "bg-rose-600"
+                          : systemStatus.storage.usagePercent >= 65
+                            ? "bg-amber-500"
+                            : "bg-emerald-600"
+                      }`}
+                      style={{ width: `${systemStatus.storage.usagePercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                {systemStatus.storage.topJobs.length > 0 && (
+                  <div className="rounded-lg border border-zinc-200 divide-y divide-zinc-200">
+                    <div className="bg-zinc-50 px-3.5 py-2 text-[11px] font-semibold uppercase text-zinc-500">
+                      Penggunaan Ruang Terbesar per Lowongan
+                    </div>
+                    {systemStatus.storage.topJobs.map((item) => (
+                      <div
+                        key={item.jobId}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          {item.slug ? (
+                            <Link
+                              href={`/jobs/${item.slug}`}
+                              className="font-medium text-zinc-900 hover:underline truncate block"
+                            >
+                              {item.title}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-zinc-700 truncate block">
+                              {item.title}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-zinc-500">
+                            {item.fileCount} file
+                          </span>
+                        </div>
+                        <span className="font-mono-num font-semibold text-zinc-800 shrink-0">
+                          {(item.totalBytes / (1024 * 1024)).toFixed(2)} MB
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900">
+                      File Yatim (Tidak Terhubung ke Kandidat):{" "}
+                      <span className="font-mono-num">
+                        {systemStatus.storage.orphanCount} file ({systemStatus.storage.orphanMb} MB)
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      Sisa file dari kandidat atau lowongan yang pernah dihapus sebelumnya.
+                    </div>
+                  </div>
+                  {isItSuperAdmin ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={cleaningOrphans}
+                      disabled={systemStatus.storage.orphanCount === 0}
+                      onClick={handleCleanupOrphans}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Bersihkan File Yatim</span>
+                    </Button>
+                  ) : (
+                    <span className="text-[11px] text-zinc-500 shrink-0">
+                      Dibersihkan oleh Super Admin (IT)
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                Ringkasan kapasitas belum dapat dimuat.
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Trash2 className="h-4 w-4 text-zinc-700" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Pembersihan File PDF Lama
+              </h2>
+            </div>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Agar kapasitas penyimpanan tetap hemat meski menampung ribuan
+              pelamar, Super Admin atau HR Admin dapat menghapus file lampiran
+              CV fisik dari kandidat yang berstatus <strong>Ditolak</strong> atau
+              berada di lowongan yang sudah <strong>Ditutup</strong>. Seluruh
+              data teks profil dan catatan HR tetap aman tersimpan di database.
+            </p>
+
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-900">
+                  File PDF Siap Dibersihkan:{" "}
+                  <span className="font-mono-num text-zinc-900">
+                    {cleanableCount === null ? (
+                      <Skeleton className="inline-block h-3.5 w-14 align-middle" />
+                    ) : (
+                      `${cleanableCount} file`
+                    )}
+                  </span>
+                </div>
+                <div className="text-[11px] text-zinc-500">
+                  Hanya menghapus file lampiran milik kandidat Ditolak atau
+                  lowongan Ditutup.
+                </div>
+              </div>
+              <Button
+                variant="destructive-outline"
+                size="sm"
+                loading={cleaningStorage}
+                disabled={!cleanableCount}
+                onClick={runStorageCleanup}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Bersihkan Sekarang</span>
+              </Button>
+            </div>
+          </section>
+
+          {systemStatus && (
+            <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-zinc-700" />
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Diagnostik Keamanan &amp; Layanan Sistem
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Database PostgreSQL</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.databaseOk
+                        ? "text-emerald-700"
+                        : "text-rose-700"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.databaseOk ? "Aktif" : "Gangguan"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Storage Bucket Privat</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.storageOk
+                        ? "text-emerald-700"
+                        : "text-rose-700"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.storageOk ? "Terhubung" : "Gangguan"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">AI Parser &amp; Screening</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.aiGatewayConfigured
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.aiGatewayConfigured
+                      ? "Terkonfigurasi"
+                      : "Belum Aktif"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Pemindai Struktur PDF/DOCX</span>
+                  <span className="font-semibold text-emerald-700">
+                    Aktif (Ketat)
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Rate Limiter Portal</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.rateLimitBackend === "postgres"
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.rateLimitBackend === "postgres"
+                      ? "Terpusat (PostgreSQL)"
+                      : "Memori (Fallback)"}
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-zinc-600">Akun Super Admin (IT)</span>
+                  <span
+                    className={`font-semibold ${
+                      systemStatus.diagnostics.hasActiveSuperAdmin
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {systemStatus.diagnostics.hasActiveSuperAdmin
+                      ? `${systemStatus.diagnostics.superAdminCount} Aktif`
+                      : "Belum Ditetapkan"}
+                  </span>
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
       )}
 
       <Modal
@@ -1398,9 +1843,42 @@ export function SettingsClient({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-700">
-              Kata Sandi Awal *
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-zinc-700">
+                Kata Sandi Awal *
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewPassword(generateStrongPassword());
+                    setCopiedCreatePass(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Buat Acak</span>
+                </button>
+                {newPassword && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(newPassword);
+                      setCopiedCreatePass(true);
+                      setTimeout(() => setCopiedCreatePass(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                  >
+                    {copiedCreatePass ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedCreatePass ? "Tersalin" : "Salin"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
             <PasswordInput
               required
               minLength={8}
@@ -1420,12 +1898,23 @@ export function SettingsClient({
               onChange={(e) => setNewRole(e.target.value as UserRole)}
             >
               <option value="recruiter">HR Staff</option>
-              <option value="admin">HR Admin</option>
+              {canAssignTargetRole(
+                currentUser.role,
+                "admin",
+                hasActiveSuperAdmin
+              ) && <option value="admin">HR Admin</option>}
+              {canAssignTargetRole(
+                currentUser.role,
+                "super_admin",
+                hasActiveSuperAdmin
+              ) && <option value="super_admin">Super Admin (IT)</option>}
             </Select>
             <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-600 leading-relaxed">
-              {newRole === "admin"
-                ? "HR Admin memiliki akses penuh untuk mengelola anggota tim, melihat laporan analitik, mengatur template WA, serta menghapus lowongan."
-                : "HR Staff dapat menyaring pelamar, mengubah tahap seleksi, menjadwalkan interview, serta mengelola syarat, QR, dan formulir lowongan tanpa akses admin."}
+              {newRole === "super_admin"
+                ? "Super Admin (IT) memiliki kendali penuh atas seluruh akun tim termasuk HR Admin, reset sandi, paksa keluar sesi, ekspor log aktivitas, dan diagnostik penyimpanan sistem."
+                : newRole === "admin"
+                  ? "HR Admin memiliki akses penuh mengelola kandidat, lowongan, analitik, template WA, dan anggota HR Staff."
+                  : "HR Staff dapat menyaring pelamar, mengubah tahap seleksi, menjadwalkan interview, serta mengelola syarat, QR, dan formulir lowongan."}
             </div>
           </div>
         </form>
@@ -1542,18 +2031,55 @@ export function SettingsClient({
           onSubmit={handleAdminResetPassword}
           className="space-y-3.5"
         >
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-zinc-700">
-              Kata Sandi Baru *
-            </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-zinc-700">
+                Kata Sandi Baru *
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetPassValue(generateStrongPassword());
+                    setCopiedResetPass(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Buat Acak</span>
+                </button>
+                {resetPassValue && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(resetPassValue);
+                      setCopiedResetPass(true);
+                      setTimeout(() => setCopiedResetPass(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                  >
+                    {copiedResetPass ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedResetPass ? "Tersalin" : "Salin"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
             <PasswordInput
               required
               minLength={8}
               autoComplete="new-password"
               value={resetPassValue}
               onChange={(e) => setResetPassValue(e.target.value)}
-              placeholder="Minimal 8 karakter"
+              placeholder="Minimal 8 karakter atau klik Buat Acak"
             />
+            <p className="text-[11px] text-zinc-500">
+              Salin kata sandi baru ini sebelum menekan tombol Reset Kata Sandi
+              lalu kirim ke anggota tim terkait.
+            </p>
           </div>
         </form>
       </Modal>

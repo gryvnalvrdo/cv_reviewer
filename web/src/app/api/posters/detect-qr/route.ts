@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { validateFileMagicBytes } from "@/lib/normalize";
 import { normalizeAiQrBoundingBox } from "@/lib/poster-qr";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent } from "@/lib/rate-limit";
+import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 
 export const maxDuration = 30;
@@ -35,14 +36,18 @@ export async function POST(request: Request) {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya Admin atau Recruiter yang dapat memindai poster." },
       { status: 403 }
     );
   }
 
-  const rate = checkRateLimit(`poster-detect-qr:${profile.id}`, 30, 10 * 60 * 1000);
+  const rate = await checkRateLimitPersistent(
+    `poster-detect-qr:${profile.id}`,
+    30,
+    10 * 60 * 1000
+  );
   if (!rate.allowed) {
     return NextResponse.json(
       {

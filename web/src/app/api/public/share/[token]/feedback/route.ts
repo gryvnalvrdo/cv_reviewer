@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import {
   formatManagerFeedbackNote,
   MANAGER_DECISION_LABEL,
@@ -25,13 +25,9 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ token: string }> }
 ) {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const ip =
-    (forwarded ? forwarded.split(",")[0].trim() : null) ||
-    request.headers.get("x-real-ip") ||
-    "public";
+  const ip = getClientIp(request);
 
-  const rl = checkRateLimit(`share-feedback:${ip}`, 30, 10 * 60_000);
+  const rl = await checkRateLimitPersistent(`share-feedback:${ip}`, 30, 10 * 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { ok: false, error: "Terlalu banyak kiriman penilaian. Coba sebentar lagi." },
@@ -96,7 +92,7 @@ export async function POST(
       .from("profiles")
       .select("id")
       .eq("is_active", true)
-      .in("role", ["admin", "recruiter"])
+      .in("role", ["super_admin", "admin", "recruiter"])
       .order("created_at", { ascending: true })
       .limit(1)
       .maybeSingle();

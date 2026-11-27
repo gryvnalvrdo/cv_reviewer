@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { recordActivity } from "@/lib/activity";
+import { isAdminOrAbove } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
@@ -41,8 +42,11 @@ export async function GET() {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
-    return NextResponse.json({ ok: false, error: "Khusus HR Admin." }, { status: 403 });
+  if (!isAdminOrAbove(profile.role)) {
+    return NextResponse.json(
+      { ok: false, error: "Khusus Super Admin atau HR Admin." },
+      { status: 403 }
+    );
   }
 
   const { uniqueMap } = await findCleanableCandidates();
@@ -54,9 +58,9 @@ export async function POST() {
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (profile.role !== "admin") {
+  if (!isAdminOrAbove(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: "Hanya HR Admin yang dapat membersihkan file PDF." },
+      { ok: false, error: "Hanya Super Admin atau HR Admin yang dapat membersihkan file PDF." },
       { status: 403 }
     );
   }

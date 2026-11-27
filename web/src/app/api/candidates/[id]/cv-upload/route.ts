@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordActivity } from "@/lib/activity";
+import { scanDocumentSecurity } from "@/lib/file-security";
 import { validateFileMagicBytes } from "@/lib/normalize";
+import { isHrRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
@@ -17,7 +19,7 @@ export async function POST(
   if (!profile) {
     return NextResponse.json({ ok: false, error }, { status: 401 });
   }
-  if (!["admin", "recruiter"].includes(profile.role)) {
+  if (!isHrRole(profile.role)) {
     return NextResponse.json(
       { ok: false, error: "Hanya Admin atau Recruiter yang dapat melampirkan CV." },
       { status: 403 }
@@ -61,6 +63,10 @@ export async function POST(
   const magic = validateFileMagicBytes(buffer, file.type, file.name);
   if (!magic.ok) {
     return NextResponse.json({ ok: false, error: magic.error }, { status: 400 });
+  }
+  const security = scanDocumentSecurity(buffer, magic.ext);
+  if (!security.ok) {
+    return NextResponse.json({ ok: false, error: security.reason }, { status: 400 });
   }
 
   const supabase = await createClient();

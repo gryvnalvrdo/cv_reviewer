@@ -1680,17 +1680,20 @@ export function ScreeningWorkspace({
               {jobState.status !== "active" && (
                 <JobStatusBadge status={jobState.status} />
               )}
-              {(jobState.status === "active" &&
-                (!jobIntakeStatus.accepting ||
-                  Boolean(jobIntakeStatus.deadlineLabel) ||
-                  jobIntakeSettings.max_applicants > 0)) && (
+              {jobState.status === "active" && (
                 <button
                   type="button"
-                  onClick={() => setQrControlOpen(true)}
+                  disabled={updatingJobStatus}
+                  onClick={handleOpenQrControlOrResume}
+                  title={
+                    jobIntakeStatus.accepting
+                      ? "Tutup penerimaan CV baru via QR atau atur batas tanggal dan kuota"
+                      : "Buka kembali penerimaan CV melalui QR"
+                  }
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition ${
                     !jobIntakeStatus.accepting
                       ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
-                      : "bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100"
+                      : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                   }`}
                 >
                   <CalendarClock className="h-3 w-3" />
@@ -1698,8 +1701,10 @@ export function ScreeningWorkspace({
                     {!jobIntakeStatus.accepting
                       ? jobIntakeStatus.badgeLabel
                       : jobIntakeStatus.deadlineLabel
-                        ? `Batas ${jobIntakeStatus.deadlineLabel}`
-                        : `Kuota ${candidates.length}/${jobIntakeSettings.max_applicants}`}
+                        ? `QR Aktif · Batas ${jobIntakeStatus.deadlineLabel}`
+                        : jobIntakeSettings.max_applicants > 0
+                          ? `QR Aktif · ${candidates.length}/${jobIntakeSettings.max_applicants}`
+                          : "QR Aktif"}
                   </span>
                 </button>
               )}
@@ -1740,37 +1745,6 @@ export function ScreeningWorkspace({
               />
             ) : null}
           </Button>
-
-          {jobState.status === "active" && (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={updatingJobStatus}
-              onClick={handleOpenQrControlOrResume}
-              className={`w-full sm:w-auto justify-center ${
-                !jobIntakeStatus.accepting
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  : ""
-              }`}
-              title={
-                jobIntakeStatus.accepting
-                  ? "Tutup penerimaan CV baru via QR atau atur batas tanggal"
-                  : "Buka kembali penerimaan CV melalui QR"
-              }
-            >
-              {jobIntakeStatus.accepting ? (
-                <>
-                  <Lock className="h-3.5 w-3.5 text-zinc-600" />
-                  <span>Tutup QR</span>
-                </>
-              ) : (
-                <>
-                  <LockOpen className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>Buka QR</span>
-                </>
-              )}
-            </Button>
-          )}
 
           {candidates.length > 0 && (
             <Button
@@ -1815,6 +1789,32 @@ export function ScreeningWorkspace({
                   <Pencil className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
                   <span>Edit Info Lowongan</span>
                 </button>
+
+                {jobState.status === "active" && (
+                  <button
+                    type="button"
+                    disabled={updatingJobStatus}
+                    onClick={() => {
+                      setActionsOpen(false);
+                      void handleOpenQrControlOrResume();
+                    }}
+                    className="w-full rounded-lg px-2.5 py-2 text-left flex items-center gap-2.5 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 transition cursor-pointer"
+                  >
+                    {jobIntakeStatus.accepting ? (
+                      <>
+                        <Lock className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
+                        <span>Tutup QR &amp; Atur Batas</span>
+                      </>
+                    ) : (
+                      <>
+                        <LockOpen className="h-3.5 w-3.5 text-emerald-600" strokeWidth={1.75} />
+                        <span className="text-emerald-700 font-medium">
+                          Buka Kembali Loker QR
+                        </span>
+                      </>
+                    )}
+                  </button>
+                )}
 
                 {starredCandidates.length > 0 && (
                   <>
