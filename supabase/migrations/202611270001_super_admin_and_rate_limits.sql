@@ -1,9 +1,38 @@
+create schema if not exists private;
+
 alter table public.profiles
   drop constraint if exists profiles_role_check;
 
 alter table public.profiles
   add constraint profiles_role_check
   check (role in ('super_admin', 'admin', 'recruiter', 'reviewer'));
+
+create or replace function private.current_user_role()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select role
+  from public.profiles
+  where id = (select auth.uid())
+    and is_active = true
+  limit 1;
+$$;
+
+create or replace function private.current_user_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select is_active from public.profiles where id = (select auth.uid()) limit 1),
+    true
+  );
+$$;
 
 create or replace function private.is_admin_or_above()
 returns boolean
@@ -28,22 +57,35 @@ stable
 security definer
 set search_path = ''
 as $$
-  select
-    private.is_admin_or_above()
-    or exists (
-      select 1
-      from public.job_members jm
-      join public.profiles p on p.id = jm.user_id
-      where jm.job_id = target_job_id
-        and jm.user_id = (select auth.uid())
-        and p.is_active = true
-    );
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.is_active = true
+      and (
+        p.role in ('super_admin', 'admin', 'recruiter')
+        or exists (
+          select 1
+          from public.job_members jm
+          where jm.job_id = target_job_id
+            and jm.user_id = p.id
+        )
+      )
+  );
 $$;
+
+drop policy if exists "profiles_select_authenticated" on public.profiles;
+create policy "profiles_select_authenticated"
+  on public.profiles for select
+  to authenticated
+  using (
+    (select auth.uid()) = id
+    or private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+  );
 
 drop policy if exists "profiles_update_admin_or_self" on public.profiles;
 create policy "profiles_update_admin_or_self"
-  on public.profiles
-  for update
+  on public.profiles for update
   to authenticated
   using (
     (select auth.uid()) = id
@@ -79,8 +121,7 @@ create policy "profiles_update_admin_or_self"
 drop policy if exists "jobs_insert_admin_only" on public.jobs;
 drop policy if exists "jobs_insert_hr" on public.jobs;
 create policy "jobs_insert_hr"
-  on public.jobs
-  for insert
+  on public.jobs for insert
   to authenticated
   with check (
     private.current_user_is_active()
@@ -90,8 +131,7 @@ create policy "jobs_insert_hr"
 drop policy if exists "jobs_update_member" on public.jobs;
 drop policy if exists "jobs_update_hr" on public.jobs;
 create policy "jobs_update_hr"
-  on public.jobs
-  for update
+  on public.jobs for update
   to authenticated
   using (
     private.current_user_is_active()
@@ -105,135 +145,119 @@ create policy "jobs_update_hr"
   );
 
 drop policy if exists "jobs_delete_admin_only" on public.jobs;
-create policy "jobs_delete_admin_only"
-  on public.jobs
-  for delete
+drop policy if exists "jobs_delete_admin" on public.jobs;
+create policy "jobs_delete_admin"
+  on public.jobs for delete
   to authenticated
   using (private.is_admin_or_above());
 
-drop policy if exists "job_members_insert_admin" on public.job_members;
-create policy "job_members_insert_admin"
-  on public.job_members
-  for insert
-  to authenticated
-  with check (private.is_admin_or_above());
-
-drop policy if exists "job_members_delete_admin" on public.job_members;
-create policy "job_members_delete_admin"
-  on public.job_members
-  for delete
-  to authenticated
-  using (private.is_admin_or_above());
-
-drop policy if exists "candidates_insert_admin_recruiter" on public.candidates;
-create policy "candidates_insert_admin_recruiter"
-  on public.candidates
-  for insert
-  to authenticated
-  with check (
-    private.can_access_job(job_id)
-    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
-  );
-
-drop policy if exists "candidates_update_admin_recruiter" on public.candidates;
-create policy "candidates_update_admin_recruiter"
-  on public.candidates
-  for update
+drop policy if exists "job_members_select" on public.job_members;
+create policy "job_members_select"
+  on public.job_members for select
   to authenticated
   using (
-    private.can_access_job(job_id)
-    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
-  )
+    user_id = (select auth.uid())
+    or private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+  );
+
+drop policy if exists "job_members_insert_admin" on public.job_members;
+drop policy if exists "job_members_delete_admin" on public.job_members;
+drop policy if exists "job_members_manage_admin" on public.job_members;
+create policy "job_members_manage_admin"
+  on public.job_members for all
+  to authenticated
+  using (private.is_admin_or_above())
+  with check (private.is_admin_or_above());
+
+drop policy if exists "candidates_insert_admin_recruiter" on public.candidates;
+drop policy if exists "candidates_insert_hr" on public.candidates;
+create policy "candidates_insert_hr"
+  on public.candidates for insert
+  to authenticated
   with check (
-    private.can_access_job(job_id)
-    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+    private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+    and private.can_access_job(job_id)
   );
 
 drop policy if exists "candidates_delete_admin_only" on public.candidates;
-create policy "candidates_delete_admin_only"
-  on public.candidates
-  for delete
+drop policy if exists "candidates_delete_hr" on public.candidates;
+create policy "candidates_delete_hr"
+  on public.candidates for delete
   to authenticated
-  using (private.is_admin_or_above());
+  using (private.current_user_role() in ('super_admin', 'admin', 'recruiter'));
 
-drop policy if exists "notes_insert_authenticated" on public.candidate_notes;
-create policy "notes_insert_authenticated"
-  on public.candidate_notes
-  for insert
+drop policy if exists "presets_select_authenticated" on public.screening_presets;
+create policy "presets_select_authenticated"
+  on public.screening_presets for select
   to authenticated
-  with check (
-    author_id = (select auth.uid())
-    and private.current_user_role() in ('super_admin', 'admin', 'recruiter', 'reviewer')
-    and exists (
-      select 1
-      from public.candidates c
-      where c.id = candidate_id
-        and private.can_access_job(c.job_id)
-    )
-  );
+  using (private.current_user_role() in ('super_admin', 'admin', 'recruiter', 'reviewer'));
 
 drop policy if exists "presets_insert_admin_only" on public.screening_presets;
-create policy "presets_insert_admin_only"
-  on public.screening_presets
-  for insert
+drop policy if exists "presets_insert_hr" on public.screening_presets;
+create policy "presets_insert_hr"
+  on public.screening_presets for insert
   to authenticated
-  with check (private.is_admin_or_above());
+  with check (private.current_user_role() in ('super_admin', 'admin', 'recruiter'));
 
 drop policy if exists "presets_update_admin_only" on public.screening_presets;
-create policy "presets_update_admin_only"
-  on public.screening_presets
-  for update
+drop policy if exists "presets_update_hr" on public.screening_presets;
+create policy "presets_update_hr"
+  on public.screening_presets for update
   to authenticated
-  using (private.is_admin_or_above())
-  with check (private.is_admin_or_above());
+  using (private.current_user_role() in ('super_admin', 'admin', 'recruiter'))
+  with check (private.current_user_role() in ('super_admin', 'admin', 'recruiter'));
 
 drop policy if exists "presets_delete_admin_only" on public.screening_presets;
-create policy "presets_delete_admin_only"
-  on public.screening_presets
-  for delete
+drop policy if exists "presets_delete_hr" on public.screening_presets;
+create policy "presets_delete_hr"
+  on public.screening_presets for delete
   to authenticated
-  using (private.is_admin_or_above());
+  using (private.current_user_role() in ('super_admin', 'admin', 'recruiter'));
 
 drop policy if exists "api_tokens_select_admin" on public.api_tokens;
-create policy "api_tokens_select_admin"
-  on public.api_tokens
-  for select
+drop policy if exists "api_tokens_select_own" on public.api_tokens;
+create policy "api_tokens_select_own"
+  on public.api_tokens for select
   to authenticated
-  using (private.is_admin_or_above());
+  using (
+    user_id = (select auth.uid())
+    or private.is_admin_or_above()
+  );
 
 drop policy if exists "api_tokens_insert_admin" on public.api_tokens;
-create policy "api_tokens_insert_admin"
-  on public.api_tokens
-  for insert
+drop policy if exists "api_tokens_insert_own" on public.api_tokens;
+create policy "api_tokens_insert_own"
+  on public.api_tokens for insert
   to authenticated
-  with check (private.is_admin_or_above() and created_by = (select auth.uid()));
+  with check (
+    user_id = (select auth.uid())
+    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+  );
 
 drop policy if exists "api_tokens_update_admin" on public.api_tokens;
-create policy "api_tokens_update_admin"
-  on public.api_tokens
-  for update
+drop policy if exists "api_tokens_update_own" on public.api_tokens;
+create policy "api_tokens_update_own"
+  on public.api_tokens for update
   to authenticated
-  using (private.is_admin_or_above())
-  with check (private.is_admin_or_above());
-
-drop policy if exists "api_tokens_delete_admin" on public.api_tokens;
-create policy "api_tokens_delete_admin"
-  on public.api_tokens
-  for delete
-  to authenticated
-  using (private.is_admin_or_above());
+  using (
+    user_id = (select auth.uid())
+    or private.is_admin_or_above()
+  )
+  with check (
+    user_id = (select auth.uid())
+    or private.is_admin_or_above()
+  );
 
 drop policy if exists "activity_logs_select_admin" on public.activity_logs;
 create policy "activity_logs_select_admin"
-  on public.activity_logs
-  for select
+  on public.activity_logs for select
   to authenticated
   using (private.is_admin_or_above());
 
 drop policy if exists "activity_logs_insert_member" on public.activity_logs;
-create policy "activity_logs_insert_member"
-  on public.activity_logs
-  for insert
+drop policy if exists "activity_logs_insert_authenticated" on public.activity_logs;
+create policy "activity_logs_insert_authenticated"
+  on public.activity_logs for insert
   to authenticated
   with check (
     actor_id = (select auth.uid())
@@ -241,26 +265,46 @@ create policy "activity_logs_insert_member"
     and private.current_user_role() in ('super_admin', 'admin', 'recruiter', 'reviewer')
   );
 
+drop policy if exists "resumes_select_hr" on storage.objects;
+create policy "resumes_select_hr"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'resumes'
+    and private.current_user_role() in ('super_admin', 'admin', 'recruiter', 'reviewer')
+  );
+
 drop policy if exists "resumes_storage_insert_auth" on storage.objects;
-create policy "resumes_storage_insert_auth"
-  on storage.objects
-  for insert
+drop policy if exists "resumes_insert_hr" on storage.objects;
+create policy "resumes_insert_hr"
+  on storage.objects for insert
   to authenticated
   with check (
     bucket_id = 'resumes'
     and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
-    and (storage.foldername(name))[1] = 'jobs'
-    and private.can_access_job(((storage.foldername(name))[2])::uuid)
   );
 
-drop policy if exists "resumes_storage_delete_admin" on storage.objects;
-create policy "resumes_storage_delete_admin"
-  on storage.objects
-  for delete
+drop policy if exists "resumes_update_hr" on storage.objects;
+create policy "resumes_update_hr"
+  on storage.objects for update
   to authenticated
   using (
     bucket_id = 'resumes'
-    and private.is_admin_or_above()
+    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+  )
+  with check (
+    bucket_id = 'resumes'
+    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
+  );
+
+drop policy if exists "resumes_storage_delete_admin" on storage.objects;
+drop policy if exists "resumes_delete_hr" on storage.objects;
+create policy "resumes_delete_hr"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'resumes'
+    and private.current_user_role() in ('super_admin', 'admin', 'recruiter')
   );
 
 create table if not exists private.rate_limits (
