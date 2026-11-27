@@ -26,6 +26,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AnalyticsClient } from "@/components/analytics/AnalyticsClient";
+import { useOnlineUserIds } from "@/components/layout/PresenceContext";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -138,6 +139,24 @@ function getInitials(name: string): string {
     .join("");
 }
 
+function formatLastSeenLabel(iso: string | undefined): string {
+  if (!iso) return "Belum pernah masuk";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "Belum pernah masuk";
+  const diffMs = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 2) return "Baru saja";
+  if (mins < 60) return `${mins} mnt lalu`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} hari lalu`;
+  return new Date(ts).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 export function SettingsClient({
   currentUser,
   initialTokens,
@@ -148,6 +167,7 @@ export function SettingsClient({
   analyticsCandidates = [],
   allJobs = [],
   initialJobAccess = {},
+  lastSignInByUser = {},
 }: {
   currentUser: Profile;
   initialTokens: TokenRow[];
@@ -158,9 +178,11 @@ export function SettingsClient({
   analyticsCandidates?: CandidateRecord[];
   allJobs?: Array<{ id: string; title: string; status: string }>;
   initialJobAccess?: Record<string, string[]>;
+  lastSignInByUser?: Record<string, string>;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
+  const onlineUserIds = useOnlineUserIds();
   const isAdmin = isAdminOrAbove(currentUser.role);
   const isItSuperAdmin = isSuperAdmin(currentUser.role);
   const [tab, setTab] = React.useState<SettingsTab>(() =>
@@ -881,7 +903,17 @@ export function SettingsClient({
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-zinc-700" />
               <h2 className="text-sm font-semibold text-zinc-900">
-                Anggota Tim HR ({team.length})
+                Anggota Tim HR ({team.length}) ·{" "}
+                <span className="font-normal text-emerald-700">
+                  {
+                    team.filter(
+                      (m) =>
+                        m.is_active &&
+                        (m.id === currentUser.id || onlineUserIds.has(m.id))
+                    ).length
+                  }{" "}
+                  online
+                </span>
               </h2>
             </div>
 
@@ -948,20 +980,29 @@ export function SettingsClient({
                       </div>
                     </div>
 
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
-                        m.is_active
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-rose-200 bg-rose-50 text-rose-700"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          m.is_active ? "bg-emerald-600" : "bg-rose-600"
-                        }`}
-                      />
-                      <span>{m.is_active ? "Aktif" : "Nonaktif"}</span>
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {!m.is_active ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
+                          <span>Dinonaktifkan</span>
+                        </span>
+                      ) : m.id === currentUser.id || onlineUserIds.has(m.id) ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                          <span>Online</span>
+                        </span>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
+                            <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
+                            <span>Offline</span>
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            {formatLastSeenLabel(lastSignInByUser[m.id])}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-2.5 border-t border-zinc-100 space-y-2.5">
@@ -1126,20 +1167,27 @@ export function SettingsClient({
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                            m.is_active
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-rose-200 bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              m.is_active ? "bg-emerald-600" : "bg-rose-600"
-                            }`}
-                          />
-                          <span>{m.is_active ? "Aktif" : "Nonaktif"}</span>
-                        </span>
+                        {!m.is_active ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-medium text-rose-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-rose-600" />
+                            <span>Dinonaktifkan</span>
+                          </span>
+                        ) : m.id === currentUser.id || onlineUserIds.has(m.id) ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                            <span>Online</span>
+                          </span>
+                        ) : (
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600">
+                              <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
+                              <span>Offline</span>
+                            </span>
+                            <div className="text-[10px] text-zinc-400 mt-0.5">
+                              {formatLastSeenLabel(lastSignInByUser[m.id])}
+                            </div>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-zinc-600">

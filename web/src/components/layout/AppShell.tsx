@@ -16,6 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import {
+  PresenceProvider,
+  useLeavePresence,
+} from "@/components/layout/PresenceContext";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_LABELS } from "@/lib/roles";
@@ -46,8 +50,27 @@ export function AppShell({
   activeJobs?: Array<{ id: string; slug: string; title: string }>;
   children: React.ReactNode;
 }) {
+  return (
+    <PresenceProvider userId={profile.id}>
+      <AppShellInner profile={profile} activeJobs={activeJobs}>
+        {children}
+      </AppShellInner>
+    </PresenceProvider>
+  );
+}
+
+function AppShellInner({
+  profile,
+  activeJobs = [],
+  children,
+}: {
+  profile: Profile;
+  activeJobs?: Array<{ id: string; slug: string; title: string }>;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
+  const leavePresence = useLeavePresence();
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
@@ -88,6 +111,7 @@ export function AppShell({
 
   async function handleSignOut() {
     setSigningOut(true);
+    await leavePresence();
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push("/login");

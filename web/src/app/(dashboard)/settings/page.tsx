@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { SettingsClient } from "@/components/settings/SettingsClient";
 import { isAdminOrAbove } from "@/lib/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
   getCachedJobs,
@@ -24,6 +25,7 @@ export default async function SettingsPage({
   }
 
   const supabase = await createClient();
+  const admin = createAdminClient();
   const isAdmin = isAdminOrAbove(profile.role);
   let tokensQuery = supabase
     .from("api_tokens")
@@ -41,6 +43,7 @@ export default async function SettingsPage({
     allJobs,
     analyticsCandidates,
     jobMembersRes,
+    authUsersRes,
   ] = await Promise.all([
     tokensQuery,
     supabase
@@ -53,7 +56,17 @@ export default async function SettingsPage({
     isAdmin
       ? supabase.from("job_members").select("user_id, job_id")
       : Promise.resolve({ data: [] }),
+    admin
+      ? admin.auth.admin.listUsers({ page: 1, perPage: 200 }).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const lastSignInByUser: Record<string, string> = {};
+  for (const authUser of authUsersRes?.data?.users || []) {
+    if (authUser.id && authUser.last_sign_in_at) {
+      lastSignInByUser[authUser.id] = authUser.last_sign_in_at;
+    }
+  }
 
   const initialJobAccess: Record<string, string[]> = {};
   for (const row of jobMembersRes.data || []) {
@@ -79,6 +92,7 @@ export default async function SettingsPage({
         status: j.status,
       }))}
       initialJobAccess={initialJobAccess}
+      lastSignInByUser={lastSignInByUser}
     />
   );
 }
