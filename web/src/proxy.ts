@@ -17,6 +17,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api/public/") ||
     pathname.startsWith("/api/auth/") ||
     pathname.startsWith("/api/cron/") ||
+    pathname.startsWith("/api/ext/") ||
+    pathname.startsWith("/downloads/") ||
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/apply/") ||
     pathname.startsWith("/share/") ||

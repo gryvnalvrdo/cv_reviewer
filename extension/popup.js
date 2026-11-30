@@ -1,3 +1,5 @@
+const DEFAULT_BASE_URL = "https://karir-megaponsel.web.id";
+
 document.addEventListener("DOMContentLoaded", async () => {
   const viewLogin = document.getElementById("viewLogin");
   const viewConnected = document.getElementById("viewConnected");
@@ -58,7 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "cvr_selected_job_id",
   ]);
 
-  baseUrlEl.value = stored.cvr_base_url || "http://localhost:3000";
+  baseUrlEl.value = stored.cvr_base_url || DEFAULT_BASE_URL;
 
   if (stored.cvr_api_token) {
     showMode(true, stored.cvr_user_name);
@@ -77,7 +79,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   loginForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    const baseUrl = (baseUrlEl.value.trim() || "http://localhost:3000").replace(
+    const baseUrl = (baseUrlEl.value.trim() || DEFAULT_BASE_URL).replace(
       /\/+$/,
       ""
     );
@@ -105,7 +107,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.getElementById("openWebBtn").addEventListener("click", () => {
-    const baseUrl = (baseUrlEl.value.trim() || "http://localhost:3000").replace(
+    const baseUrl = (baseUrlEl.value.trim() || DEFAULT_BASE_URL).replace(
       /\/+$/,
       ""
     );

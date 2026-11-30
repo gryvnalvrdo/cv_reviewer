@@ -3,9 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
-import { isHrRole } from "@/lib/roles";
+import { isHrRole, normalizeUserRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hashApiToken } from "@/lib/supabase/auth";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
+import type { Profile } from "@/lib/types";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -83,7 +85,7 @@ export async function POST(request: Request) {
 
   const { data: profile } = await admin
     .from("profiles")
-    .select("id, email, full_name, role, is_active")
+    .select("id, email, full_name, role, is_active, created_at")
     .eq("id", authData.user.id)
     .maybeSingle();
 
@@ -98,11 +100,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const normalizedProfile: Profile = {
+    id: String(profile.id),
+    email: String(profile.email || ""),
+    full_name: String(profile.full_name || ""),
+    role: normalizeUserRole(profile.role),
+    is_active: Boolean(profile.is_active),
+    created_at: String(profile.created_at || new Date().toISOString()),
+  };
+
   const rawToken = `cvr_${crypto.randomBytes(24).toString("hex")}`;
   const tokenHash = hashApiToken(rawToken);
 
   const { error: insertErr } = await admin.from("api_tokens").insert({
-    user_id: profile.id,
+    user_id: normalizedProfile.id,
     label: device_label,
     token_hash: tokenHash,
   });
@@ -114,20 +125,27 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: jobs } = await admin
-    .from("jobs")
-    .select("id, slug, title, department, location, status")
-    .eq("status", "active")
-    .order("created_at", { ascending: false });
+  const [{ data: jobs }, allowedJobIds] = await Promise.all([
+    admin
+      .from("jobs")
+      .select("id, slug, title, department, location, status")
+      .eq("status", "active")
+      .order("created_at", { ascending: false }),
+    getAllowedJobIdsForUser(normalizedProfile, admin),
+  ]);
+
+  const visibleJobs = allowedJobIds
+    ? (jobs || []).filter((j) => allowedJobIds.has(String(j.id)))
+    : jobs || [];
 
   try {
     await admin.from("activity_logs").insert({
-      actor_id: profile.id,
-      actor_name: profile.full_name || profile.email,
-      actor_role: profile.role,
+      actor_id: normalizedProfile.id,
+      actor_name: normalizedProfile.full_name || normalizedProfile.email,
+      actor_role: normalizedProfile.role,
       action: "create_api_token",
       entity_type: "api_token",
-      entity_id: profile.id,
+      entity_id: normalizedProfile.id,
       summary: `Menghubungkan Chrome Extension (${device_label})`,
       metadata: {},
     });
@@ -138,11 +156,11 @@ export async function POST(request: Request) {
       ok: true,
       token: rawToken,
       user: {
-        full_name: profile.full_name,
-        email: profile.email,
-        role: profile.role,
+        full_name: normalizedProfile.full_name,
+        email: normalizedProfile.email,
+        role: normalizedProfile.role,
       },
-      jobs: jobs || [],
+      jobs: visibleJobs,
     },
     { headers: CORS_HEADERS }
   );

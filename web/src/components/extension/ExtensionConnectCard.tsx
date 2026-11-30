@@ -67,18 +67,14 @@ export function ExtensionConnectCard({
     process.env.NEXT_PUBLIC_CHROME_EXTENSION_STORE_URL || ""
   ).trim();
 
-  const checkExtension = React.useCallback(() => {
+  const checkExtension = React.useCallback((silent = false) => {
     if (typeof window === "undefined") return;
-    setStatus("checking");
+    if (!silent) {
+      setStatus("checking");
+    }
 
     const hasMarker = document.documentElement.dataset.cvrExtension === "ready";
     let responded = false;
-
-    const timeout = window.setTimeout(() => {
-      if (!responded) {
-        setStatus(hasMarker ? "disconnected" : "missing");
-      }
-    }, 650);
 
     const onMessage = (event: MessageEvent) => {
       if (
@@ -93,11 +89,20 @@ export function ExtensionConnectCard({
         responded = true;
         window.clearTimeout(timeout);
         window.removeEventListener("message", onMessage);
+        const reportedBase = String(event.data.baseUrl || "").replace(/\/+$/, "");
+        const sameOrigin = !reportedBase || reportedBase === window.location.origin;
         setExtUserName(String(event.data.userName || ""));
         setSelectedJobTitle(String(event.data.selectedJobTitle || ""));
-        setStatus(event.data.connected ? "connected" : "disconnected");
+        setStatus(event.data.connected && sameOrigin ? "connected" : "disconnected");
       }
     };
+
+    const timeout = window.setTimeout(() => {
+      window.removeEventListener("message", onMessage);
+      if (!responded) {
+        setStatus(hasMarker ? "disconnected" : "missing");
+      }
+    }, 650);
 
     window.addEventListener("message", onMessage);
     window.postMessage({ type: "CVR_BRIDGE_PING" }, window.location.origin);
@@ -112,7 +117,35 @@ export function ExtensionConnectCard({
       return;
     }
     checkExtension();
+
+    const onReady = (event: MessageEvent) => {
+      if (
+        event.source !== window ||
+        event.origin !== window.location.origin ||
+        !event.data ||
+        event.data.type !== "CVR_BRIDGE_READY"
+      ) {
+        return;
+      }
+      checkExtension(true);
+    };
+
+    window.addEventListener("message", onReady);
+    return () => {
+      window.removeEventListener("message", onReady);
+    };
   }, [checkExtension]);
+
+  React.useEffect(() => {
+    if (isMobileDevice || status !== "missing") return;
+    const onFocus = () => {
+      checkExtension(true);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [isMobileDevice, status, checkExtension]);
 
   async function handleOneClickConnect() {
     setBusy(true);
@@ -231,7 +264,7 @@ export function ExtensionConnectCard({
 
     setBusy(false);
     showToast(
-      "Ekstensi belum terdeteksi di tab ini. Jika baru saja memasang di chrome://extensions, muat ulang halaman ini (F5) lalu klik Hubungkan lagi.",
+      "Ekstensi belum terdeteksi di tab ini. Pastikan memakai versi terbaru (v2.4.0) di chrome://extensions, muat ulang halaman ini (F5), lalu klik Hubungkan lagi.",
       "info"
     );
   }
@@ -415,7 +448,7 @@ export function ExtensionConnectCard({
                   </a>
                 ) : (
                   <a
-                    href="/downloads/cv-reviewer-extension.zip"
+                    href="/downloads/cv-reviewer-extension.zip?v=2.4.0"
                     download="cv-reviewer-extension.zip"
                   >
                     <Button variant="secondary" size="sm">
@@ -537,7 +570,7 @@ export function ExtensionConnectCard({
           {!storeUrl && status !== "missing" && (
             <div className="pt-1">
               <a
-                href="/downloads/cv-reviewer-extension.zip"
+                href="/downloads/cv-reviewer-extension.zip?v=2.4.0"
                 download="cv-reviewer-extension.zip"
               >
                 <Button variant="secondary" size="sm">

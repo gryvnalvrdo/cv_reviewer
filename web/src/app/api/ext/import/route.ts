@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyExtensionToken } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -59,16 +60,22 @@ export async function POST(request: Request) {
   }
 
   const { job_id, source_platform, candidates } = parsed.data;
-  const { data: job } = await admin
-    .from("jobs")
-    .select("id, title")
-    .eq("id", job_id)
-    .maybeSingle();
+  const [{ data: job }, allowedJobIds] = await Promise.all([
+    admin.from("jobs").select("id, title").eq("id", job_id).maybeSingle(),
+    getAllowedJobIdsForUser(auth.profile, admin),
+  ]);
 
   if (!job) {
     return NextResponse.json(
       { ok: false, error: "Kotak lowongan tidak ditemukan." },
       { status: 404, headers: CORS_HEADERS }
+    );
+  }
+
+  if (allowedJobIds && !allowedJobIds.has(String(job.id))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke lowongan ini." },
+      { status: 403, headers: CORS_HEADERS }
     );
   }
 

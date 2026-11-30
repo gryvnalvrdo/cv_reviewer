@@ -1,3 +1,12 @@
+const DEFAULT_BASE_URL = "https://karir-megaponsel.web.id";
+const PORTAL_URL_PATTERNS = [
+  "https://karir-megaponsel.web.id/*",
+  "https://*.megaponsel.web.id/*",
+  "https://*.vercel.app/*",
+  "http://localhost:3000/*",
+  "http://127.0.0.1:3000/*",
+];
+
 function detectDeviceLabel() {
   if (typeof navigator === "undefined") return "Chrome Desktop";
   const ua = navigator.userAgent || "";
@@ -23,7 +32,7 @@ async function getConfig() {
     "cvr_cached_keys",
   ]);
   return {
-    baseUrl: (res.cvr_base_url || "http://localhost:3000").replace(/\/+$/, ""),
+    baseUrl: (res.cvr_base_url || DEFAULT_BASE_URL).replace(/\/+$/, ""),
     apiToken: res.cvr_api_token || "",
     userName: res.cvr_user_name || "",
     jobs: Array.isArray(res.cvr_jobs) ? res.cvr_jobs : [],
@@ -38,7 +47,7 @@ async function fetchAndStoreJobs(baseUrl, apiToken, fallbackUserName) {
   const resp = await fetch(`${cleanBase}/api/ext/jobs`, {
     headers: { Authorization: `Bearer ${apiToken}` },
   });
-  const data = await resp.json();
+  const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
     return {
       ok: false,
@@ -95,7 +104,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (msg.type === "CVR_CONNECT_WITH_TOKEN") {
-    const cleanBase = String(msg.baseUrl || "http://localhost:3000").replace(
+    const cleanBase = String(msg.baseUrl || DEFAULT_BASE_URL).replace(
       /\/+$/,
       ""
     );
@@ -112,7 +121,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 
   if (msg.type === "CVR_LOGIN_EMAIL") {
-    const cleanBase = String(msg.baseUrl || "http://localhost:3000").replace(
+    const cleanBase = String(msg.baseUrl || DEFAULT_BASE_URL).replace(
       /\/+$/,
       ""
     );
@@ -126,7 +135,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }),
     })
       .then(async (resp) => {
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
           sendResponse({
             ok: false,
@@ -231,7 +240,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             candidates,
           }),
         });
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
           sendResponse({
             ok: false,
@@ -264,11 +273,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.tabs.query(
     {
-      url: [
-        "http://localhost:3000/*",
-        "http://127.0.0.1:3000/*",
-        "https://*.vercel.app/*",
-      ],
+      url: PORTAL_URL_PATTERNS,
     },
     (tabs) => {
       for (const tab of tabs || []) {

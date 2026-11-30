@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CV Reviewer Clipper (HR Multi-Platform)",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Tarik profil pelamar dari Glints dan JobStreet Employer lalu kirim langsung ke Kotak Lowongan CV Reviewer.",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
@@ -9,9 +9,11 @@
     "https://employers.glints.com/*",
     "https://id.employer.seek.com/*",
     "https://myjobstreet.jobstreet.co.id/*",
+    "https://karir-megaponsel.web.id/*",
+    "https://*.megaponsel.web.id/*",
+    "https://*.vercel.app/*",
     "http://localhost:3000/*",
-    "http://127.0.0.1:3000/*",
-    "https://*.vercel.app/*"
+    "http://127.0.0.1:3000/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -39,9 +41,11 @@
     },
     {
       "matches": [
+        "https://karir-megaponsel.web.id/*",
+        "https://*.megaponsel.web.id/*",
+        "https://*.vercel.app/*",
         "http://localhost:3000/*",
-        "http://127.0.0.1:3000/*",
-        "https://*.vercel.app/*"
+        "http://127.0.0.1:3000/*"
       ],
       "js": ["bridge.js"],
       "run_at": "document_idle"
