@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Columns3,
   Copy,
   Download,
@@ -66,6 +67,15 @@ import {
   extractCleanEducation,
   extractCleanRole,
 } from "@/lib/format";
+import {
+  detectLatestIntakeBatch,
+  formatBatchTimestamp,
+  formatSinceDateLabel,
+  getCandidateArrivalMs,
+  matchesIntakeDateFilter,
+  parseSinceCutoffMs,
+  type DateFilterPreset,
+} from "@/lib/intake-batch";
 import {
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
@@ -171,8 +181,36 @@ export function ScreeningWorkspace({
   const { showToast } = useToast();
   const [candidates, setCandidates] =
     React.useState<CandidateRecord[]>(initialCandidates);
+  const pendingIntakeRefreshRef = React.useRef(false);
+  const preIntakeIdsRef = React.useRef<Set<string>>(new Set());
+  const [recentAddedNotice, setRecentAddedNotice] = React.useState<{
+    count: number;
+    sinceIso: string;
+  } | null>(null);
 
   React.useEffect(() => {
+    if (pendingIntakeRefreshRef.current) {
+      pendingIntakeRefreshRef.current = false;
+      const addedRows = initialCandidates.filter(
+        (c) => !preIntakeIdsRef.current.has(c.id)
+      );
+      if (addedRows.length > 0) {
+        let minMs = Number.POSITIVE_INFINITY;
+        for (const row of addedRows) {
+          const ms = getCandidateArrivalMs(row);
+          if (Number.isFinite(ms) && ms < minMs) {
+            minMs = ms;
+          }
+        }
+        const sinceIso = Number.isFinite(minMs)
+          ? new Date(minMs).toISOString()
+          : new Date().toISOString();
+        setRecentAddedNotice({
+          count: addedRows.length,
+          sinceIso,
+        });
+      }
+    }
     setCandidates(initialCandidates);
   }, [initialCandidates]);
 
@@ -334,11 +372,20 @@ export function ScreeningWorkspace({
   const [onlyUninvitedWa, setOnlyUninvitedWa] = React.useState(
     () => searchParams.get("unwa") === "1"
   );
-  const [dateFilter, setDateFilter] = React.useState<
-    "all" | "today" | "3d" | "7d"
-  >(() => {
+  const [customSinceDate, setCustomSinceDate] = React.useState(() => {
+    const raw = searchParams.get("since") || "";
+    return parseSinceCutoffMs(raw) !== null ? raw : "";
+  });
+  const [dateFilter, setDateFilter] = React.useState<DateFilterPreset>(() => {
     const d = searchParams.get("date");
-    return d === "today" || d === "3d" || d === "7d" ? d : "all";
+    if (d === "since") {
+      return parseSinceCutoffMs(searchParams.get("since") || "") !== null
+        ? "since"
+        : "all";
+    }
+    return d === "latest" || d === "today" || d === "3d" || d === "7d"
+      ? d
+      : "all";
   });
   const [cityFilter, setCityFilter] = React.useState(
     () => searchParams.get("city") || "all"
@@ -647,24 +694,34 @@ export function ScreeningWorkspace({
       }));
   }, [allScored]);
 
+  const latestBatch = React.useMemo(
+    () => detectLatestIntakeBatch(candidates),
+    [candidates]
+  );
+
   const dateFilterCounts = React.useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const todayStart = start.getTime();
-    const threeDaysStart = todayStart - 2 * 86_400_000;
-    const sevenDaysStart = todayStart - 6 * 86_400_000;
+    const nowMs = Date.now();
+    let latest = 0;
     let today = 0;
     let d3 = 0;
     let d7 = 0;
     for (const c of criteriaFiltered) {
-      const ms = Date.parse(c.applied_at || c.tanggal_melamar || "");
-      if (!Number.isFinite(ms)) continue;
-      if (ms >= todayStart) today += 1;
-      if (ms >= threeDaysStart) d3 += 1;
-      if (ms >= sevenDaysStart) d7 += 1;
+      const ms = getCandidateArrivalMs(c);
+      if (
+        latestBatch.hasDistinctBatch &&
+        matchesIntakeDateFilter(ms, "latest", {
+          nowMs,
+          latestBatchCutoffMs: latestBatch.cutoffMs,
+        })
+      ) {
+        latest += 1;
+      }
+      if (matchesIntakeDateFilter(ms, "today", { nowMs })) today += 1;
+      if (matchesIntakeDateFilter(ms, "3d", { nowMs })) d3 += 1;
+      if (matchesIntakeDateFilter(ms, "7d", { nowMs })) d7 += 1;
     }
-    return { today, d3, d7 };
-  }, [criteriaFiltered]);
+    return { latest, today, d3, d7 };
+  }, [criteriaFiltered, latestBatch.hasDistinctBatch, latestBatch.cutoffMs]);
 
   const redFlagCounts = React.useMemo(() => {
     let clean = 0;
@@ -682,6 +739,22 @@ export function ScreeningWorkspace({
     if (!hasRequiredCriteria) return 0;
     return criteriaFiltered.filter((c) => !c.knockoutFailed).length;
   }, [criteriaFiltered, hasRequiredCriteria]);
+
+  const visibleSelectCount =
+    (availablePlatforms.length > 1 ? 1 : 0) +
+    (detectedCities.length > 0 ? 1 : 0) +
+    (detectedCampuses.length > 0 ? 1 : 0) +
+    1 +
+    (detectedSkills.length > 0 ? 1 : 0);
+
+  const attributeGridClass =
+    visibleSelectCount <= 2
+      ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+      : visibleSelectCount === 3
+        ? "grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+        : visibleSelectCount === 4
+          ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"
+          : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5";
 
   const filtered = React.useMemo(() => {
     let list =
@@ -719,19 +792,14 @@ export function ScreeningWorkspace({
       list = list.filter((c) => c.redFlags.length > 0);
     }
     if (dateFilter !== "all") {
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      const todayStart = start.getTime();
-      const cutoff =
-        dateFilter === "today"
-          ? todayStart
-          : dateFilter === "3d"
-            ? todayStart - 2 * 86_400_000
-            : todayStart - 6 * 86_400_000;
-      list = list.filter((c) => {
-        const ms = Date.parse(c.applied_at || c.tanggal_melamar || "");
-        return Number.isFinite(ms) && ms >= cutoff;
-      });
+      const nowMs = Date.now();
+      list = list.filter((c) =>
+        matchesIntakeDateFilter(getCandidateArrivalMs(c), dateFilter, {
+          nowMs,
+          latestBatchCutoffMs: latestBatch.cutoffMs,
+          customSinceDate,
+        })
+      );
     }
     if (cityFilter !== "all") {
       const targetCity = cityFilter.toLowerCase();
@@ -813,6 +881,8 @@ export function ScreeningWorkspace({
     hasRequiredCriteria,
     redFlagFilter,
     dateFilter,
+    latestBatch.cutoffMs,
+    customSinceDate,
     cityFilter,
     campusFilter,
     salaryFilter,
@@ -834,6 +904,7 @@ export function ScreeningWorkspace({
     campusFilter,
     cityFilter,
     dateFilter,
+    customSinceDate,
     salaryFilter,
     skillFilter,
     redFlagFilter,
@@ -864,6 +935,9 @@ export function ScreeningWorkspace({
     if (campusFilter !== "all") params.set("campus", campusFilter);
     if (cityFilter !== "all") params.set("city", cityFilter);
     if (dateFilter !== "all") params.set("date", dateFilter);
+    if (dateFilter === "since" && customSinceDate) {
+      params.set("since", customSinceDate);
+    }
     if (salaryFilter !== "all") params.set("sal", salaryFilter);
     if (skillFilter !== "all") params.set("skill", skillFilter);
     if (redFlagFilter !== "all") params.set("rf", redFlagFilter);
@@ -891,6 +965,7 @@ export function ScreeningWorkspace({
     campusFilter,
     cityFilter,
     dateFilter,
+    customSinceDate,
     salaryFilter,
     skillFilter,
     redFlagFilter,
@@ -1594,12 +1669,19 @@ export function ScreeningWorkspace({
   const startIdx = filtered.length === 0 ? 0 : (page - 1) * pageSize + 1;
   const endIdx = Math.min(filtered.length, page * pageSize);
 
+  function handleCandidatesAdded() {
+    preIntakeIdsRef.current = new Set(candidates.map((c) => c.id));
+    pendingIntakeRefreshRef.current = true;
+    router.refresh();
+  }
+
   function resetAllFilters() {
     setStagePreset("all");
     setPlatformFilter("all");
     setCampusFilter("all");
     setCityFilter("all");
     setDateFilter("all");
+    setCustomSinceDate("");
     setSalaryFilter("all");
     setSkillFilter("all");
     setRedFlagFilter("all");
@@ -2107,17 +2189,79 @@ export function ScreeningWorkspace({
 
           {displayMode !== "focus" && (
             <>
-              <div className="px-3.5 py-2.5 flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
+              <div className="px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
                   <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
                   <Input
                     compact
                     value={quickQuery}
                     onChange={(e) => setQuickQuery(e.target.value)}
                     placeholder="Cari nama, kampus, skill..."
-                    className="pl-8"
+                    className={quickQuery ? "pl-8 pr-7" : "pl-8"}
                   />
+                  {quickQuery && (
+                    <button
+                      type="button"
+                      aria-label="Hapus pencarian"
+                      onClick={() => setQuickQuery("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-5 w-5 items-center justify-center rounded text-zinc-400 hover:text-zinc-900 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
+
+                {latestBatch.hasDistinctBatch &&
+                (dateFilterCounts.latest > 0 || dateFilter === "latest") ? (
+                  <button
+                    type="button"
+                    title={
+                      latestBatch.cutoffMs
+                        ? `Masuk sejak ${formatBatchTimestamp(latestBatch.cutoffMs)}`
+                        : undefined
+                    }
+                    onClick={() => {
+                      setCustomSinceDate("");
+                      setDateFilter((prev) =>
+                        prev === "latest" ? "all" : "latest"
+                      );
+                    }}
+                    className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+                      dateFilter === "latest"
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Batch Terbaru</span>
+                    <span className="font-mono-num text-[11px] opacity-80">
+                      ({dateFilterCounts.latest})
+                    </span>
+                  </button>
+                ) : (
+                  (dateFilterCounts.today > 0 || dateFilter === "today") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomSinceDate("");
+                        setDateFilter((prev) =>
+                          prev === "today" ? "all" : "today"
+                        );
+                      }}
+                      className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+                        dateFilter === "today"
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>Hari Ini</span>
+                      <span className="font-mono-num text-[11px] opacity-80">
+                        ({dateFilterCounts.today})
+                      </span>
+                    </button>
+                  )
+                )}
 
                 <Button
                   variant={
@@ -2142,6 +2286,41 @@ export function ScreeningWorkspace({
                   </span>
                 </Button>
               </div>
+
+              {recentAddedNotice && (
+                <div className="border-t border-emerald-200 bg-emerald-50/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      <strong>{recentAddedNotice.count} pelamar baru</strong>{" "}
+                      berhasil masuk ke lowongan ini.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        setCustomSinceDate(recentAddedNotice.sinceIso);
+                        setDateFilter("since");
+                        setStagePreset("all");
+                        setSortBy("score");
+                        setRecentAddedNotice(null);
+                      }}
+                    >
+                      <span>Screening Yang Baru Masuk</span>
+                    </Button>
+                    <button
+                      type="button"
+                      aria-label="Tutup pemberitahuan"
+                      onClick={() => setRecentAddedNotice(null)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
           {stagePreset === "shortlisted" && starredCandidates.length > 0 && (
             <div className="border-t border-amber-200/80 bg-amber-50/70 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs last:rounded-b-xl">
@@ -2234,187 +2413,383 @@ export function ScreeningWorkspace({
           )}
 
           {filtersOpen && (
-            <div className="border-t border-zinc-200 bg-zinc-50/60 p-3 space-y-2.5 last:rounded-b-xl">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                <Select
-                  compact
-                  aria-label="Filter tanggal melamar"
-                  value={dateFilter}
-                  onChange={(e) =>
-                    setDateFilter(
-                      e.target.value as "all" | "today" | "3d" | "7d"
-                    )
-                  }
-                >
-                  <option value="all">Semua Tanggal Melamar</option>
-                  <option value="today">
-                    Masuk Hari Ini ({dateFilterCounts.today})
-                  </option>
-                  <option value="3d">
-                    3 Hari Terakhir ({dateFilterCounts.d3})
-                  </option>
-                  <option value="7d">
-                    7 Hari Terakhir ({dateFilterCounts.d7})
-                  </option>
-                </Select>
-
-                {availablePlatforms.length > 1 && (
-                  <Select
-                    compact
-                    aria-label="Filter sumber"
-                    value={platformFilter}
-                    onChange={(e) => setPlatformFilter(e.target.value)}
+            <div className="border-t border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-4 space-y-3.5 last:rounded-b-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-200/80">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-900">
+                    Filter Pelamar
+                  </span>
+                  <span className="text-[11px] text-zinc-500 font-mono-num">
+                    Menampilkan {filtered.length} dari {candidates.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {activeFilterCount > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={resetAllFilters}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reset Filter</span>
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Tutup panel filter"
+                    onClick={() => setFiltersOpen(false)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
                   >
-                    <option value="all">Semua Sumber</option>
-                    {availablePlatforms.map((plat) => (
-                      <option key={plat} value={plat}>
-                        {PLATFORM_META[plat]?.label || plat}
-                      </option>
-                    ))}
-                  </Select>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Waktu Masuk
+                  </span>
+                  {dateFilter !== "all" && sortBy === "score" && (
+                    <span className="text-[11px] text-emerald-700 font-medium">
+                      Urutan tetap memakai skor tertinggi
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomSinceDate("");
+                      setDateFilter("all");
+                    }}
+                    className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      dateFilter === "all"
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                    }`}
+                  >
+                    <span>Semua</span>
+                  </button>
+
+                  {latestBatch.hasDistinctBatch && (
+                    <button
+                      type="button"
+                      title={
+                        latestBatch.cutoffMs
+                          ? `Masuk sejak ${formatBatchTimestamp(latestBatch.cutoffMs)}`
+                          : undefined
+                      }
+                      onClick={() => {
+                        setCustomSinceDate("");
+                        setDateFilter("latest");
+                      }}
+                      className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                        dateFilter === "latest"
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                      }`}
+                    >
+                      <span>Batch Terbaru</span>
+                      <span className="font-mono-num text-[11px] opacity-80">
+                        ({dateFilterCounts.latest})
+                      </span>
+                    </button>
+                  )}
+
+                  {(
+                    [
+                      ["today", "Hari Ini", dateFilterCounts.today],
+                      ["3d", "3 Hari", dateFilterCounts.d3],
+                      ["7d", "7 Hari", dateFilterCounts.d7],
+                    ] as const
+                  ).map(([preset, label, count]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setCustomSinceDate("");
+                        setDateFilter(preset);
+                      }}
+                      className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
+                        dateFilter === preset
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300"
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className="font-mono-num text-[11px] opacity-80">
+                        ({count})
+                      </span>
+                    </button>
+                  ))}
+
+                  <div className="flex items-center gap-1.5 sm:ml-auto w-full sm:w-auto pt-1 sm:pt-0">
+                    <label
+                      htmlFor="filter-since-date"
+                      className="text-[11px] font-medium text-zinc-500 shrink-0"
+                    >
+                      Masuk sejak
+                    </label>
+                    <div className="w-full sm:w-[144px]">
+                      <Input
+                        id="filter-since-date"
+                        compact
+                        type="date"
+                        value={
+                          dateFilter === "since"
+                            ? customSinceDate.slice(0, 10)
+                            : ""
+                        }
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v) {
+                            setCustomSinceDate(v);
+                            setDateFilter("since");
+                          } else {
+                            setCustomSinceDate("");
+                            setDateFilter("all");
+                          }
+                        }}
+                        className={
+                          dateFilter === "since"
+                            ? "border-zinc-900 font-medium"
+                            : undefined
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className={attributeGridClass}>
+                {availablePlatforms.length > 1 && (
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-medium text-zinc-500">
+                      Sumber
+                    </span>
+                    <Select
+                      compact
+                      aria-label="Filter sumber"
+                      value={platformFilter}
+                      onChange={(e) => setPlatformFilter(e.target.value)}
+                      className={
+                        platformFilter !== "all"
+                          ? "border-zinc-900 bg-zinc-50 font-medium"
+                          : undefined
+                      }
+                    >
+                      <option value="all">Semua sumber</option>
+                      {availablePlatforms.map((plat) => (
+                        <option key={plat} value={plat}>
+                          {PLATFORM_META[plat]?.label || plat}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 )}
 
                 {detectedCities.length > 0 && (
-                  <Select
-                    compact
-                    aria-label="Filter domisili kota"
-                    value={cityFilter}
-                    onChange={(e) => setCityFilter(e.target.value)}
-                  >
-                    <option value="all">Semua Domisili</option>
-                    {detectedCities.map((city) => (
-                      <option key={city.name} value={city.name}>
-                        {city.name} ({city.count})
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-medium text-zinc-500">
+                      Domisili
+                    </span>
+                    <Select
+                      compact
+                      aria-label="Filter domisili kota"
+                      value={cityFilter}
+                      onChange={(e) => setCityFilter(e.target.value)}
+                      className={
+                        cityFilter !== "all"
+                          ? "border-zinc-900 bg-zinc-50 font-medium"
+                          : undefined
+                      }
+                    >
+                      <option value="all">Semua kota</option>
+                      {detectedCities.map((city) => (
+                        <option key={city.name} value={city.name}>
+                          {city.name} ({city.count})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 )}
 
                 {detectedCampuses.length > 0 && (
-                  <Select
-                    compact
-                    aria-label="Filter kampus"
-                    value={campusFilter}
-                    onChange={(e) => setCampusFilter(e.target.value)}
-                  >
-                    <option value="all">Semua Kampus</option>
-                    {detectedCampuses.map((camp) => (
-                      <option key={camp.name} value={camp.name}>
-                        {camp.name} ({camp.count})
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-medium text-zinc-500">
+                      Kampus
+                    </span>
+                    <Select
+                      compact
+                      aria-label="Filter kampus"
+                      value={campusFilter}
+                      onChange={(e) => setCampusFilter(e.target.value)}
+                      className={
+                        campusFilter !== "all"
+                          ? "border-zinc-900 bg-zinc-50 font-medium"
+                          : undefined
+                      }
+                    >
+                      <option value="all">Semua kampus</option>
+                      {detectedCampuses.map((camp) => (
+                        <option key={camp.name} value={camp.name}>
+                          {camp.name} ({camp.count})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 )}
 
-                <Select
-                  compact
-                  aria-label="Filter rentang gaji"
-                  value={salaryFilter}
-                  onChange={(e) =>
-                    setSalaryFilter(
-                      e.target.value as
-                        | "all"
-                        | "in_budget"
-                        | "le_4m"
-                        | "le_5m"
-                        | "le_7m"
-                        | "le_10m"
-                        | "gt_10m"
-                        | "unspecified"
-                    )
-                  }
-                >
-                  <option value="all">Semua Rentang Gaji</option>
-                  {criteria.max_salary_rp > 0 && (
-                    <option value="in_budget">
-                      Sesuai Budget Loker (≤ Rp{" "}
-                      {(criteria.max_salary_rp / 1_000_000).toLocaleString(
-                        "id-ID",
-                        { maximumFractionDigits: 1 }
-                      )}{" "}
-                      Jt · {inBudgetCount})
-                    </option>
-                  )}
-                  <option value="le_4m">Gaji ≤ Rp 4 Jt</option>
-                  <option value="le_5m">Gaji ≤ Rp 5 Jt</option>
-                  <option value="le_7m">Gaji ≤ Rp 7 Jt</option>
-                  <option value="le_10m">Gaji ≤ Rp 10 Jt</option>
-                  <option value="gt_10m">Gaji &gt; Rp 10 Jt</option>
-                  <option value="unspecified">Gaji belum diisi</option>
-                </Select>
-
-                {detectedSkills.length > 0 && (
+                <div className="space-y-1">
+                  <span className="block text-[11px] font-medium text-zinc-500">
+                    Rentang Gaji
+                  </span>
                   <Select
                     compact
-                    aria-label="Filter kata kunci skill"
-                    value={skillFilter}
-                    onChange={(e) => setSkillFilter(e.target.value)}
+                    aria-label="Filter rentang gaji"
+                    value={salaryFilter}
+                    onChange={(e) =>
+                      setSalaryFilter(
+                        e.target.value as
+                          | "all"
+                          | "in_budget"
+                          | "le_4m"
+                          | "le_5m"
+                          | "le_7m"
+                          | "le_10m"
+                          | "gt_10m"
+                          | "unspecified"
+                      )
+                    }
+                    className={
+                      salaryFilter !== "all"
+                        ? "border-zinc-900 bg-zinc-50 font-medium"
+                        : undefined
+                    }
                   >
-                    <option value="all">Semua Skill</option>
-                    {detectedSkills.map((sk) => (
-                      <option key={sk.name} value={sk.name}>
-                        {sk.name} ({sk.count})
+                    <option value="all">Semua gaji</option>
+                    {criteria.max_salary_rp > 0 && (
+                      <option value="in_budget">
+                        Sesuai Budget Loker (≤ Rp{" "}
+                        {(criteria.max_salary_rp / 1_000_000).toLocaleString(
+                          "id-ID",
+                          { maximumFractionDigits: 1 }
+                        )}{" "}
+                        Jt · {inBudgetCount})
                       </option>
-                    ))}
+                    )}
+                    <option value="le_4m">Gaji ≤ Rp 4 Jt</option>
+                    <option value="le_5m">Gaji ≤ Rp 5 Jt</option>
+                    <option value="le_7m">Gaji ≤ Rp 7 Jt</option>
+                    <option value="le_10m">Gaji ≤ Rp 10 Jt</option>
+                    <option value="gt_10m">Gaji &gt; Rp 10 Jt</option>
+                    <option value="unspecified">Gaji belum diisi</option>
                   </Select>
+                </div>
+
+                {detectedSkills.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-medium text-zinc-500">
+                      Skill
+                    </span>
+                    <Select
+                      compact
+                      aria-label="Filter kata kunci skill"
+                      value={skillFilter}
+                      onChange={(e) => setSkillFilter(e.target.value)}
+                      className={
+                        skillFilter !== "all"
+                          ? "border-zinc-900 bg-zinc-50 font-medium"
+                          : undefined
+                      }
+                    >
+                      <option value="all">Semua skill</option>
+                      {detectedSkills.map((sk) => (
+                        <option key={sk.name} value={sk.name}>
+                          {sk.name} ({sk.count})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="pt-3 border-t border-zinc-200/80 space-y-2">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Kelengkapan &amp; Kondisi
+                </span>
                 <div className="flex flex-wrap items-center gap-2">
                   {withCvCount > 0 && (
                     <button
                       type="button"
                       onClick={() => setOnlyWithCv((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                         onlyWithCv
                           ? "bg-zinc-900 text-white border-zinc-900"
                           : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
                       }`}
                     >
-                      <Paperclip className="h-3 w-3" />
-                      <span>Ada File CV ({withCvCount})</span>
+                      <Paperclip className="h-3.5 w-3.5" />
+                      <span>Ada File CV</span>
+                      <span className="font-mono-num text-[11px] opacity-75">
+                        ({withCvCount})
+                      </span>
                     </button>
                   )}
                   {withPhoneCount > 0 && (
                     <button
                       type="button"
                       onClick={() => setOnlyWithPhone((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                         onlyWithPhone
                           ? "bg-zinc-900 text-white border-zinc-900"
                           : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
                       }`}
                     >
-                      <MessageCircle className="h-3 w-3 text-emerald-600" />
-                      <span>Punya No. WA ({withPhoneCount})</span>
+                      <MessageCircle
+                        className={`h-3.5 w-3.5 ${
+                          onlyWithPhone ? "text-emerald-300" : "text-emerald-600"
+                        }`}
+                      />
+                      <span>Punya No. WA</span>
+                      <span className="font-mono-num text-[11px] opacity-75">
+                        ({withPhoneCount})
+                      </span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setOnlyUninvitedWa((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                       onlyUninvitedWa
                         ? "bg-zinc-900 text-white border-zinc-900"
                         : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
                     }`}
                   >
-                    <MessageCircle className="h-3 w-3" />
-                    <span>Belum Dihubungi WA ({uninvitedWaCount})</span>
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>Belum Dihubungi WA</span>
+                    <span className="font-mono-num text-[11px] opacity-75">
+                      ({uninvitedWaCount})
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       setRedFlagFilter((v) => (v === "clean" ? "all" : "clean"))
                     }
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                       redFlagFilter === "clean"
                         ? "bg-zinc-900 text-white border-zinc-900"
                         : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
                     }`}
                   >
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>Tanpa Red Flag ({redFlagCounts.clean})</span>
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Tanpa Red Flag</span>
+                    <span className="font-mono-num text-[11px] opacity-75">
+                      ({redFlagCounts.clean})
+                    </span>
                   </button>
                   {redFlagCounts.flagged > 0 && (
                     <button
@@ -2424,41 +2799,37 @@ export function ScreeningWorkspace({
                           v === "flagged" ? "all" : "flagged"
                         )
                       }
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                         redFlagFilter === "flagged"
                           ? "bg-rose-600 text-white border-rose-600"
                           : "bg-white text-rose-700 border-rose-200 hover:bg-rose-50"
                       }`}
                     >
-                      <AlertTriangle className="h-3 w-3" />
-                      <span>Ada Red Flag ({redFlagCounts.flagged})</span>
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span>Ada Red Flag</span>
+                      <span className="font-mono-num text-[11px] opacity-75">
+                        ({redFlagCounts.flagged})
+                      </span>
                     </button>
                   )}
                   {hasRequiredCriteria && (
                     <button
                       type="button"
                       onClick={() => setOnlyMustPass((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
                         onlyMustPass
                           ? "bg-zinc-900 text-white border-zinc-900"
                           : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
                       }`}
                     >
-                      <ListChecks className="h-3 w-3" />
-                      <span>Lolos Syarat Wajib ({mustPassCount})</span>
+                      <ListChecks className="h-3.5 w-3.5" />
+                      <span>Lolos Syarat Wajib</span>
+                      <span className="font-mono-num text-[11px] opacity-75">
+                        ({mustPassCount})
+                      </span>
                     </button>
                   )}
                 </div>
-
-                {activeFilterCount > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={resetAllFilters}
-                  >
-                    Reset Filter
-                  </Button>
-                )}
               </div>
             </div>
           )}
@@ -2468,15 +2839,22 @@ export function ScreeningWorkspace({
               {dateFilter !== "all" && (
                 <button
                   type="button"
-                  onClick={() => setDateFilter("all")}
+                  onClick={() => {
+                    setDateFilter("all");
+                    setCustomSinceDate("");
+                  }}
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
                   <span>
-                    {dateFilter === "today"
-                      ? "Masuk Hari Ini"
-                      : dateFilter === "3d"
-                        ? "3 Hari Terakhir"
-                        : "7 Hari Terakhir"}
+                    {dateFilter === "latest"
+                      ? "Batch Terbaru"
+                      : dateFilter === "since"
+                        ? `Masuk sejak ${formatSinceDateLabel(customSinceDate)}`
+                        : dateFilter === "today"
+                          ? "Masuk Hari Ini"
+                          : dateFilter === "3d"
+                            ? "3 Hari Terakhir"
+                            : "7 Hari Terakhir"}
                   </span>
                   <X className="h-3 w-3" />
                 </button>
@@ -2677,7 +3055,7 @@ export function ScreeningWorkspace({
               applicantCount={candidates.length}
               timezone={waSettings.timezone}
               onJobUpdated={(updated) => setJobState(updated)}
-              onCandidatesAdded={() => router.refresh()}
+              onCandidatesAdded={handleCandidatesAdded}
             />
           </section>
         </div>
@@ -3904,7 +4282,7 @@ export function ScreeningWorkspace({
           applicantCount={candidates.length}
           timezone={waSettings.timezone}
           onJobUpdated={(updated) => setJobState(updated)}
-          onCandidatesAdded={() => router.refresh()}
+          onCandidatesAdded={handleCandidatesAdded}
         />
       </Modal>
 
