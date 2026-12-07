@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { BLACKLIST_TAG, addBlacklistTag } from "../blacklist";
-import { normalizePhone } from "../normalize";
+import { isSalaryOnlyText, normalizePhone } from "../normalize";
 import type { CandidateRecord } from "../types";
 
 export interface UpsertSummary {
@@ -68,6 +68,49 @@ function isFieldEmpty(val: unknown): boolean {
   );
 }
 
+export function shouldReplaceMergeField(
+  field: keyof IncomingCandidate,
+  cur: unknown,
+  nextVal: unknown
+): boolean {
+  if (isFieldEmpty(nextVal)) return false;
+  if (isFieldEmpty(cur)) return true;
+
+  if (
+    (field === "pengalaman_kerja" || field === "tabel_pengalaman") &&
+    typeof cur === "string" &&
+    isSalaryOnlyText(cur) &&
+    typeof nextVal === "string" &&
+    !isSalaryOnlyText(nextVal)
+  ) {
+    return true;
+  }
+
+  if (
+    (field === "pengalaman_kerja" ||
+      field === "profil_lengkap_raw" ||
+      field === "pendidikan" ||
+      field === "tentang_saya" ||
+      field === "skill_kriteria") &&
+    typeof cur === "string" &&
+    typeof nextVal === "string" &&
+    nextVal.trim().length > cur.trim().length + 40
+  ) {
+    return true;
+  }
+
+  if (
+    field === "skills_list" &&
+    Array.isArray(cur) &&
+    Array.isArray(nextVal) &&
+    nextVal.length > cur.length
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function buildMergePatch(
   existing: CandidateRecord,
   item: IncomingCandidate
@@ -88,7 +131,7 @@ function buildMergePatch(
   for (const field of FILLABLE_FIELDS) {
     const cur = existing[field];
     const nextVal = item[field];
-    if (isFieldEmpty(cur) && !isFieldEmpty(nextVal)) {
+    if (shouldReplaceMergeField(field, cur, nextVal)) {
       patch[field] = nextVal;
       changed = true;
     }
@@ -115,7 +158,7 @@ function mergeIncomingPair(
     secondary_sources: nextSecondary,
   };
   for (const field of FILLABLE_FIELDS) {
-    if (isFieldEmpty(merged[field]) && !isFieldEmpty(extra[field])) {
+    if (shouldReplaceMergeField(field, merged[field], extra[field])) {
       merged[field] = extra[field];
     }
   }

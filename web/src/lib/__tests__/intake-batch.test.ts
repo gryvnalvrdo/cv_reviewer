@@ -9,6 +9,12 @@ import {
   matchesIntakeDateFilter,
   parseSinceCutoffMs,
 } from "../intake-batch";
+import {
+  isSalaryOnlyText,
+  normalizeIncomingCandidate,
+  parseSalaryRp,
+} from "../normalize";
+import { shouldReplaceMergeField } from "../supabase/dedup";
 
 describe("intake batch & arrival date helpers", () => {
   it("isolates a newer intake batch separated by more than 2 hours", () => {
@@ -134,5 +140,70 @@ describe("intake batch & arrival date helpers", () => {
     const batchLabel = formatBatchTimestamp(Date.parse("2026-12-07T03:15:00.000Z"));
     assert.ok(batchLabel.length > 0);
     assert.equal(/[—–]/.test(batchLabel), false);
+  });
+
+  it("parses Indonesian salary ranges and detects salary-only strings cleanly", () => {
+    assert.equal(parseSalaryRp("Rp 3 - 8Jt"), 3_000_000);
+    assert.equal(parseSalaryRp("Rp 4-5jt"), 4_000_000);
+    assert.equal(parseSalaryRp("Rp 500 - 800 rb"), 500_000);
+
+    assert.equal(isSalaryOnlyText("Rp 3 - 8Jt"), true);
+    assert.equal(isSalaryOnlyText("Rp\u00a03\u00a0jt"), true);
+    assert.equal(isSalaryOnlyText("A\nRp\u00a01\u00a0jt"), true);
+    assert.equal(
+      isSalaryOnlyText("Staff Akuntansi\nJan'22 - Sekarang · PT Maju"),
+      false
+    );
+  });
+
+  it("moves salary-only table strings out of experience fields during normalization", () => {
+    const normalized = normalizeIncomingCandidate(
+      {
+        nama: "Dina",
+        lokasi: "Palu, Sulawesi Tengah",
+        gaji_raw: "",
+        pengalaman_kerja: "Rp 3 - 8Jt",
+        tabel_pengalaman: "Rp 3 - 8Jt",
+        tanggal_melamar: "Des 07, 2026",
+      },
+      "00000000-0000-0000-0000-000000000001",
+      "glints"
+    );
+
+    assert.equal(normalized.gaji_raw, "Rp 3 - 8Jt");
+    assert.equal(normalized.gaji_rp, 3_000_000);
+    assert.equal(normalized.pengalaman_kerja, "");
+    assert.equal(normalized.tabel_pengalaman, "");
+  });
+
+  it("replaces salary placeholders or short stubs with richer experience on merge", () => {
+    assert.equal(
+      shouldReplaceMergeField(
+        "pengalaman_kerja",
+        "Rp 3 - 8Jt",
+        "Staff Finance\nJan'22 - Des'24 · PT Makmur"
+      ),
+      true
+    );
+    assert.equal(
+      shouldReplaceMergeField(
+        "pengalaman_kerja",
+        "Admin Gudang",
+        "Admin Gudang & Finance\n2021 - 2026 · PT Sejahtera Makassar · Mengelola pembukuan dan faktur"
+      ),
+      true
+    );
+    assert.equal(
+      shouldReplaceMergeField(
+        "pengalaman_kerja",
+        "Senior Accountant PT Makmur Jaya Sejahtera Tahun 2020 sampai 2026",
+        "Admin"
+      ),
+      false
+    );
+    assert.equal(
+      shouldReplaceMergeField("pengalaman_kerja", "Staff Finance", ""),
+      false
+    );
   });
 });

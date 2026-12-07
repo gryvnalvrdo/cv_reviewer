@@ -264,7 +264,7 @@ export function ExtensionConnectCard({
 
     setBusy(false);
     showToast(
-      "Ekstensi belum terdeteksi di tab ini. Pastikan memakai versi terbaru (v2.4.0) di chrome://extensions, muat ulang halaman ini (F5), lalu klik Hubungkan lagi.",
+      "Ekstensi belum terdeteksi di tab ini. Pastikan memakai versi terbaru (v2.5.0) di chrome://extensions, muat ulang halaman ini (F5), lalu klik Hubungkan lagi.",
       "info"
     );
   }
@@ -448,7 +448,7 @@ export function ExtensionConnectCard({
                   </a>
                 ) : (
                   <a
-                    href="/downloads/cv-reviewer-extension.zip?v=2.4.0"
+                    href="/downloads/cv-reviewer-extension.zip?v=2.5.0"
                     download="cv-reviewer-extension.zip"
                   >
                     <Button variant="secondary" size="sm">

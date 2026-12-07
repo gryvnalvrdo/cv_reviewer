@@ -3,6 +3,24 @@ import type { CandidateRecord, PlatformSource } from "./types";
 
 export function parseSalaryRp(text: string): number {
   if (!text) return 0;
+  const mRangeJt = text.match(
+    /Rp\.?\s*([\d.,]+)\s*(?:jt|juta)?\s*[-–—]\s*(?:Rp\.?\s*)?([\d.,]+)\s*(jt|juta)/i
+  );
+  if (mRangeJt) {
+    const low = parseFloat(mRangeJt[1].replace(",", "."));
+    const high = parseFloat(mRangeJt[2].replace(",", "."));
+    const val = !Number.isNaN(low) ? low : high;
+    if (!Number.isNaN(val)) return Math.round(val * 1_000_000);
+  }
+  const mRangeRb = text.match(
+    /Rp\.?\s*([\d.,]+)\s*(?:rb|ribu)?\s*[-–—]\s*(?:Rp\.?\s*)?([\d.,]+)\s*(rb|ribu)/i
+  );
+  if (mRangeRb) {
+    const low = parseFloat(mRangeRb[1].replace(",", "."));
+    const high = parseFloat(mRangeRb[2].replace(",", "."));
+    const val = !Number.isNaN(low) ? low : high;
+    if (!Number.isNaN(val)) return Math.round(val * 1_000);
+  }
   const mJt = text.match(/Rp\.?\s*([\d.,]+)\s*(jt|juta)/i);
   if (mJt) {
     const val = parseFloat(mJt[1].replace(",", "."));
@@ -19,6 +37,16 @@ export function parseSalaryRp(text: string): number {
     if (digits) return parseInt(digits, 10) || 0;
   }
   return 0;
+}
+
+export function isSalaryOnlyText(text: string | null | undefined): boolean {
+  const clean = String(text || "")
+    .replace(/[\s\u00a0]+/g, " ")
+    .trim();
+  if (!clean || clean.length > 45) return false;
+  return /^(?:[A-Z]\s+)?(?:Rp|IDR)\.?\s*[\d.,]+(?:\s*(?:jt|juta|rb|ribu))?(?:\s*[-–—]\s*(?:(?:Rp|IDR)\.?\s*)?[\d.,]+)?\s*(?:jt|juta|rb|ribu)?$/i.test(
+    clean
+  );
 }
 
 export function parseExperienceYears(text: string): number {
@@ -299,7 +327,14 @@ export function normalizeIncomingCandidate(
   const email = str(raw.email);
   const phone = normalizePhone(str(raw.phone) || str(raw.whatsapp));
   const lokasi = str(raw.lokasi);
-  const gajiRaw = str(raw.gaji_raw);
+  const rawPengalamanKerja = str(raw.pengalaman_kerja);
+  const rawTabelPengalaman = str(raw.tabel_pengalaman);
+  let gajiRaw = str(raw.gaji_raw);
+  if (!gajiRaw && isSalaryOnlyText(rawPengalamanKerja)) {
+    gajiRaw = rawPengalamanKerja;
+  } else if (!gajiRaw && isSalaryOnlyText(rawTabelPengalaman)) {
+    gajiRaw = rawTabelPengalaman;
+  }
   const gajiRp = num(raw.gaji_rp) || parseSalaryRp(gajiRaw);
   const expRaw = str(raw.pengalaman_raw);
   const expYears = num(raw.pengalaman_tahun) || parseExperienceYears(expRaw);
@@ -356,8 +391,12 @@ export function normalizeIncomingCandidate(
     pengalaman_raw: expRaw,
     pengalaman_tahun: Math.max(0, expYears),
     tentang_saya: str(raw.tentang_saya),
-    pengalaman_kerja: str(raw.pengalaman_kerja),
-    tabel_pengalaman: str(raw.tabel_pengalaman),
+    pengalaman_kerja: isSalaryOnlyText(rawPengalamanKerja)
+      ? ""
+      : rawPengalamanKerja,
+    tabel_pengalaman: isSalaryOnlyText(rawTabelPengalaman)
+      ? ""
+      : rawTabelPengalaman,
     pendidikan: str(raw.pendidikan),
     tabel_pendidikan: str(raw.tabel_pendidikan),
     skill_kriteria: skillKriteria,

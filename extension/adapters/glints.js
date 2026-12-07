@@ -47,6 +47,14 @@
     if (/@/.test(cleaned) || /^\+?\d[\d\s-]{6,}$/.test(cleaned)) return true;
     if (/^(?:status\s*:|match\s+\d)/i.test(cleaned)) return true;
     if (/\d+%\s*(?:cocok|match)/i.test(cleaned)) return true;
+    if (
+      /^(?:s1|s2|d3|d4|sma|smk|diploma|sarjana|minimal|min\.?|maksimal|maks\.?)\s+(?:atau|ke\s+atas|lebih\s+tinggi)/i.test(
+        cleaned
+      )
+    ) {
+      return true;
+    }
+    if (/^memiliki\s+pengalaman/i.test(cleaned)) return true;
     if (BADGE_LABEL_RE.test(cleaned)) return true;
     return false;
   }
@@ -550,11 +558,39 @@
 
   function parseSalaryRp(text) {
     if (!text) return 0;
+    const mRangeJt = text.match(
+      /Rp\.?\s*([\d.,]+)\s*(?:jt|juta)?\s*[-–—]\s*(?:Rp\.?\s*)?([\d.,]+)\s*(jt|juta)/i
+    );
+    if (mRangeJt) {
+      const low = parseFloat(mRangeJt[1].replace(",", "."));
+      const high = parseFloat(mRangeJt[2].replace(",", "."));
+      const val = !Number.isNaN(low) ? low : high;
+      if (!Number.isNaN(val)) return Math.round(val * 1000000);
+    }
+    const mRangeRb = text.match(
+      /Rp\.?\s*([\d.,]+)\s*(?:rb|ribu)?\s*[-–—]\s*(?:Rp\.?\s*)?([\d.,]+)\s*(rb|ribu)/i
+    );
+    if (mRangeRb) {
+      const low = parseFloat(mRangeRb[1].replace(",", "."));
+      const high = parseFloat(mRangeRb[2].replace(",", "."));
+      const val = !Number.isNaN(low) ? low : high;
+      if (!Number.isNaN(val)) return Math.round(val * 1000);
+    }
     const mJt = text.match(/Rp\.?\s*([\d.,]+)\s*(jt|juta)/i);
     if (mJt) return Math.round(parseFloat(mJt[1].replace(",", ".")) * 1000000) || 0;
     const mRb = text.match(/Rp\.?\s*([\d.,]+)\s*(rb|ribu)/i);
     if (mRb) return Math.round(parseFloat(mRb[1].replace(",", ".")) * 1000) || 0;
     return 0;
+  }
+
+  function isSalaryCell(text) {
+    const clean = String(text || "")
+      .replace(/[\s\u00a0]+/g, " ")
+      .trim();
+    if (!clean || clean.length > 45) return false;
+    return /^(?:[A-Z]\s+)?(?:Rp|IDR)\.?\s*[\d.,]+(?:\s*(?:jt|juta|rb|ribu))?(?:\s*[-–—]\s*(?:(?:Rp|IDR)\.?\s*)?[\d.,]+)?\s*(?:jt|juta|rb|ribu)?$/i.test(
+      clean
+    );
   }
 
   function parseExpYears(text) {
@@ -585,22 +621,52 @@
     return { jarakKm, lokasi };
   }
 
-  function parseSections(modalText) {
-    const headers = [
-      "Tentang Saya",
-      "Pengalaman Kerja",
-      "Pendidikan",
-      "Skill & Kriteria",
-      "Preferensi Kerja",
-      "Sertifikat",
+  const MODAL_SECTION_RE =
+    /(?:Profil\s+Pelamar|Applicant\s+Profile|Pengalaman\s+Kerja|Work\s+Experience|Tentang\s+Saya|About\s+Me|Skill\s*&\s*Kriteria|Kontak\s+Kandidat|Preferensi\s+Kerja|Pertanyaan\s+Skrining|Informasi\s+Tambahan)/i;
+
+  const SECTION_HEADING_ALIASES = [
+    ["Tentang Saya", ["Tentang Saya", "About Me", "Summary"]],
+    ["Pengalaman Kerja", ["Pengalaman Kerja", "Work Experience", "Experience"]],
+    ["Pendidikan", ["Pendidikan", "Education"]],
+    ["Skill & Kriteria", ["Skill & Kriteria", "Skills & Criteria", "Skills"]],
+    ["Preferensi Kerja", ["Preferensi Kerja", "Job Preferences", "Work Preferences"]],
+    ["Sertifikat", ["Sertifikat", "Certificates", "Certifications"]],
+    [
       "Pengalaman Organisasi & Relawan",
+      [
+        "Pengalaman Organisasi & Relawan",
+        "Organization & Volunteer Experience",
+      ],
+    ],
+    [
       "Informasi Tambahan",
-    ];
+      [
+        "Informasi Tambahan",
+        "Additional Information",
+        "Screening Questions",
+        "Pertanyaan Skrining",
+      ],
+    ],
+  ];
+
+  function parseSections(modalText) {
     const res = {};
-    headers.forEach((h) => (res[h] = ""));
+    for (const [canonical] of SECTION_HEADING_ALIASES) {
+      res[canonical] = "";
+    }
     if (!modalText) return res;
+
+    const aliasToCanonical = new Map();
+    const allAliases = [];
+    for (const [canonical, aliases] of SECTION_HEADING_ALIASES) {
+      for (const alias of aliases) {
+        aliasToCanonical.set(alias.toLowerCase(), canonical);
+        allAliases.push(alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      }
+    }
+
     const re = new RegExp(
-      "(?:^|\\n)\\s*(" + headers.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")\\s*(?:\\n|$)",
+      "(?:^|\\n)\\s*(" + allAliases.join("|") + ")\\s*(?:\\n|$)",
       "gi"
     );
     const matches = [];
@@ -612,7 +678,8 @@
     const seenHeaders = new Set();
     for (let i = 0; i < matches.length; i++) {
       const canonical =
-        headers.find((h) => h.toLowerCase() === matches[i].header.toLowerCase()) || matches[i].header;
+        aliasToCanonical.get(matches[i].header.toLowerCase()) ||
+        matches[i].header;
       if (canonical === "Skill & Kriteria") {
         passedSkills = true;
       }
@@ -626,6 +693,218 @@
       res[canonical] = content;
     }
     return res;
+  }
+
+  function countDialogSignals(text) {
+    if (!text) return 0;
+    const signals = [
+      /Profil\s+Pelamar|Applicant\s+Profile/i,
+      /Pengalaman\s+Kerja|Work\s+Experience/i,
+      /Pendidikan|Education/i,
+      /Tentang\s+Saya|About\s+Me/i,
+      /Skill\s*&\s*Kriteria|Skills\s*&\s*Criteria/i,
+      /Kontak\s+Kandidat|Contact/i,
+      /Preferensi\s+Kerja|Job\s+Preferences/i,
+      /Informasi\s+Tambahan|Pertanyaan\s+Skrining/i,
+    ];
+    let count = 0;
+    for (const re of signals) {
+      if (re.test(text)) count += 1;
+    }
+    return count;
+  }
+
+  function findCandidateDialog() {
+    const candidates = new Set(
+      document.querySelectorAll(
+        '[role="dialog"], [aria-modal="true"], [class*="Modal"], [class*="Drawer"], [class*="modal"], [class*="drawer"], [class*="SidePanel"], [class*="SlideOver"], [class*="Sheet"]'
+      )
+    );
+    for (const child of Array.from(document.body.children)) {
+      if (child.id === PANEL_ID) continue;
+      const pos = window.getComputedStyle(child).position;
+      if (pos === "fixed") {
+        candidates.add(child);
+      }
+    }
+
+    let bestEl = null;
+    let bestArea = Number.POSITIVE_INFINITY;
+
+    for (const el of candidates) {
+      if (el.id === PANEL_ID || el.closest(`#${PANEL_ID}`)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 260 || rect.height < 200) continue;
+      const txt = el.innerText || "";
+      if (txt.length < 40) continue;
+      const hasProfileHeading = /Profil\s+Pelamar|Applicant\s+Profile/i.test(txt);
+      const signalCount = countDialogSignals(txt);
+      if (!hasProfileHeading && signalCount < 2) continue;
+
+      const area = rect.width * rect.height;
+      if (area < bestArea) {
+        bestArea = area;
+        bestEl = el;
+      }
+    }
+
+    return bestEl;
+  }
+
+  function findProfileTab(root) {
+    if (!root) return null;
+    const els = Array.from(root.querySelectorAll('button, [role="tab"], a, div, span'));
+    for (const el of els) {
+      if (el.children.length > 0) continue;
+      const txt = (el.innerText || "").replace(/\s+/g, " ").trim();
+      if (/^(?:profil\s*pelamar|applicant\s*profile|profil|profile)$/i.test(txt)) {
+        return el.closest('button, [role="tab"], a') || el;
+      }
+    }
+    return null;
+  }
+
+  function findDialogCloseButton(dlg) {
+    if (!dlg) return null;
+    const byLabel = dlg.querySelector(
+      'button[aria-label*="close" i], button[aria-label*="tutup" i]'
+    );
+    if (byLabel) return byLabel;
+
+    const dlgRect = dlg.getBoundingClientRect();
+    const btns = Array.from(dlg.querySelectorAll("button"));
+    for (const b of btns) {
+      const txt = (b.innerText || "").trim();
+      if (txt === "×" || txt === "X" || txt === "✕") {
+        return b;
+      }
+      if (!txt && b.querySelector("svg")) {
+        const r = b.getBoundingClientRect();
+        if (
+          r.top >= dlgRect.top - 10 &&
+          r.top <= dlgRect.top + 80 &&
+          r.right >= dlgRect.right - 80
+        ) {
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function closeCandidateDialog() {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const dlg = findCandidateDialog();
+      if (!dlg) return true;
+      if (attempt === 0 || attempt === 4) {
+        const closeBtn = findDialogCloseButton(dlg);
+        if (closeBtn) closeBtn.click();
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            keyCode: 27,
+            bubbles: true,
+          })
+        );
+      }
+      await sleep(120);
+    }
+    return !findCandidateDialog();
+  }
+
+  function findRowClickTarget(row, nama, nameCell) {
+    const normalizedName = nama.replace(/\s+/g, " ").trim().toLowerCase();
+    const els = Array.from(row.querySelectorAll("td *"));
+    for (const el of els) {
+      const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (txt !== normalizedName) continue;
+      const clickable = el.closest("a, button");
+      if (clickable) {
+        const aria = (clickable.getAttribute("aria-label") || "").toLowerCase();
+        if (/chat|tolak|reject|checkbox/.test(aria)) continue;
+        return clickable;
+      }
+      return el;
+    }
+    return nameCell || row.querySelectorAll("td")[1] || row;
+  }
+
+  async function openAndReadCandidateModal(row, nama, nameCell) {
+    await closeCandidateDialog();
+
+    const primaryTarget = findRowClickTarget(row, nama, nameCell);
+    const fallbackTarget = nameCell || row;
+    if (primaryTarget && typeof primaryTarget.click === "function") {
+      primaryTarget.click();
+    }
+
+    let dlg = null;
+    let retriedFallback = false;
+    for (let elapsed = 0; elapsed < 3200; elapsed += 160) {
+      await sleep(160);
+      const found = findCandidateDialog();
+      if (found && (found.innerText || "").trim().length > 120) {
+        dlg = found;
+        break;
+      }
+      if (!retriedFallback && elapsed >= 1100) {
+        retriedFallback = true;
+        if (fallbackTarget && fallbackTarget !== primaryTarget && typeof fallbackTarget.click === "function") {
+          fallbackTarget.click();
+        } else if (primaryTarget && typeof primaryTarget.click === "function") {
+          primaryTarget.click();
+        }
+      }
+    }
+
+    if (!dlg) {
+      dlg = findCandidateDialog();
+    }
+    if (!dlg) return "";
+
+    const profilTab = findProfileTab(dlg);
+    if (profilTab) {
+      const selectedAttr = profilTab.getAttribute("aria-selected");
+      if (selectedAttr !== "true" && typeof profilTab.click === "function") {
+        profilTab.click();
+        for (let waitMs = 0; waitMs < 1200; waitMs += 150) {
+          await sleep(150);
+          const curTxt = dlg.innerText || "";
+          if (MODAL_SECTION_RE.test(curTxt) && curTxt.length > 200) break;
+        }
+      }
+    }
+
+    const moreBtns = Array.from(
+      dlg.querySelectorAll("button, span, a, div")
+    ).filter((el) => {
+      if (el.children.length > 0) return false;
+      const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+      return (
+        txt === "selengkapnya" ||
+        txt === "lihat selengkapnya" ||
+        txt === "see more" ||
+        txt === "show more"
+      );
+    });
+    for (const btn of moreBtns.slice(0, 10)) {
+      try {
+        btn.click();
+        await sleep(80);
+      } catch {}
+    }
+
+    dlg.scrollTop = dlg.scrollHeight;
+    for (const child of Array.from(dlg.querySelectorAll("div, section"))) {
+      if (child.scrollHeight > child.clientHeight + 20) {
+        child.scrollTop = child.scrollHeight;
+      }
+    }
+    await sleep(220);
+
+    const modalText = dlg.innerText || "";
+    await closeCandidateDialog();
+    return modalText;
   }
 
   function getPaginationInfo() {
@@ -718,6 +997,7 @@
     let totalInserted = 0;
     let totalMerged = 0;
     let totalSkipped = 0;
+    let totalNoModal = 0;
     let totalSession = 0;
 
     async function flushBatch() {
@@ -755,12 +1035,20 @@
         }
 
         const row = rows[i++];
+        if (row.closest(`#${PANEL_ID}`) || row.closest('[role="dialog"]')) continue;
         row.scrollIntoView({ behavior: "instant", block: "center" });
         await sleep(180);
 
-        const cells = Array.from(row.querySelectorAll("td")).map((td) => td.innerText.trim());
+        const cellEls = Array.from(row.querySelectorAll("td"));
+        const cells = cellEls.map((td) => td.innerText.trim());
         const fullRowText = row.innerText;
-        const nameInfo = cells.find((c) => /\d+\s*tahun/i.test(c) || /pengalaman/i.test(c)) || cells[1] || "";
+        const nameCellIdx = cells.findIndex(
+          (c) => /\d+\s*tahun/i.test(c) || /pengalaman/i.test(c)
+        );
+        const nameCell =
+          nameCellIdx >= 0 ? cellEls[nameCellIdx] : cellEls[1] || cellEls[0] || null;
+        const nameInfo =
+          (nameCellIdx >= 0 ? cells[nameCellIdx] : "") || cells[1] || "";
         const lines = nameInfo.split("\n").map((s) => s.trim()).filter(Boolean);
 
         const nama = extractCandidateName(lines);
@@ -773,16 +1061,19 @@
             break;
           }
         }
+        if (!gajiRaw) {
+          const salaryCell = cells.find((c) => isSalaryCell(c));
+          if (salaryCell) {
+            gajiRaw = salaryCell
+              .replace(/^(?:[A-Z]\s+)/, "")
+              .replace(/[\s\u00a0]+/g, " ")
+              .trim();
+          }
+        }
 
         const mDate = fullRowText.match(/([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/);
         const tanggalMelamar = mDate ? mDate[0] : "";
         const key = `${nama}|${tanggalMelamar}|Glints`;
-
-        if (skipExisting && doneKeys.has(`${activeJobId}:${key}`)) {
-          totalSkipped++;
-          statusEl.textContent = `Melewati ${nama} (Hal ${pageNum} · sudah dikirim)...`;
-          continue;
-        }
 
         let usia = 0;
         let gender = "";
@@ -794,18 +1085,36 @@
 
         const { jarakKm, lokasi } = parseDistanceLocation(nameInfo);
         const expRaw = lines.find((l) => /pengalaman/i.test(l)) || "";
-        const terakhirAktif = cells.find((c) => /Aktif/i.test(c) && !c.includes("\n")) || "";
+        let terakhirAktif = cells.find((c) => /Aktif/i.test(c) && !c.includes("\n")) || "";
         const tabelPendidikan =
           cells.find((c) => /(S1|S2|D3|D4|SMA|SMK)\s+di\s+bidang|Universitas|Institut|Politeknik|STIE|UIN/i.test(c)) || "";
+
+        if (!tanggalMelamar && !usia && !lokasi && !tabelPendidikan) {
+          continue;
+        }
+
+        if (skipExisting && doneKeys.has(`${activeJobId}:${key}`)) {
+          totalSkipped++;
+          statusEl.textContent = `Melewati ${nama} (Hal ${pageNum} · sudah dikirim)...`;
+          continue;
+        }
+
+        const expCandidates = cells.filter(
+          (c) =>
+            c !== nameInfo &&
+            c !== tabelPendidikan &&
+            c !== tanggalMelamar &&
+            c !== terakhirAktif &&
+            !isSalaryCell(c) &&
+            c.length > 5 &&
+            !/^(?:chat|lihat|baru|belum\s+sesuai|ditolak|shortlist|terpilih|undangan|terhubung|kandidat|pelamar|aksi|status)$/i.test(
+              c.trim()
+            )
+        );
         const tabelPengalaman =
-          cells.find(
-            (c) =>
-              c !== nameInfo &&
-              c !== tabelPendidikan &&
-              c !== tanggalMelamar &&
-              c !== terakhirAktif &&
-              c.length > 5
-          ) || "";
+          expCandidates.find((c) => c.includes("\n") || /\d{4}|thn|bln|pt\b/i.test(c)) ||
+          expCandidates[0] ||
+          "";
 
         totalSession++;
         statusEl.textContent = `Mengambil [Hal ${pageNum} · ${totalSession}/${pInfo.total || "?"}]: ${nama}`;
@@ -815,57 +1124,41 @@
         let modalText = "";
 
         if (openModal) {
-          const nameEl = Array.from(row.querySelectorAll("td *")).find(
-            (el) => el.children.length === 0 && el.innerText && el.innerText.trim() === nama
-          );
-          if (nameEl) nameEl.click();
-          else if (row.querySelectorAll("td")[1]) row.querySelectorAll("td")[1].click();
-          await sleep(800);
-
-          const profilTab = Array.from(document.querySelectorAll("div, button, span, a")).find(
-            (el) => el.children.length === 0 && el.innerText && el.innerText.trim() === "Profil Pelamar"
-          );
-          if (profilTab) {
-            profilTab.click();
-            await sleep(400);
+          modalText = await openAndReadCandidateModal(row, nama, nameCell);
+          if (modalText.length <= 80) {
+            totalNoModal++;
           }
-
-          const moreBtns = Array.from(document.querySelectorAll("button, span, a, div")).filter(
-            (el) => el.children.length === 0 && el.innerText && el.innerText.trim() === "Selengkapnya"
-          );
-          for (const btn of moreBtns) {
-            try {
-              btn.click();
-              await sleep(90);
-            } catch {}
+          if (!gajiRaw && modalText) {
+            const mModalSalary = modalText.match(/^Rp[\s\u00a0]*[\d.,]+[^\n]{0,24}/im);
+            if (mModalSalary) {
+              gajiRaw = mModalSalary[0].replace(/[\s\u00a0]+/g, " ").trim();
+            }
           }
-
-          const dialogs = Array.from(
-            document.querySelectorAll('[role="dialog"], [class*="Modal"], [class*="Drawer"], [class*="modal"], [class*="drawer"]')
-          ).filter((el) => el.innerText && el.innerText.includes("Profil Pelamar"));
-          if (dialogs.length > 0) {
-            const dlg = dialogs[dialogs.length - 1];
-            dlg.scrollTop = dlg.scrollHeight;
-            await sleep(220);
-            modalText = dlg.innerText;
+          if (!terakhirAktif && modalText) {
+            const mModalActive = modalText.match(/Aktif\s+[^\n]{2,40}/i);
+            if (mModalActive) {
+              terakhirAktif = mModalActive[0].trim();
+            }
           }
-
           secs = parseSections(modalText);
           skillsList = (secs["Skill & Kriteria"] || "")
             .split(/[\n\r]+/)
             .map((s) => s.trim())
             .filter(Boolean);
-
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true }));
-          const closeBtn = Array.from(
-            document.querySelectorAll('[role="dialog"] button, [class*="Modal"] button, [class*="modal"] button')
-          ).find((b) => ["×", "X"].includes(b.innerText.trim()) || b.getAttribute("aria-label") === "Close");
-          if (closeBtn) closeBtn.click();
-          await sleep(500);
         }
+
+        const safeTabelPengalaman = isSalaryCell(tabelPengalaman)
+          ? ""
+          : tabelPengalaman;
+        const safePengalamanKerja =
+          secs["Pengalaman Kerja"] || safeTabelPengalaman;
 
         batch.push({
           key,
+          cacheable:
+            !openModal ||
+            modalText.length > 80 ||
+            Boolean(secs["Pengalaman Kerja"] && !isSalaryCell(secs["Pengalaman Kerja"])),
           nama,
           usia,
           gender,
@@ -875,12 +1168,12 @@
           pengalaman_tahun: parseExpYears(nameInfo),
           jarak_km: jarakKm,
           lokasi,
-          tabel_pengalaman: tabelPengalaman,
+          tabel_pengalaman: safeTabelPengalaman,
           tabel_pendidikan: tabelPendidikan,
           tanggal_melamar: tanggalMelamar,
           terakhir_aktif: terakhirAktif,
           tentang_saya: secs["Tentang Saya"] || "",
-          pengalaman_kerja: secs["Pengalaman Kerja"] || tabelPengalaman,
+          pengalaman_kerja: safePengalamanKerja,
           pendidikan: secs["Pendidikan"] || tabelPendidikan,
           skill_kriteria: skillsList.join(", "),
           skills_list: skillsList,
@@ -908,6 +1201,9 @@
     stopBtn.style.display = "none";
     jobSelectEl.disabled = false;
     refreshJobsBtn.disabled = false;
-    statusEl.textContent = `Selesai! ${totalInserted} baru, ${totalMerged} diperbarui, ${totalSkipped} dilewati (sudah ada).`;
+    statusEl.textContent =
+      totalNoModal > 0
+        ? `Selesai! ${totalInserted} baru, ${totalMerged} diperbarui, ${totalSkipped} dilewati (${totalNoModal} profil tanpa detail modal).`
+        : `Selesai! ${totalInserted} baru, ${totalMerged} diperbarui, ${totalSkipped} dilewati (sudah ada).`;
   };
 })();

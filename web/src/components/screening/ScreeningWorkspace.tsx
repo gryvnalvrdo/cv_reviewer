@@ -699,12 +699,26 @@ export function ScreeningWorkspace({
     [candidates]
   );
 
-  const dateFilterCounts = React.useMemo(() => {
+  const { dateFilterCounts, dateFilterScoreCounts } = React.useMemo(() => {
     const nowMs = Date.now();
-    let latest = 0;
-    let today = 0;
-    let d3 = 0;
-    let d7 = 0;
+    const empty = { latest: 0, today: 0, d3: 0, d7: 0 };
+    const total = { ...empty };
+    const scored = { ...empty };
+    for (const c of baseFiltered) {
+      const ms = getCandidateArrivalMs(c);
+      if (
+        latestBatch.hasDistinctBatch &&
+        matchesIntakeDateFilter(ms, "latest", {
+          nowMs,
+          latestBatchCutoffMs: latestBatch.cutoffMs,
+        })
+      ) {
+        total.latest += 1;
+      }
+      if (matchesIntakeDateFilter(ms, "today", { nowMs })) total.today += 1;
+      if (matchesIntakeDateFilter(ms, "3d", { nowMs })) total.d3 += 1;
+      if (matchesIntakeDateFilter(ms, "7d", { nowMs })) total.d7 += 1;
+    }
     for (const c of criteriaFiltered) {
       const ms = getCandidateArrivalMs(c);
       if (
@@ -714,14 +728,76 @@ export function ScreeningWorkspace({
           latestBatchCutoffMs: latestBatch.cutoffMs,
         })
       ) {
-        latest += 1;
+        scored.latest += 1;
       }
-      if (matchesIntakeDateFilter(ms, "today", { nowMs })) today += 1;
-      if (matchesIntakeDateFilter(ms, "3d", { nowMs })) d3 += 1;
-      if (matchesIntakeDateFilter(ms, "7d", { nowMs })) d7 += 1;
+      if (matchesIntakeDateFilter(ms, "today", { nowMs })) scored.today += 1;
+      if (matchesIntakeDateFilter(ms, "3d", { nowMs })) scored.d3 += 1;
+      if (matchesIntakeDateFilter(ms, "7d", { nowMs })) scored.d7 += 1;
     }
-    return { latest, today, d3, d7 };
-  }, [criteriaFiltered, latestBatch.hasDistinctBatch, latestBatch.cutoffMs]);
+    return { dateFilterCounts: total, dateFilterScoreCounts: scored };
+  }, [
+    baseFiltered,
+    criteriaFiltered,
+    latestBatch.hasDistinctBatch,
+    latestBatch.cutoffMs,
+  ]);
+
+  const { activeDateBaseCount, activeDateScoreCount } = React.useMemo(() => {
+    if (dateFilter === "all") {
+      return { activeDateBaseCount: 0, activeDateScoreCount: 0 };
+    }
+    if (dateFilter === "latest") {
+      return {
+        activeDateBaseCount: dateFilterCounts.latest,
+        activeDateScoreCount: dateFilterScoreCounts.latest,
+      };
+    }
+    if (dateFilter === "today") {
+      return {
+        activeDateBaseCount: dateFilterCounts.today,
+        activeDateScoreCount: dateFilterScoreCounts.today,
+      };
+    }
+    if (dateFilter === "3d") {
+      return {
+        activeDateBaseCount: dateFilterCounts.d3,
+        activeDateScoreCount: dateFilterScoreCounts.d3,
+      };
+    }
+    if (dateFilter === "7d") {
+      return {
+        activeDateBaseCount: dateFilterCounts.d7,
+        activeDateScoreCount: dateFilterScoreCounts.d7,
+      };
+    }
+    const nowMs = Date.now();
+    const opts = {
+      nowMs,
+      latestBatchCutoffMs: latestBatch.cutoffMs,
+      customSinceDate,
+    };
+    let baseCount = 0;
+    let scoreCount = 0;
+    for (const c of baseFiltered) {
+      if (matchesIntakeDateFilter(getCandidateArrivalMs(c), "since", opts)) {
+        baseCount += 1;
+      }
+    }
+    for (const c of criteriaFiltered) {
+      if (matchesIntakeDateFilter(getCandidateArrivalMs(c), "since", opts)) {
+        scoreCount += 1;
+      }
+    }
+    return { activeDateBaseCount: baseCount, activeDateScoreCount: scoreCount };
+  }, [
+    dateFilter,
+    dateFilterCounts,
+    dateFilterScoreCounts,
+    baseFiltered,
+    criteriaFiltered,
+    latestBatch.cutoffMs,
+    customSinceDate,
+  ]);
 
   const redFlagCounts = React.useMemo(() => {
     let clean = 0;
@@ -1669,6 +1745,41 @@ export function ScreeningWorkspace({
   const startIdx = filtered.length === 0 ? 0 : (page - 1) * pageSize + 1;
   const endIdx = Math.min(filtered.length, page * pageSize);
 
+  function applyDateFilterPreset(
+    nextPreset: DateFilterPreset,
+    nextSince = ""
+  ) {
+    setDateFilter(nextPreset);
+    setCustomSinceDate(nextSince);
+    if (nextPreset !== "all" && criteriaFitMode !== "all") {
+      const nowMs = Date.now();
+      const opts = {
+        nowMs,
+        latestBatchCutoffMs: latestBatch.cutoffMs,
+        customSinceDate: nextSince,
+      };
+      let baseMatchCount = 0;
+      for (const c of baseFiltered) {
+        if (matchesIntakeDateFilter(getCandidateArrivalMs(c), nextPreset, opts)) {
+          baseMatchCount += 1;
+        }
+      }
+      let scoreMatchCount = 0;
+      for (const c of criteriaFiltered) {
+        if (matchesIntakeDateFilter(getCandidateArrivalMs(c), nextPreset, opts)) {
+          scoreMatchCount += 1;
+        }
+      }
+      if (baseMatchCount > 0 && scoreMatchCount === 0) {
+        setCriteriaFitMode("all");
+        showToast(
+          `Menampilkan ${baseMatchCount} pelamar pada rentang waktu ini (filter skor diubah ke Semua).`,
+          "info"
+        );
+      }
+    }
+  }
+
   function handleCandidatesAdded() {
     preIntakeIdsRef.current = new Set(candidates.map((c) => c.id));
     pendingIntakeRefreshRef.current = true;
@@ -2221,9 +2332,8 @@ export function ScreeningWorkspace({
                         : undefined
                     }
                     onClick={() => {
-                      setCustomSinceDate("");
-                      setDateFilter((prev) =>
-                        prev === "latest" ? "all" : "latest"
+                      applyDateFilterPreset(
+                        dateFilter === "latest" ? "all" : "latest"
                       );
                     }}
                     className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
@@ -2243,9 +2353,8 @@ export function ScreeningWorkspace({
                     <button
                       type="button"
                       onClick={() => {
-                        setCustomSinceDate("");
-                        setDateFilter((prev) =>
-                          prev === "today" ? "all" : "today"
+                        applyDateFilterPreset(
+                          dateFilter === "today" ? "all" : "today"
                         );
                       }}
                       className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
@@ -2301,10 +2410,9 @@ export function ScreeningWorkspace({
                       variant="primary"
                       size="sm"
                       onClick={() => {
-                        setCustomSinceDate(recentAddedNotice.sinceIso);
-                        setDateFilter("since");
                         setStagePreset("all");
                         setSortBy("score");
+                        applyDateFilterPreset("since", recentAddedNotice.sinceIso);
                         setRecentAddedNotice(null);
                       }}
                     >
@@ -2450,20 +2558,34 @@ export function ScreeningWorkspace({
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     Waktu Masuk
                   </span>
-                  {dateFilter !== "all" && sortBy === "score" && (
-                    <span className="text-[11px] text-emerald-700 font-medium">
-                      Urutan tetap memakai skor tertinggi
+                  {dateFilter !== "all" &&
+                  criteriaFitMode !== "all" &&
+                  activeDateBaseCount > activeDateScoreCount ? (
+                    <span className="text-[11px] text-amber-800 font-medium">
+                      Lolos filter skor: {activeDateScoreCount} dari{" "}
+                      {activeDateBaseCount} ·{" "}
+                      <button
+                        type="button"
+                        onClick={() => setCriteriaFitMode("all")}
+                        className="underline font-semibold text-zinc-900 hover:text-zinc-700 cursor-pointer"
+                      >
+                        Tampilkan semua skor
+                      </button>
                     </span>
+                  ) : (
+                    dateFilter !== "all" &&
+                    sortBy === "score" && (
+                      <span className="text-[11px] text-emerald-700 font-medium">
+                        Urutan tetap memakai skor tertinggi
+                      </span>
+                    )
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      setCustomSinceDate("");
-                      setDateFilter("all");
-                    }}
+                    onClick={() => applyDateFilterPreset("all")}
                     className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                       dateFilter === "all"
                         ? "bg-zinc-900 text-white border-zinc-900"
@@ -2481,10 +2603,7 @@ export function ScreeningWorkspace({
                           ? `Masuk sejak ${formatBatchTimestamp(latestBatch.cutoffMs)}`
                           : undefined
                       }
-                      onClick={() => {
-                        setCustomSinceDate("");
-                        setDateFilter("latest");
-                      }}
+                      onClick={() => applyDateFilterPreset("latest")}
                       className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                         dateFilter === "latest"
                           ? "bg-zinc-900 text-white border-zinc-900"
@@ -2508,10 +2627,7 @@ export function ScreeningWorkspace({
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => {
-                        setCustomSinceDate("");
-                        setDateFilter(preset);
-                      }}
+                      onClick={() => applyDateFilterPreset(preset)}
                       className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer ${
                         dateFilter === preset
                           ? "bg-zinc-900 text-white border-zinc-900"
@@ -2545,11 +2661,9 @@ export function ScreeningWorkspace({
                         onChange={(e) => {
                           const v = e.target.value;
                           if (v) {
-                            setCustomSinceDate(v);
-                            setDateFilter("since");
+                            applyDateFilterPreset("since", v);
                           } else {
-                            setCustomSinceDate("");
-                            setDateFilter("all");
+                            applyDateFilterPreset("all");
                           }
                         }}
                         className={

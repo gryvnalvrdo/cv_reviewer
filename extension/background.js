@@ -1,4 +1,5 @@
 const DEFAULT_BASE_URL = "https://karir-megaponsel.web.id";
+const CACHE_SCHEMA_VERSION = "2.5.0";
 const PORTAL_URL_PATTERNS = [
   "https://karir-megaponsel.web.id/*",
   "https://*.megaponsel.web.id/*",
@@ -251,7 +252,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
         const keySet = new Set(cfg.cachedKeys);
         for (const c of candidates) {
-          if (c.key) keySet.add(`${targetJobId}:${c.key}`);
+          if (c.key && c.cacheable !== false) {
+            keySet.add(`${targetJobId}:${c.key}`);
+          }
         }
         await chrome.storage.local.set({
           cvr_cached_keys: Array.from(keySet).slice(-10000),
@@ -271,6 +274,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.get(["cvr_cache_schema_version"], (res) => {
+    if (res.cvr_cache_schema_version !== CACHE_SCHEMA_VERSION) {
+      chrome.storage.local.remove(["cvr_cached_keys"], () => {
+        chrome.storage.local.set({
+          cvr_cache_schema_version: CACHE_SCHEMA_VERSION,
+        });
+      });
+    }
+  });
   chrome.tabs.query(
     {
       url: PORTAL_URL_PATTERNS,
