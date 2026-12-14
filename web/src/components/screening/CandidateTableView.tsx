@@ -3,24 +3,24 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Ban,
   Bookmark,
   Calendar,
   CheckCircle2,
   ChevronRight,
   Eye,
   History,
-  MessageCircle,
   MoreHorizontal,
   Paperclip,
   Star,
   Trash2,
   XCircle,
 } from "lucide-react";
-import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
+import { ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { isCandidateBlacklisted, isCandidateReviewed } from "@/lib/blacklist";
-import { STAGE_META } from "@/lib/constants";
+import { PLATFORM_META, STAGE_META } from "@/lib/constants";
 import { registerEscapeHandler } from "@/lib/escape-stack";
 import {
   buildCandidateMetaLine,
@@ -30,19 +30,20 @@ import {
 import { matchKeywordInText } from "@/lib/scoring";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
 
-interface PriorityAlertBadge {
-  key: string;
+interface PriorityAlertItem {
+  key: "blacklist" | "crossjob" | "redflag" | "checkcv";
   label: string;
   title?: string;
-  className: string;
+  tone: "blacklist" | "rose" | "amber";
   onClick?: (e: React.MouseEvent) => void;
 }
 
 function formatFitSummary(
-  reasons: ScoredCandidate["reasons"]
-): { allMatched: boolean; text: string } {
-  if (reasons.length === 0) {
-    return { allMatched: true, text: "Belum ada syarat" };
+  reasons: ScoredCandidate["reasons"],
+  activeMaxPoints: number
+): { allMatched: boolean; text: string } | null {
+  if (activeMaxPoints === 0 || reasons.length === 0) {
+    return null;
   }
   const passedCount = reasons.filter((r) => r.passed).length;
   return {
@@ -51,11 +52,18 @@ function formatFitSummary(
   };
 }
 
+function formatPlatformSourceLine(c: ScoredCandidate): string {
+  const label = (PLATFORM_META[c.source_platform] || PLATFORM_META.manual_upload)
+    .label;
+  const secondaryCount = (c.secondary_sources || []).length;
+  return secondaryCount > 0 ? `${label} +${secondaryCount}` : label;
+}
+
 function getOrderedSkills(
   c: ScoredCandidate,
   highlightKeywords: string[],
   limit: number
-): { items: string[]; remaining: number } {
+): { items: string[]; remaining: number; all: string[] } {
   const rawSkills = c.skills_list?.length
     ? c.skills_list
     : c.skill_kriteria
@@ -74,6 +82,7 @@ function getOrderedSkills(
   return {
     items: sorted.slice(0, limit),
     remaining: Math.max(0, sorted.length - limit),
+    all: sorted,
   };
 }
 
@@ -206,29 +215,17 @@ export function CandidateTableView({
     onToggleSelect,
   ]);
 
-  function buildPriorityAlerts(c: ScoredCandidate): PriorityAlertBadge[] {
-    const alerts: PriorityAlertBadge[] = [];
+  function getTopPriorityAlert(c: ScoredCandidate): PriorityAlertItem | null {
     if (isCandidateBlacklisted(c.talent_tags)) {
-      alerts.push({
+      return {
         key: "blacklist",
         label: "Blacklist",
-        className:
-          "bg-rose-100 text-rose-800 border-rose-300 font-semibold",
-      });
-    }
-    if (c.redFlags.length > 0) {
-      alerts.push({
-        key: "redflag",
-        label:
-          c.redFlags[0].label +
-          (c.redFlags.length > 1 ? ` +${c.redFlags.length - 1}` : ""),
-        title: c.redFlags.map((rf) => rf.detail).join(" · "),
-        className: "bg-rose-50 text-rose-700 border-rose-200 font-medium",
-      });
+        tone: "blacklist",
+      };
     }
     const crossJobs = crossJobByHash[c.dedup_hash] || [];
     if (crossJobs.length > 0) {
-      alerts.push({
+      return {
         key: "crossjob",
         label:
           `Pernah melamar: ${crossJobs[0].jobTitle}` +
@@ -236,41 +233,76 @@ export function CandidateTableView({
         title: crossJobs
           .map((h) => `${h.jobTitle} (${STAGE_META[h.stage]?.label || h.stage})`)
           .join(", "),
-        className: "bg-amber-50 text-amber-800 border-amber-200 font-medium",
-      });
+        tone: "amber",
+      };
+    }
+    if (c.redFlags.length > 0) {
+      return {
+        key: "redflag",
+        label:
+          c.redFlags[0].label +
+          (c.redFlags.length > 1 ? ` +${c.redFlags.length - 1}` : ""),
+        title: c.redFlags.map((rf) => rf.detail).join(" · "),
+        tone: "rose",
+      };
     }
     const needsManualCv =
       Boolean(c.cv_file_path) &&
       ((c.ai_summary || "").includes("scan gambar") ||
         (!c.pengalaman_kerja && !c.pendidikan && !c.email && !c.phone));
     if (needsManualCv) {
-      alerts.push({
+      return {
         key: "checkcv",
         label: "Perlu cek CV",
         title:
           "Teks CV minim atau scan gambar, klik untuk cek CV dan lengkapi data",
-        className:
-          "bg-amber-50 text-amber-800 border-amber-200 font-medium hover:bg-amber-100 cursor-pointer",
+        tone: "amber",
         onClick: (e) => {
           e.stopPropagation();
           onOpenCandidate(c.id, "cv");
         },
-      });
-    } else if (!c.phone?.trim()) {
-      alerts.push({
-        key: "nophone",
-        label: "No. WA belum terbaca",
-        title:
-          "Nomor WhatsApp belum terbaca otomatis, klik untuk cek CV dan isi nomor",
-        className:
-          "bg-amber-50 text-amber-800 border-amber-200 font-medium hover:bg-amber-100 cursor-pointer",
-        onClick: (e) => {
-          e.stopPropagation();
-          onOpenCandidate(c.id, c.cv_file_path ? "cv" : "profile");
-        },
-      });
+      };
     }
-    return alerts.slice(0, 3);
+    return null;
+  }
+
+  function renderAlertIcon(key: PriorityAlertItem["key"]) {
+    if (key === "blacklist") return <Ban className="h-3 w-3 shrink-0" />;
+    if (key === "crossjob") return <History className="h-3 w-3 shrink-0" />;
+    return <AlertTriangle className="h-3 w-3 shrink-0" />;
+  }
+
+  function renderPriorityAlert(alert: PriorityAlertItem) {
+    const toneClass =
+      alert.tone === "blacklist"
+        ? "bg-rose-50 text-rose-700 font-semibold px-1.5 py-0.5 rounded"
+        : alert.tone === "rose"
+          ? "text-rose-600 font-medium"
+          : "text-amber-700 font-medium";
+
+    if (alert.onClick) {
+      return (
+        <button
+          type="button"
+          onClick={alert.onClick}
+          title={alert.title}
+          className={`inline-flex items-center gap-1 text-[11px] max-w-full hover:underline cursor-pointer ${toneClass}`}
+        >
+          {renderAlertIcon(alert.key)}
+          <span className="truncate">{alert.label}</span>
+        </button>
+      );
+    }
+
+    return (
+      <span
+        title={alert.title}
+        className={`inline-flex items-center gap-1 text-[11px] max-w-full ${toneClass}`}
+      >
+        {renderAlertIcon(alert.key)}
+        <span className="truncate">{alert.label}</span>
+      </span>
+    );
   }
 
   const allSelectedOnPage =
@@ -295,11 +327,11 @@ export function CandidateTableView({
                 </div>
               </th>
               <th className="py-2.5 px-3 w-32">Skor &amp; Stage</th>
-              <th className="py-2.5 px-3 min-w-[230px]">Kandidat &amp; Sumber</th>
-              <th className="py-2.5 px-3 min-w-[210px]">
+              <th className="py-2.5 px-3 min-w-[220px]">Kandidat</th>
+              <th className="py-2.5 px-3 min-w-[220px]">
                 Pendidikan &amp; Pengalaman
               </th>
-              <th className="py-2.5 px-3 min-w-[200px]">Skill &amp; Evaluasi</th>
+              <th className="py-2.5 px-3 min-w-[200px]">Skill &amp; Kecocokan</th>
               <th className="py-2.5 pl-3 pr-4 w-24 text-right">Aksi</th>
             </tr>
           </thead>
@@ -309,9 +341,10 @@ export function CandidateTableView({
               const roleSummary = extractCleanRole(c);
               const eduSummary = extractCleanEducation(c);
               const metaLine = buildCandidateMetaLine(c);
-              const fitSummary = formatFitSummary(c.reasons);
-              const skills = getOrderedSkills(c, highlightKeywords, 4);
-              const alerts = buildPriorityAlerts(c);
+              const platformText = formatPlatformSourceLine(c);
+              const fitSummary = formatFitSummary(c.reasons, activeMaxPoints);
+              const skills = getOrderedSkills(c, highlightKeywords, 2);
+              const topAlert = getTopPriorityAlert(c);
               const unread =
                 c.stage === "new" && !isCandidateReviewed(c.talent_tags);
               const isFocused = idx === focusedIndex;
@@ -393,8 +426,8 @@ export function CandidateTableView({
                     </div>
                   </td>
 
-                  <td className="py-3 px-3 align-top max-w-[280px]">
-                    <div className="space-y-1.5">
+                  <td className="py-3 px-3 align-top max-w-[260px]">
+                    <div className="space-y-1">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {unread ? (
                           <span
@@ -424,61 +457,28 @@ export function CandidateTableView({
                         ) : null}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <PlatformBadge
-                          platform={c.source_platform}
-                          secondaryCount={(c.secondary_sources || []).length}
-                        />
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
+                        <span className="truncate">{platformText}</span>
                         {c.whatsapp_invited_at ? (
-                          <span
-                            title={`Sudah dikirim WhatsApp pada ${new Date(
-                              c.whatsapp_invited_at
-                            ).toLocaleDateString("id-ID")}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-700 whitespace-nowrap"
-                          >
-                            <MessageCircle className="h-2.5 w-2.5" />
-                            <span>Sudah WA</span>
-                          </span>
+                          <>
+                            <span className="text-zinc-300">·</span>
+                            <span
+                              title={`Sudah dikirim WhatsApp pada ${new Date(
+                                c.whatsapp_invited_at
+                              ).toLocaleDateString("id-ID")}`}
+                              className="text-emerald-700 font-medium whitespace-nowrap"
+                            >
+                              Sudah WA
+                            </span>
+                          </>
                         ) : null}
                       </div>
 
-                      {alerts.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1">
-                          {alerts.map((al) =>
-                            al.onClick ? (
-                              <button
-                                key={al.key}
-                                type="button"
-                                onClick={al.onClick}
-                                title={al.title}
-                                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] ${al.className}`}
-                              >
-                                {al.key === "crossjob" ? (
-                                  <History className="h-2.5 w-2.5 shrink-0" />
-                                ) : null}
-                                <span className="truncate max-w-[180px]">
-                                  {al.label}
-                                </span>
-                              </button>
-                            ) : (
-                              <span
-                                key={al.key}
-                                title={al.title}
-                                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] ${al.className}`}
-                              >
-                                {al.key === "redflag" ? (
-                                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                ) : al.key === "crossjob" ? (
-                                  <History className="h-2.5 w-2.5 shrink-0" />
-                                ) : null}
-                                <span className="truncate max-w-[180px]">
-                                  {al.label}
-                                </span>
-                              </span>
-                            )
-                          )}
+                      {topAlert ? (
+                        <div className="min-w-0">
+                          {renderPriorityAlert(topAlert)}
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   </td>
 
@@ -507,44 +507,49 @@ export function CandidateTableView({
                     </div>
                   </td>
 
-                  <td className="py-3 px-3 align-top max-w-[240px]">
-                    <div className="space-y-1.5">
+                  <td className="py-3 px-3 align-top max-w-[230px]">
+                    <div className="space-y-1">
                       {skills.items.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex items-center flex-nowrap gap-1 overflow-hidden">
                           {skills.items.map((skill, sIdx) => (
                             <span
                               key={`${skill}-${sIdx}`}
-                              className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px] max-w-[140px] truncate"
+                              title={skill}
+                              className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px] max-w-[110px] truncate shrink-0"
                             >
                               {skill}
                             </span>
                           ))}
                           {skills.remaining > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-zinc-50 border border-zinc-200 text-zinc-500 text-[10px] font-mono-num">
+                            <span
+                              title={skills.all.join(", ")}
+                              className="px-1.5 py-0.5 rounded bg-zinc-50 border border-zinc-200 text-zinc-500 text-[10px] font-mono-num shrink-0"
+                            >
                               +{skills.remaining}
                             </span>
                           )}
                         </div>
                       )}
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1 ${
-                            fitSummary.allMatched
-                              ? "text-emerald-700 font-medium"
-                              : "text-zinc-500"
-                          }`}
-                        >
-                          {fitSummary.allMatched ? (
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
-                          ) : null}
-                          <span>{fitSummary.text}</span>
-                        </span>
-                        {c.gaji_raw ? (
-                          <span className="font-mono-num text-zinc-500">
-                            · {c.gaji_raw}
+                      {fitSummary ? (
+                        <div className="text-[11px]">
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              fitSummary.allMatched
+                                ? "text-emerald-700 font-medium"
+                                : "text-zinc-500"
+                            }`}
+                          >
+                            {fitSummary.allMatched ? (
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                            ) : null}
+                            <span>{fitSummary.text}</span>
                           </span>
-                        ) : null}
-                      </div>
+                        </div>
+                      ) : skills.items.length === 0 ? (
+                        <span className="text-[11px] text-zinc-400">
+                          Skill belum diisi
+                        </span>
+                      ) : null}
                     </div>
                   </td>
 
@@ -658,9 +663,10 @@ export function CandidateTableView({
           const roleSummary = extractCleanRole(c);
           const eduSummary = extractCleanEducation(c);
           const metaLine = buildCandidateMetaLine(c);
-          const fitSummary = formatFitSummary(c.reasons);
-          const skills = getOrderedSkills(c, highlightKeywords, 3);
-          const alerts = buildPriorityAlerts(c);
+          const platformText = formatPlatformSourceLine(c);
+          const fitSummary = formatFitSummary(c.reasons, activeMaxPoints);
+          const skills = getOrderedSkills(c, highlightKeywords, 2);
+          const topAlert = getTopPriorityAlert(c);
           const unread =
             c.stage === "new" && !isCandidateReviewed(c.talent_tags);
 
@@ -701,11 +707,16 @@ export function CandidateTableView({
                         {c.nama}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                      <PlatformBadge
-                        platform={c.source_platform}
-                        secondaryCount={(c.secondary_sources || []).length}
-                      />
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-zinc-500">
+                      <span>{platformText}</span>
+                      {c.whatsapp_invited_at ? (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <span className="text-emerald-700 font-medium">
+                            Sudah WA
+                          </span>
+                        </>
+                      ) : null}
                       {c.stage !== "new" ? <StagePill stage={c.stage} /> : null}
                       {c.knockoutFailed ? (
                         <span className="inline-flex items-center rounded-md border border-rose-200 bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
@@ -746,49 +757,51 @@ export function CandidateTableView({
                 ) : null}
               </div>
 
-              {alerts.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {alerts.map((al) =>
-                    al.onClick ? (
-                      <button
-                        key={al.key}
-                        type="button"
-                        onClick={al.onClick}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] ${al.className}`}
-                      >
-                        <span>{al.label}</span>
-                      </button>
-                    ) : (
-                      <span
-                        key={al.key}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] ${al.className}`}
-                      >
-                        <span>{al.label}</span>
-                      </span>
-                    )
+              {topAlert ? (
+                <div className="min-w-0">{renderPriorityAlert(topAlert)}</div>
+              ) : null}
+
+              {(skills.items.length > 0 || fitSummary) && (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  {skills.items.length > 0 ? (
+                    <div className="flex items-center flex-nowrap gap-1 overflow-hidden min-w-0">
+                      {skills.items.map((skill, sIdx) => (
+                        <span
+                          key={`${skill}-${sIdx}`}
+                          title={skill}
+                          className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 max-w-[115px] truncate shrink-0"
+                        >
+                          {skill}
+                        </span>
+                      ))}
+                      {skills.remaining > 0 && (
+                        <span
+                          title={skills.all.join(", ")}
+                          className="px-1.5 py-0.5 rounded bg-zinc-50 border border-zinc-200 text-zinc-500 text-[10px] font-mono-num shrink-0"
+                        >
+                          +{skills.remaining}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span />
                   )}
+                  {fitSummary ? (
+                    <span
+                      className={`inline-flex items-center gap-1 shrink-0 ${
+                        fitSummary.allMatched
+                          ? "text-emerald-700 font-medium"
+                          : "text-zinc-500"
+                      }`}
+                    >
+                      {fitSummary.allMatched ? (
+                        <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                      ) : null}
+                      <span>{fitSummary.text}</span>
+                    </span>
+                  ) : null}
                 </div>
               )}
-
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                {skills.items.map((skill, sIdx) => (
-                  <span
-                    key={`${skill}-${sIdx}`}
-                    className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700"
-                  >
-                    {skill}
-                  </span>
-                ))}
-                <span
-                  className={`inline-flex items-center gap-1 ${
-                    fitSummary.allMatched
-                      ? "text-emerald-700 font-medium"
-                      : "text-zinc-500"
-                  }`}
-                >
-                  {fitSummary.text}
-                </span>
-              </div>
 
               <div
                 className="flex items-center gap-2 pt-2 border-t border-zinc-100"

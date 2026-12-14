@@ -29,7 +29,6 @@ import {
   RotateCcw,
   Search,
   Share2,
-  Sparkles,
   Star,
   Trash2,
   X,
@@ -347,8 +346,6 @@ export function ScreeningWorkspace({
   const [onlyUnread, setOnlyUnread] = React.useState(
     () => searchParams.get("unread") === "1"
   );
-  const [autoSuggestingCriteria, setAutoSuggestingCriteria] =
-    React.useState(false);
   const [quickQuery, setQuickQuery] = React.useState(
     () => searchParams.get("q") || ""
   );
@@ -760,14 +757,6 @@ export function ScreeningWorkspace({
     if (!hasRequiredCriteria) return 0;
     return criteriaFiltered.filter((c) => c.knockoutFailed).length;
   }, [criteriaFiltered, hasRequiredCriteria]);
-
-  const unreadCount = React.useMemo(
-    () =>
-      criteriaFiltered.filter(
-        (c) => c.stage === "new" && !isCandidateReviewed(c.talent_tags)
-      ).length,
-    [criteriaFiltered]
-  );
 
   const visibleSelectCount =
     (availablePlatforms.length > 1 ? 1 : 0) +
@@ -1537,29 +1526,6 @@ export function ScreeningWorkspace({
     }
   }
 
-  async function handleToggleTalentPool(id: string, nextVal: boolean) {
-    const prev = candidates;
-    setCandidates((list) =>
-      list.map((c) => (c.id === id ? { ...c, talent_pool: nextVal } : c))
-    );
-    try {
-      const res = await fetch(`/api/candidates/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ talent_pool: nextVal }),
-      });
-      if (!res.ok) throw new Error();
-      router.refresh();
-      showToast(
-        nextVal ? "Disimpan ke Talent Pool." : "Dikeluarkan dari Talent Pool.",
-        "success"
-      );
-    } catch {
-      setCandidates(prev);
-      showToast("Gagal memperbarui Talent Pool.", "error");
-    }
-  }
-
   async function runBulkAction(
     targetIds: string[],
     payload: {
@@ -1869,43 +1835,6 @@ export function ScreeningWorkspace({
     setOnlyWithPhone(false);
     setOnlyUninvitedWa(false);
     setQuickQuery("");
-  }
-
-  async function handleAutoSuggestCriteria() {
-    if (autoSuggestingCriteria) return;
-    setAutoSuggestingCriteria(true);
-    try {
-      const res = await fetch(`/api/jobs/${job.id}/suggest-criteria`, {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.criteria) {
-        showToast(
-          data?.error || "Gagal membuat syarat penilaian otomatis.",
-          "error"
-        );
-        return;
-      }
-      setCriteria((prev) =>
-        mergeCriteria({
-          ...prev,
-          ...data.criteria,
-          weights: {
-            ...prev.weights,
-            ...(data.criteria.weights || {}),
-          },
-        })
-      );
-      setShowCriteria(true);
-      showToast(
-        "Syarat penilaian awal otomatis diterapkan dan langsung tersimpan.",
-        "success"
-      );
-    } catch {
-      showToast("Gagal menghubungi server.", "error");
-    } finally {
-      setAutoSuggestingCriteria(false);
-    }
   }
 
   const shortcutsDisabled = Boolean(
@@ -2269,8 +2198,6 @@ export function ScreeningWorkspace({
           saveStatus={criteriaSaveStatus}
           onRetrySave={() => void saveCriteriaNow(criteria)}
           onClose={() => setShowCriteria(false)}
-          jobId={job.id}
-          hasJobDescription={Boolean(job.description?.trim())}
           onNotify={showToast}
         />
       )}
@@ -3200,27 +3127,18 @@ export function ScreeningWorkspace({
               Syarat penilaian loker belum diatur
             </div>
             <p className="text-amber-800/90">
-              Pelamar saat ini tampil Belum dinilai. Buat syarat awal otomatis
-              atau atur manual agar skor kecocokan langsung dihitung.
+              Pelamar saat ini tampil Belum dinilai. Atur syarat lowongan agar
+              skor kecocokan langsung dihitung.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
               variant="primary"
               size="sm"
-              loading={autoSuggestingCriteria}
-              onClick={() => void handleAutoSuggestCriteria()}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Buat Syarat Otomatis</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
               onClick={() => setShowCriteria(true)}
             >
               <ListChecks className="h-3.5 w-3.5" />
-              <span>Atur Manual</span>
+              <span>Atur Syarat</span>
             </Button>
           </div>
         </div>
@@ -3374,18 +3292,7 @@ export function ScreeningWorkspace({
               crossJobByHash={crossJobByHash}
               selectedIds={selectedIds}
               isAdmin={isAdmin}
-              shortcutsDisabled={Boolean(
-                activeCandidateId ||
-                  compareOpen ||
-                  shareModalOpen ||
-                  batchWaOpen ||
-                  intakeModalOpen ||
-                  editJobOpen ||
-                  closeJobModalOpen ||
-                  bulkRejectOpen ||
-                  confirmDeleteJob ||
-                  deleteTarget
-              )}
+              shortcutsDisabled={shortcutsDisabled}
               searchInputRef={searchInputRef}
               onToggleSelect={(id, checked) => {
                 setSelectedIds((prev) => {

@@ -9,7 +9,6 @@ import {
   Plus,
   RotateCcw,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,8 +36,6 @@ export function CriteriaPanel({
   saveStatus = "idle",
   onRetrySave,
   onClose,
-  jobId,
-  hasJobDescription = false,
   onNotify,
 }: {
   criteria: ScreeningCriteria;
@@ -47,8 +44,6 @@ export function CriteriaPanel({
   saveStatus?: "idle" | "saving" | "saved" | "error";
   onRetrySave?: () => void;
   onClose?: () => void;
-  jobId?: string;
-  hasJobDescription?: boolean;
   onNotify?: (msg: string, type?: "success" | "error" | "info") => void;
 }) {
   const [tab, setTab] = React.useState<CriteriaTab>("basic");
@@ -66,7 +61,6 @@ export function CriteriaPanel({
     () =>
       criteria.active_status !== "Semua" || criteria.quality_filter !== "Semua"
   );
-  const [suggesting, setSuggesting] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -176,35 +170,6 @@ export function CriteriaPanel({
       onNotify?.("Gagal menghubungi server.", "error");
     } finally {
       setDeletingPreset(false);
-    }
-  }
-
-  async function handleAutoSuggest() {
-    if (!jobId) return;
-    setSuggesting(true);
-    try {
-      const res = await fetch(`/api/jobs/${jobId}/suggest-criteria`, {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.criteria) {
-        onNotify?.(
-          data?.error || "Gagal membuat saran syarat dari lowongan.",
-          "error"
-        );
-        return;
-      }
-      onChange(mergeCriteria({ ...criteria, ...data.criteria }));
-      onNotify?.(
-        data.usedAi
-          ? "Syarat diisi otomatis dari lowongan oleh AI."
-          : "Syarat diekstrak otomatis dari info lowongan.",
-        "success"
-      );
-    } catch {
-      onNotify?.("Gagal menghubungi server.", "error");
-    } finally {
-      setSuggesting(false);
     }
   }
 
@@ -450,22 +415,6 @@ export function CriteriaPanel({
                 <Bookmark className="h-3.5 w-3.5" />
                 <span>Simpan Template</span>
               </Button>
-              {jobId ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={suggesting}
-                  title={
-                    hasJobDescription
-                      ? "Isi syarat otomatis dari judul, lokasi, dan deskripsi lowongan"
-                      : "Isi syarat otomatis dari judul dan lokasi lowongan"
-                  }
-                  onClick={() => void handleAutoSuggest()}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Isi Otomatis</span>
-                </Button>
-              ) : null}
             </div>
 
             {savePresetOpen && (

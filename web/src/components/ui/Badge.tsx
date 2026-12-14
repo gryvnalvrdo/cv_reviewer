@@ -96,10 +96,9 @@ export function ScorePill({
 }) {
   if (unscored) {
     return (
-      <div className="inline-flex flex-col items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-600 px-2.5 py-1 min-w-[60px]">
-        <span className="text-[11px] font-semibold leading-tight">Belum</span>
-        <span className="text-[10px] font-medium leading-tight">dinilai</span>
-      </div>
+      <span className="inline-flex items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-500 px-2 py-1 text-[11px] font-medium whitespace-nowrap">
+        Belum dinilai
+      </span>
     );
   }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
-import { DEFAULT_CRITERIA, mergeCriteria } from "@/lib/constants";
+import { DEFAULT_CRITERIA } from "@/lib/constants";
 import {
   mergeIntakeSettingsIntoCriteria,
   stripIntakeSettingsFromCriteria,
@@ -9,7 +9,6 @@ import {
 import { slugify } from "@/lib/normalize";
 import { derivePublicApplyCode } from "@/lib/public-apply-code";
 import { isHrRole } from "@/lib/roles";
-import { suggestCriteriaDeterministic } from "@/lib/suggest-criteria";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
@@ -47,7 +46,6 @@ const CreateJobSchema = z.object({
   criteria: z.record(z.string(), z.unknown()).optional(),
   intake_settings: IntakeSettingsInputSchema.optional(),
   copy_criteria_from_job_id: z.string().uuid().optional(),
-  auto_generate_criteria: z.boolean().optional(),
   screening_questions: z
     .array(
       z.object({
@@ -144,15 +142,6 @@ export async function POST(request: Request) {
         sourceJob.criteria as Record<string, unknown>
       );
     }
-  } else if (!input.criteria && input.auto_generate_criteria !== false) {
-    initialCriteria = mergeCriteria(
-      suggestCriteriaDeterministic({
-        title: input.title,
-        department: input.department,
-        location: input.location,
-        description: input.description,
-      })
-    ) as unknown as Record<string, unknown>;
   }
 
   if (input.intake_settings) {
