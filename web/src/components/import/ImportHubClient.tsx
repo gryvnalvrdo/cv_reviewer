@@ -13,6 +13,7 @@ export function ImportHubClient({
   jobs,
   applicantCounts = {},
   timezone = "WITA",
+  questionTemplates,
   initialJobId,
   initialTab,
 }: {
@@ -28,6 +29,7 @@ export function ImportHubClient({
   >[];
   applicantCounts?: Record<string, number>;
   timezone?: TimezoneCode;
+  questionTemplates?: string[];
   initialJobId?: string;
   initialTab?: string;
 }) {
@@ -98,6 +100,7 @@ export function ImportHubClient({
             job={selectedJob}
             applicantCount={applicantCounts[selectedJob.id] || 0}
             timezone={timezone}
+            questionTemplates={questionTemplates}
             initialTab={initialTab}
             showOpenJobCta
           />

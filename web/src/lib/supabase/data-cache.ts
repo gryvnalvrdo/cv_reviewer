@@ -51,11 +51,20 @@ export const getCachedWaSettings = cache(
   }
 );
 
+function resolveMaxFetchPages(): number {
+  const parsed = Number.parseInt(
+    String(process.env.MAX_CANDIDATES_FETCH_PAGES || ""),
+    10
+  );
+  if (!Number.isFinite(parsed)) return 25;
+  return Math.max(1, Math.min(100, parsed));
+}
+
 async function fetchAllPaged<T>(
   fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null }>
 ): Promise<T[]> {
   const PAGE_SIZE = 1000;
-  const MAX_PAGES = 10;
+  const MAX_PAGES = resolveMaxFetchPages();
   const all: T[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE;
@@ -99,11 +108,13 @@ export const getCachedJobCandidates = cache(
 
 export const getCachedGlobalCandidates = cache(
   async (supabase: SupabaseClient): Promise<CandidateRecord[]> => {
-    const { data } = await supabase
-      .from("candidates")
-      .select(GLOBAL_CANDIDATES_SELECT)
-      .order("applied_at", { ascending: false })
-      .limit(1000);
-    return (data || []) as CandidateRecord[];
+    return fetchAllPaged<CandidateRecord>((from, to) =>
+      supabase
+        .from("candidates")
+        .select(GLOBAL_CANDIDATES_SELECT)
+        .order("applied_at", { ascending: false })
+        .range(from, to)
+        .returns<CandidateRecord[]>()
+    );
   }
 );

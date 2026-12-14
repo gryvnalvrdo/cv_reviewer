@@ -3,7 +3,11 @@
   "name": "CV Reviewer Clipper (HR Multi-Platform)",
   "version": "2.5.0",
   "description": "Tarik profil pelamar dari Glints dan JobStreet Employer lalu kirim langsung ke Kotak Lowongan CV Reviewer.",
-  "permissions": ["storage", "activeTab", "scripting"],
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
   "host_permissions": [
     "https://employers.glints.id/*",
     "https://employers.glints.com/*",
@@ -28,7 +32,9 @@
         "https://employers.glints.id/*",
         "https://employers.glints.com/*"
       ],
-      "js": ["adapters/glints.js"],
+      "js": [
+        "adapters/glints.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -36,7 +42,9 @@
         "https://id.employer.seek.com/*",
         "https://myjobstreet.jobstreet.co.id/*"
       ],
-      "js": ["adapters/jobstreet.js"],
+      "js": [
+        "adapters/jobstreet.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -47,7 +55,9 @@
         "http://localhost:3000/*",
         "http://127.0.0.1:3000/*"
       ],
-      "js": ["bridge.js"],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_idle"
     }
   ]

@@ -36,13 +36,17 @@ Setiap jalur masuk (`glints`, `jobstreet`, `linkedin`, `facebook`, `email`, `wha
   - Gunakan model string AI Gateway (`"provider/model"`), bukan konstruktor provider langsung.
   - Simpan ringkasan singkat ke `ai_summary` dan teks hasil ekstraksi terstruktur ke kolom standar kandidat.
 
-## 4. Invarian Mesin Scoring (`web/src/lib/scoring.ts`)
+## 4. Sanitasi Lintas Bagian 3 Lapis (Anti Salah Taruh Kualifikasi)
+- **Parser (`ai-cv-parser.ts`)**: Dilarang memakai pola tahun generik (`20\d{2}|19\d{2}`) atau fallback seluruh teks CV ke `pengalaman_kerja` agar nama kampus/tahun kuliah tidak bocor menjadi pengalaman kerja pada CV fresh graduate.
+- **Normalisasi & Scoring (`profile-sections.ts`, `normalize.ts`, `scoring.ts`)**: Jalankan `untangleCandidateSections` saat kandidat masuk maupun saat evaluasi/tampil untuk merutekan ulang blok salah tempat lintas `pendidikan`, `pengalaman_kerja`, `sertifikat`, `organisasi`, dan `tentang_saya`.
+
+## 5. Invarian Mesin Scoring (`web/src/lib/scoring.ts`)
 Setiap perubahan pada fungsi scoring wajib mempertahankan 4 aturan akurasi berikut:
 1. **Whole-word match untuk kata kunci `<= 4` huruf**: pakai boundary `(?<![a-zA-Z0-9])kw(?![a-zA-Z0-9])` (mencegah `"ERP"` cocok ke `"Perpajakan"`).
 2. **Imbuhan Bahasa Indonesia untuk kata kunci `>= 5` huruf**: izinkan prefiks/sufiks sah tanpa mencocokkan potongan huruf acak di tengah kata.
 3. **Filter Nama Perusahaan (`stripCompanyNamesFromWork`)**: buang baris yang diawali `PT`, `CV`, `UD`, `Bank`, `Koperasi`, `KKP`, dll. saat mencocokkan kata kunci jabatan/pengalaman.
 4. **Bobot Dinamis 0–100% & Tie-Breaker**: hanya syarat aktif yang dihitung ke `maxPoints`; hasil akhir dinormalisasi `0–100`; urutan tie-breaker: `score` → `allPassed` → `qualityPoints` → `pengalaman_tahun` → `jarak_km` → `gaji_rp`.
 
-## 5. Verifikasi
+## 6. Verifikasi
 - Jalankan unit test untuk `normalize.ts` (parsing gaji, pengalaman, usia, dedup_hash) dan `scoring.ts` (kasus `ERP` vs `Perpajakan`, `PT BCA FINANCE`, mode `AND`/`OR`).
 - Verifikasi payload impor ekstensi dan upload PDF dengan skema Zod sebelum menulis ke Postgres.

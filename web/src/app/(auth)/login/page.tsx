@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, PasswordInput } from "@/components/ui/Input";
+import { APP_BRAND } from "@/lib/app-config";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -103,12 +104,12 @@ export default function LoginPage() {
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2.5">
             <img
-              src="/brand-logo.svg"
-              alt="CV Reviewer"
+              src={APP_BRAND.logoUrl}
+              alt={APP_BRAND.name}
               className="h-8 w-8 object-contain shrink-0"
             />
             <span className="text-sm font-semibold text-zinc-900">
-              CV Reviewer
+              {APP_BRAND.name}
             </span>
           </div>
 

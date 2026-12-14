@@ -4,12 +4,20 @@ const APPLY_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const APPLY_CODE_LENGTH = 12;
 
 function getApplyLinkSecret(): string {
-  return (
-    process.env.APPLY_LINK_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    "cv-reviewer-apply-fallback-secret"
-  );
+  const configured =
+    process.env.APPLY_LINK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (configured && configured.trim()) {
+    return configured.trim();
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "APPLY_LINK_SECRET atau SUPABASE_SERVICE_ROLE_KEY wajib dikonfigurasi di environment production."
+    );
+  }
+  return "dev-only-apply-link-secret";
 }
 
 export function derivePublicApplyCode(jobId: string): string {

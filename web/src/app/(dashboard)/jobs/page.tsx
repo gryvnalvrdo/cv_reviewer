@@ -9,7 +9,7 @@ import {
   isInterviewCancelledNote,
   parseInterviewScheduleNote,
 } from "@/lib/interview-schedule";
-import { evaluateCandidate } from "@/lib/scoring";
+import { evaluateCandidate, hasActiveScoringCriteria } from "@/lib/scoring";
 import { isAdminOrAbove } from "@/lib/roles";
 import { getSessionProfile } from "@/lib/supabase/auth";
 import {
@@ -56,13 +56,12 @@ export default async function JobsPage() {
 
   const tzIana =
     TIMEZONE_CONFIG[waSettings.timezone]?.iana || TIMEZONE_CONFIG.WITA.iana;
+  const ymdFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tzIana,
+  });
   const nowDate = new Date();
-  const todayYmd = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tzIana,
-  }).format(nowDate);
-  const tomorrowYmd = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tzIana,
-  }).format(new Date(nowDate.getTime() + 86_400_000));
+  const todayYmd = ymdFormatter.format(nowDate);
+  const tomorrowYmd = ymdFormatter.format(new Date(nowDate.getTime() + 86_400_000));
 
   const todayInterviews: TodayInterviewPreview[] = [];
   const seenScheduleCands = new Set<string>();
@@ -112,6 +111,15 @@ export default async function JobsPage() {
     };
   }
 
+  const mergedCriteriaByJob = new Map(
+    jobs.map((j) => [j.id, mergeCriteria(j.criteria)])
+  );
+  const hasCriteriaByJob = new Map(
+    jobs.map((j) => [j.id, hasActiveScoringCriteria(mergedCriteriaByJob.get(j.id)!)])
+  );
+
+  const strongThreshold = waSettings.score_thresholds.strong;
+
   for (const c of candidates) {
     const plat = c.source_platform as PlatformSource;
     const st = statsByJob[c.job_id];
@@ -125,9 +133,7 @@ export default async function JobsPage() {
     if (c.applied_at) {
       const appliedMs = Date.parse(c.applied_at);
       if (Number.isFinite(appliedMs)) {
-        const appliedYmd = new Intl.DateTimeFormat("en-CA", {
-          timeZone: tzIana,
-        }).format(new Date(appliedMs));
+        const appliedYmd = ymdFormatter.format(new Date(appliedMs));
         if (appliedYmd === todayYmd) {
           st.todayCount = (st.todayCount || 0) + 1;
         }
@@ -142,17 +148,23 @@ export default async function JobsPage() {
 
     const job = jobMap.get(c.job_id);
     if (job) {
-      const crit = mergeCriteria(job.criteria);
-      const ev = evaluateCandidate(c, crit);
-      if (ev.maxPoints > 0 && ev.score >= 75) st.highMatch += 1;
+      const hasCrit = Boolean(hasCriteriaByJob.get(c.job_id));
+      let evScore = 0;
+      let evMaxPoints = 0;
+      if (hasCrit) {
+        const ev = evaluateCandidate(c, mergedCriteriaByJob.get(c.job_id)!);
+        evScore = ev.score;
+        evMaxPoints = ev.maxPoints;
+        if (evMaxPoints > 0 && evScore >= strongThreshold) st.highMatch += 1;
+      }
       if (job.status === "active" && c.stage !== "rejected") {
         scoredTopPool.push({
           id: c.id,
           nama: c.nama,
           jobTitle: job.title,
           jobSlug: job.slug,
-          score: ev.score,
-          unscored: ev.maxPoints === 0,
+          score: evScore,
+          unscored: evMaxPoints === 0,
           stage: c.stage as CandidateStage,
           source_platform: plat,
           pendidikan: c.tabel_pendidikan || c.pendidikan || "",

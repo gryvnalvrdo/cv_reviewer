@@ -1,12 +1,13 @@
-const DEFAULT_BASE_URL = "https://karir-megaponsel.web.id";
-const CACHE_SCHEMA_VERSION = "2.5.0";
-const PORTAL_URL_PATTERNS = [
-  "https://karir-megaponsel.web.id/*",
-  "https://*.megaponsel.web.id/*",
-  "https://*.vercel.app/*",
-  "http://localhost:3000/*",
-  "http://127.0.0.1:3000/*",
-];
+importScripts("config.js");
+
+const EXT_CFG = globalThis.CVR_EXTENSION_CONFIG || {
+  version: "2.5.0",
+  defaultBaseUrl: "",
+  portalUrlPatterns: [],
+};
+const DEFAULT_BASE_URL = EXT_CFG.defaultBaseUrl;
+const CACHE_SCHEMA_VERSION = EXT_CFG.version;
+const PORTAL_URL_PATTERNS = EXT_CFG.portalUrlPatterns;
 
 function detectDeviceLabel() {
   if (typeof navigator === "undefined") return "Chrome Desktop";

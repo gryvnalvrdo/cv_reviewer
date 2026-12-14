@@ -157,13 +157,6 @@ export interface InterviewQuestionItem {
   focus: string;
 }
 
-export interface RedFlagItem {
-  code: "job_hopper" | "career_gap" | "over_budget" | "under_1yr_field";
-  label: string;
-  detail: string;
-  severity: "warning" | "danger";
-}
-
 export interface CrossJobHistoryItem {
   id: string;
   job_id: string;
@@ -245,7 +238,6 @@ export interface ScoredCandidate extends CandidateRecord {
   score: number;
   reasons: EvaluationReason[];
   wtInfo: WorkTypeInfo;
-  redFlags: RedFlagItem[];
   allPassed: boolean;
   maxPoints: number;
   notesCount?: number;

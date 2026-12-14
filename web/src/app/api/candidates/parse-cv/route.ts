@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { parseCvDocument } from "@/lib/ai-cv-parser";
+import { formatFileSizeMb, UPLOAD_LIMITS } from "@/lib/app-config";
 import { scanDocumentSecurity } from "@/lib/file-security";
 import {
   normalizeIncomingCandidate,
@@ -14,8 +15,6 @@ import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
 import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
-
-const MAX_BYTES = 4 * 1024 * 1024;
 
 export const maxDuration = 60;
 
@@ -75,12 +74,11 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (file.size > MAX_BYTES) {
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace(".", ",");
+  if (file.size > UPLOAD_LIMITS.cvParseMaxBytes) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 4 MB.`,
+        error: `Ukuran file CV (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB.`,
       },
       { status: 400 }
     );

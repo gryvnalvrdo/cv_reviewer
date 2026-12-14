@@ -16,6 +16,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
 import { AnalyticsClient } from "@/components/analytics/AnalyticsClient";
 import { useOnlineUserIds } from "@/components/layout/PresenceContext";
@@ -50,6 +52,7 @@ import type {
 } from "@/lib/types";
 import {
   DEFAULT_WA_SETTINGS,
+  renderShareShortlistWaMessage,
   renderWaTemplate,
   TIMEZONE_CONFIG,
   type TimezoneCode,
@@ -329,6 +332,8 @@ export function SettingsClient({
   const [waSettings, setWaSettings] =
     React.useState<WorkspaceWaSettings>(initialWaSettings);
   const [savingWa, setSavingWa] = React.useState(false);
+  const [newRejectReasonDraft, setNewRejectReasonDraft] = React.useState("");
+  const [newQuestionTplDraft, setNewQuestionTplDraft] = React.useState("");
 
   React.useEffect(() => {
     setWaSettings(initialWaSettings);
@@ -773,7 +778,7 @@ export function SettingsClient({
         setWaSettings(data.settings);
       }
       router.refresh();
-      showToast("Template WhatsApp & zona waktu disimpan.", "success");
+      showToast("Pengaturan workspace, standar skor & template WA disimpan.", "success");
     } catch {
       showToast("Gagal menghubungi server.", "error");
     } finally {
@@ -803,7 +808,7 @@ export function SettingsClient({
     { key: "tokens", label: "Perangkat Chrome", icon: KeyRound },
     {
       key: "wa",
-      label: "Template WA",
+      label: "Workspace & WA",
       icon: MessageCircle,
       adminOnly: true,
     },
@@ -856,6 +861,7 @@ export function SettingsClient({
           jobs={analyticsJobs}
           candidates={analyticsCandidates}
           embedded
+          scoreThresholds={waSettings.score_thresholds}
         />
       )}
 
@@ -1611,7 +1617,7 @@ export function SettingsClient({
             <div className="flex items-center gap-2">
               <MessageCircle className="h-4 w-4 text-zinc-700" />
               <h2 className="text-sm font-semibold text-zinc-900">
-                Template Pesan WhatsApp &amp; Zona Waktu
+                Pengaturan Workspace, Standar Skor &amp; Template WA
               </h2>
             </div>
             <div className="flex items-center gap-2">
@@ -1625,111 +1631,508 @@ export function SettingsClient({
                 <span>Reset ke Bawaan</span>
               </Button>
               <Button type="submit" variant="primary" size="sm" loading={savingWa}>
-                <span>Simpan Template</span>
+                <span>Simpan Pengaturan</span>
               </Button>
             </div>
           </div>
 
-          <div className="p-5 space-y-5 text-xs">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-zinc-700">
-                  Nama Perusahaan / Pengirim
-                </label>
-                <Input
-                  required
-                  value={waSettings.company_name}
-                  onChange={(e) =>
-                    setWaSettings((s) => ({
-                      ...s,
-                      company_name: e.target.value,
-                    }))
-                  }
-                  placeholder="Contoh: Tim HR PT Maju Jaya"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-zinc-700">
-                  Lokasi Interview Default / Link Maps
-                </label>
-                <Input
-                  required
-                  value={waSettings.default_location}
-                  onChange={(e) =>
-                    setWaSettings((s) => ({
-                      ...s,
-                      default_location: e.target.value,
-                    }))
-                  }
-                  placeholder="Google Meet / Alamat Kantor"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-zinc-700">
-                  Zona Waktu Kantor
-                </label>
-                <Select
-                  value={waSettings.timezone}
-                  onChange={(e) =>
-                    setWaSettings((s) => ({
-                      ...s,
-                      timezone: e.target.value as TimezoneCode,
-                    }))
-                  }
-                >
-                  {(Object.keys(TIMEZONE_CONFIG) as TimezoneCode[]).map((tz) => (
-                    <option key={tz} value={tz}>
-                      {TIMEZONE_CONFIG[tz].label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600">
-              <span className="font-semibold text-zinc-800 mr-1">
-                Variabel otomatis:
-              </span>
-              {[
-                "{nama}",
-                "{posisi}",
-                "{tanggal}",
-                "{jam}",
-                "{zona_waktu}",
-                "{lokasi}",
-                "{perusahaan}",
-              ].map((token) => (
-                <code
-                  key={token}
-                  className="rounded bg-white border border-zinc-200 px-1.5 py-0.5 text-zinc-800 font-medium"
-                >
-                  {token}
-                </code>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {(
-                [
-                  ["interview", "Template Undangan Interview"],
-                  ["test", "Template Tes Praktik"],
-                  ["reminder", "Template Pengingat Jadwal"],
-                  ["reject", "Template Belum Lolos"],
-                ] as const
-              ).map(([tplKey, tplLabel]) => (
-                <div key={tplKey} className="space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-800 block">
-                    {tplLabel}
+          <div className="p-5 space-y-6 text-xs">
+            <div className="space-y-3">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                Identitas Portal &amp; Jadwal Default
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Nama Portal
                   </label>
+                  <Input
+                    required
+                    value={waSettings.app_name}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        app_name: e.target.value,
+                      }))
+                    }
+                    placeholder="Contoh: CV Reviewer"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Subjudul Portal
+                  </label>
+                  <Input
+                    required
+                    value={waSettings.app_subtitle}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        app_subtitle: e.target.value,
+                      }))
+                    }
+                    placeholder="Contoh: Rekrutmen Internal"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Nama Perusahaan / Pengirim
+                  </label>
+                  <Input
+                    required
+                    value={waSettings.company_name}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        company_name: e.target.value,
+                      }))
+                    }
+                    placeholder="Contoh: Tim HR PT Maju Jaya"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Contoh Kota Penempatan
+                  </label>
+                  <Input
+                    required
+                    value={waSettings.default_city}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        default_city: e.target.value,
+                      }))
+                    }
+                    placeholder="Contoh: Jakarta / Makassar"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Lokasi Interview Default / Link Maps
+                  </label>
+                  <Input
+                    required
+                    value={waSettings.default_location}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        default_location: e.target.value,
+                      }))
+                    }
+                    placeholder="Google Meet / Alamat Kantor"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Zona Waktu Kantor
+                  </label>
+                  <Select
+                    value={waSettings.timezone}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        timezone: e.target.value as TimezoneCode,
+                      }))
+                    }
+                  >
+                    {(Object.keys(TIMEZONE_CONFIG) as TimezoneCode[]).map((tz) => (
+                      <option key={tz} value={tz}>
+                        {TIMEZONE_CONFIG[tz].label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Jam Interview Default
+                  </label>
+                  <Input
+                    type="time"
+                    value={waSettings.default_interview_time}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        default_interview_time: e.target.value || "10:00",
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Durasi Interview (Menit)
+                  </label>
+                  <Input
+                    type="number"
+                    min={15}
+                    max={240}
+                    step={5}
+                    value={waSettings.default_interview_duration_minutes}
+                    onChange={(e) =>
+                      setWaSettings((s) => ({
+                        ...s,
+                        default_interview_duration_minutes: Math.max(
+                          15,
+                          Math.min(240, Number(e.target.value) || 60)
+                        ),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-5 space-y-3">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                Standar Skor &amp; Label Scorecard Interview
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Batas Skor Cocok (%)
+                  </label>
+                  <Input
+                    type="number"
+                    min={50}
+                    max={99}
+                    value={waSettings.score_thresholds.strong}
+                    onChange={(e) => {
+                      const nextStrong = Math.max(
+                        50,
+                        Math.min(99, Number(e.target.value) || 75)
+                      );
+                      setWaSettings((s) => ({
+                        ...s,
+                        score_thresholds: {
+                          strong: nextStrong,
+                          medium: Math.min(
+                            s.score_thresholds.medium,
+                            nextStrong - 5
+                          ),
+                        },
+                      }));
+                    }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-zinc-700">
+                    Batas Skor Sedang (%)
+                  </label>
+                  <Input
+                    type="number"
+                    min={10}
+                    max={Math.min(90, waSettings.score_thresholds.strong - 5)}
+                    value={waSettings.score_thresholds.medium}
+                    onChange={(e) => {
+                      const maxMed = Math.min(
+                        90,
+                        waSettings.score_thresholds.strong - 5
+                      );
+                      const nextMed = Math.max(
+                        10,
+                        Math.min(maxMed, Number(e.target.value) || 50)
+                      );
+                      setWaSettings((s) => ({
+                        ...s,
+                        score_thresholds: {
+                          ...s.score_thresholds,
+                          medium: nextMed,
+                        },
+                      }));
+                    }}
+                  />
+                </div>
+                {(
+                  [
+                    ["communication", "Dimensi 1 Scorecard"],
+                    ["technical", "Dimensi 2 Scorecard"],
+                    ["attitude", "Dimensi 3 Scorecard"],
+                    ["culture_fit", "Dimensi 4 Scorecard"],
+                  ] as const
+                ).map(([dimKey, dimTitle]) => (
+                  <div key={dimKey} className="space-y-1">
+                    <label className="text-xs font-medium text-zinc-700">
+                      {dimTitle}
+                    </label>
+                    <Input
+                      required
+                      maxLength={40}
+                      value={waSettings.scorecard_labels[dimKey]}
+                      onChange={(e) =>
+                        setWaSettings((s) => ({
+                          ...s,
+                          scorecard_labels: {
+                            ...s.scorecard_labels,
+                            [dimKey]: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-zinc-800 block">
+                  Daftar Alasan Penolakan ({waSettings.reject_reasons.length}/20)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {waSettings.reject_reasons.map((reason) => (
+                    <span
+                      key={reason}
+                      className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-800"
+                    >
+                      <span>{reason}</span>
+                      {waSettings.reject_reasons.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Hapus alasan ${reason}`}
+                          onClick={() =>
+                            setWaSettings((s) => ({
+                              ...s,
+                              reject_reasons: s.reject_reasons.filter(
+                                (r) => r !== reason
+                              ),
+                            }))
+                          }
+                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    compact
+                    value={newRejectReasonDraft}
+                    onChange={(e) => setNewRejectReasonDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const val = newRejectReasonDraft.trim();
+                        if (
+                          val &&
+                          waSettings.reject_reasons.length < 20 &&
+                          !waSettings.reject_reasons.some(
+                            (r) => r.toLowerCase() === val.toLowerCase()
+                          )
+                        ) {
+                          setWaSettings((s) => ({
+                            ...s,
+                            reject_reasons: [...s.reject_reasons, val],
+                          }));
+                          setNewRejectReasonDraft("");
+                        }
+                      }
+                    }}
+                    placeholder="Tambah alasan penolakan baru..."
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const val = newRejectReasonDraft.trim();
+                      if (
+                        val &&
+                        waSettings.reject_reasons.length < 20 &&
+                        !waSettings.reject_reasons.some(
+                          (r) => r.toLowerCase() === val.toLowerCase()
+                        )
+                      ) {
+                        setWaSettings((s) => ({
+                          ...s,
+                          reject_reasons: [...s.reject_reasons, val],
+                        }));
+                        setNewRejectReasonDraft("");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Tambah</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-zinc-800 block">
+                  Template Pertanyaan Screening Cepat (
+                  {waSettings.screening_question_templates.length}/20)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {waSettings.screening_question_templates.map((tpl) => (
+                    <span
+                      key={tpl}
+                      className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] text-zinc-800"
+                    >
+                      <span>{tpl}</span>
+                      {waSettings.screening_question_templates.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Hapus template pertanyaan ${tpl}`}
+                          onClick={() =>
+                            setWaSettings((s) => ({
+                              ...s,
+                              screening_question_templates:
+                                s.screening_question_templates.filter(
+                                  (t) => t !== tpl
+                                ),
+                            }))
+                          }
+                          className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    compact
+                    value={newQuestionTplDraft}
+                    onChange={(e) => setNewQuestionTplDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const val = newQuestionTplDraft.trim();
+                        if (
+                          val &&
+                          waSettings.screening_question_templates.length < 20 &&
+                          !waSettings.screening_question_templates.some(
+                            (t) => t.toLowerCase() === val.toLowerCase()
+                          )
+                        ) {
+                          setWaSettings((s) => ({
+                            ...s,
+                            screening_question_templates: [
+                              ...s.screening_question_templates,
+                              val,
+                            ],
+                          }));
+                          setNewQuestionTplDraft("");
+                        }
+                      }
+                    }}
+                    placeholder="Tambah template pertanyaan screening..."
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const val = newQuestionTplDraft.trim();
+                      if (
+                        val &&
+                        waSettings.screening_question_templates.length < 20 &&
+                        !waSettings.screening_question_templates.some(
+                          (t) => t.toLowerCase() === val.toLowerCase()
+                        )
+                      ) {
+                        setWaSettings((s) => ({
+                          ...s,
+                          screening_question_templates: [
+                            ...s.screening_question_templates,
+                            val,
+                          ],
+                        }));
+                        setNewQuestionTplDraft("");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Tambah</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-200 pt-5 space-y-4">
+              <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600">
+                <span className="font-semibold text-zinc-800 mr-1">
+                  Variabel pesan kandidat:
+                </span>
+                {[
+                  "{nama}",
+                  "{posisi}",
+                  "{tanggal}",
+                  "{jam}",
+                  "{zona_waktu}",
+                  "{lokasi}",
+                  "{perusahaan}",
+                ].map((token) => (
+                  <code
+                    key={token}
+                    className="rounded bg-white border border-zinc-200 px-1.5 py-0.5 text-zinc-800 font-medium"
+                  >
+                    {token}
+                  </code>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {(
+                  [
+                    ["interview", "Template Undangan Interview"],
+                    ["test", "Template Tes Praktik"],
+                    ["reminder", "Template Pengingat Jadwal"],
+                    ["reject", "Template Belum Lolos"],
+                  ] as const
+                ).map(([tplKey, tplLabel]) => (
+                  <div key={tplKey} className="space-y-1.5">
+                    <label className="text-xs font-semibold text-zinc-800 block">
+                      {tplLabel}
+                    </label>
+                    <Textarea
+                      rows={4}
+                      value={waSettings.templates[tplKey]}
+                      onChange={(e) =>
+                        setWaSettings((s) => ({
+                          ...s,
+                          templates: {
+                            ...s.templates,
+                            [tplKey]: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <div className="rounded-md border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-[11px] text-zinc-600 leading-relaxed">
+                      <span className="font-semibold text-zinc-800">
+                        Contoh hasil:{" "}
+                      </span>
+                      {renderWaTemplate(waSettings, tplKey, {
+                        nama: "Budi Santoso",
+                        posisi: "Finance & Accounting",
+                        dateStr: "2026-12-01",
+                        timeStr: waSettings.default_interview_time,
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                <div className="lg:col-span-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-zinc-800">
+                      Template Bagikan Shortlist ke Manager
+                    </label>
+                    <span className="text-[11px] text-zinc-500">
+                      Variabel: <code>{"{posisi}"}</code> ·{" "}
+                      <code>{"{jumlah}"}</code> · <code>{"{link}"}</code> ·{" "}
+                      <code>{"{perusahaan}"}</code>
+                    </span>
+                  </div>
                   <Textarea
-                    rows={4}
-                    value={waSettings.templates[tplKey]}
+                    rows={3}
+                    value={waSettings.templates.share_shortlist}
                     onChange={(e) =>
                       setWaSettings((s) => ({
                         ...s,
                         templates: {
                           ...s.templates,
-                          [tplKey]: e.target.value,
+                          share_shortlist: e.target.value,
                         },
                       }))
                     }
@@ -1738,15 +2141,14 @@ export function SettingsClient({
                     <span className="font-semibold text-zinc-800">
                       Contoh hasil:{" "}
                     </span>
-                    {renderWaTemplate(waSettings, tplKey, {
-                      nama: "Budi Santoso",
+                    {renderShareShortlistWaMessage(waSettings, {
                       posisi: "Finance & Accounting",
-                      dateStr: "2026-12-01",
-                      timeStr: "10:00",
+                      jumlah: 5,
+                      link: "https://karir.contoh.co.id/share/abc123",
                     })}
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
           </div>
         </form>

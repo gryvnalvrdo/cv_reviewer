@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { formatFileSizeMb, UPLOAD_LIMITS } from "@/lib/app-config";
 import { compressImageCvFile } from "@/lib/image-compress";
 import {
   APPLY_FIELD_META,
@@ -21,12 +22,6 @@ import type {
   ApplyFieldsSettings,
   ScreeningQuestion,
 } from "@/lib/types";
-
-const MAX_PUBLIC_CV_BYTES = 4 * 1024 * 1024;
-
-function formatFileSizeMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
-}
 
 function isValidEmailFormat(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -214,11 +209,11 @@ export function PublicApplyForm({
       ? await compressImageCvFile(picked)
       : picked;
 
-    if (readyFile.size > MAX_PUBLIC_CV_BYTES) {
+    if (readyFile.size > UPLOAD_LIMITS.cvParseMaxBytes) {
       cvBytesRef.current = null;
       setCvFile(null);
       setErrorMsg(
-        `Ukuran file "${readyFile.name}" (${formatFileSizeMb(readyFile.size)}) sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
+        `Ukuran file "${readyFile.name}" (${formatFileSizeMb(readyFile.size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
       );
       return;
     }
@@ -414,7 +409,7 @@ export function PublicApplyForm({
           25_000
         );
       } catch (networkErr) {
-        if (cvFile.size <= 3 * 1024 * 1024) {
+        if (cvFile.size <= Math.min(3 * 1024 * 1024, UPLOAD_LIMITS.cvParseMaxBytes)) {
           const bytes = cvBytesRef.current ?? (await cvFile.arrayBuffer());
           res = await fetchWithTimeout(
             `/api/public/apply/${applyCode}`,
@@ -471,7 +466,7 @@ export function PublicApplyForm({
         setErrorMsg(
           data?.error ||
             (res.status === 413
-              ? "Ukuran file CV sudah melebihi batas maksimal 4 MB. Silakan kompres file CV atau pilih file yang lebih kecil."
+              ? `Ukuran file CV sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB. Silakan kompres file CV atau pilih file yang lebih kecil.`
               : res.status === 429 || res.status === 403
                 ? "Terlalu banyak percobaan pengiriman dari jaringan ini. Silakan tunggu beberapa menit lalu coba lagi."
                 : res.status === 504
@@ -699,10 +694,10 @@ export function PublicApplyForm({
               </div>
               <p className="text-xs text-zinc-500 leading-relaxed">
                 {hasOnlyPhone
-                  ? "Isi nomor WhatsApp aktif Anda lalu unggah file CV (PDF, DOCX, atau foto JPG/PNG maks. 4 MB)."
+                  ? `Isi nomor WhatsApp aktif Anda lalu unggah file CV (PDF, DOCX, atau foto JPG/PNG maks. ${UPLOAD_LIMITS.cvParseMaxMb} MB).`
                   : hasExtraInputs
-                    ? "Isi informasi singkat di bawah lalu unggah file CV (PDF, DOCX, atau foto JPG/PNG maks. 4 MB)."
-                    : "Cukup unggah file CV Anda (PDF, DOCX, atau foto JPG/PNG maks. 4 MB). Tidak perlu mengisi formulir panjang."}
+                    ? `Isi informasi singkat di bawah lalu unggah file CV (PDF, DOCX, atau foto JPG/PNG maks. ${UPLOAD_LIMITS.cvParseMaxMb} MB).`
+                    : `Cukup unggah file CV Anda (PDF, DOCX, atau foto JPG/PNG maks. ${UPLOAD_LIMITS.cvParseMaxMb} MB). Tidak perlu mengisi formulir panjang.`}
               </p>
             </div>
 

@@ -103,6 +103,19 @@ export function resolveCleanEducationField(
   return rawEdu;
 }
 
+const EDU_LINE_IN_ROLE_RE =
+  /\b(?:Universitas|University|Institut|Institute|Politeknik|Polytechnic|Sekolah\s+Tinggi|STIE|STIKOM|STMIK|UIN|IAIN|UPN|SMA|SMK|Madrasah|Program\s+Studi|Fakultas|IPK|GPA)\b|\b(?:S1|S2|S3|D1|D2|D3|D4|Sarjana|Diploma)\s+(?:di\s+bidang|in)\b/i;
+
+export function isSalaryOnlyDisplayLine(text: string | null | undefined): boolean {
+  const clean = String(text || "")
+    .replace(/[\s\u00a0]+/g, " ")
+    .trim();
+  if (!clean || clean.length > 45) return false;
+  return /^(?:[A-Z]\s+)?(?:Rp|IDR)\.?\s*[\d.,]+(?:\s*(?:jt|juta|rb|ribu))?(?:\s*[-\u2013\u2014]\s*(?:(?:Rp|IDR)\.?\s*)?[\d.,]+)?\s*(?:jt|juta|rb|ribu)?$/i.test(
+    clean
+  );
+}
+
 export function extractCleanRole(
   c: Pick<CandidateRecord, "tabel_pengalaman" | "pengalaman_kerja" | "pengalaman_raw">
 ): string {
@@ -113,7 +126,8 @@ export function extractCleanRole(
     .filter(
       (ln) =>
         ln.length > 2 &&
-        !/^Rp\.?\s*[\d.,]/i.test(ln) &&
+        !isSalaryOnlyDisplayLine(ln) &&
+        !EDU_LINE_IN_ROLE_RE.test(ln) &&
         !/^\d+(?:[.,]\d+)?\s*(?:tahun|thn|bulan|bln)\b/i.test(ln) &&
         !/^(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\d{2,4}/i.test(
           ln
@@ -128,7 +142,7 @@ export function extractCleanRole(
   );
   const candidateRole = nonIntroLine || lines[0] || "";
   const localized = localizeScrapedTerms(
-    candidateRole.replace(/\s*\.{2,}$/, "").trim()
+    candidateRole.replace(/\s*(?:\.{2,}|…)+$/, "").trim()
   );
   const firstRole = trimDisplayWords(localized, 75);
   const exp = localizeScrapedTerms((c.pengalaman_raw || "").trim());
@@ -152,42 +166,25 @@ function trimDisplayWords(text: string, maxLen: number): string {
 export function extractCleanEducation(
   c: Pick<CandidateRecord, "tabel_pendidikan" | "pendidikan">
 ): string {
-  const cleaned = cleanDisplayText(c.tabel_pendidikan || c.pendidikan);
+  const resolved = resolveCleanEducationField({
+    pendidikan: c.pendidikan,
+    tabel_pendidikan: c.tabel_pendidikan,
+    profil_lengkap_raw: "",
+  });
+  const cleaned = cleanDisplayText(resolved);
   const first = cleaned
     .split("\n")
     .map((s) =>
-      localizeScrapedTerms(s.replace(/\s*\.{2,}$/, "").trim())
+      localizeScrapedTerms(s.replace(/\s*(?:\.{2,}|…)+$/, "").trim())
         .replace(
           /\s+(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\s*(?:\d{2,4})?\s*[-\u2013\u2014]?\s*(?:(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Sept|Okt|Oct|Nov|Des|Dec)['’]?\s*(?:\d{2,4})?|\d{4}|Sekarang|Present)?$/i,
           ""
         )
+        .replace(/\s+[-\u2013\u2014]\s+/g, " · ")
         .trim()
     )
     .find(Boolean);
-  return trimDisplayWords(first || "Pendidikan belum diisi", 120);
-}
-
-export function buildCandidateMetaLine(
-  c: Pick<
-    CandidateRecord,
-    "usia" | "gender" | "lokasi" | "jarak_km" | "gaji_raw" | "terakhir_aktif"
-  >
-): string {
-  const cityShort = (c.lokasi || "").split(",")[0].trim();
-  const cityText = cityShort
-    ? `${cityShort}${
-        c.jarak_km !== null && c.jarak_km !== undefined ? ` (${c.jarak_km} km)` : ""
-      }`
-    : "";
-
-  return [
-    cityText,
-    c.usia ? `${c.usia} thn` : "",
-    localizeScrapedTerms((c.gaji_raw || "").trim()),
-    localizeScrapedTerms((c.terakhir_aktif || "").trim()),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return first || "Pendidikan belum diisi";
 }
 
 export function extractCampusName(

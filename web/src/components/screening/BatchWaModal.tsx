@@ -67,11 +67,12 @@ export function BatchWaModal({
   ) => void;
 }) {
   const { showToast } = useToast();
+  const defaultStartTime = waSettings.default_interview_time || "10:00";
   const [templateKey, setTemplateKey] =
     React.useState<WaTemplateKey>("interview");
   const [waMode, setWaMode] = React.useState<WaLaunchMode>("app");
   const [interviewDate, setInterviewDate] = React.useState("");
-  const [startTime, setStartTime] = React.useState("09:00");
+  const [startTime, setStartTime] = React.useState(defaultStartTime);
   const [slotInterval, setSlotInterval] = React.useState(30);
   const [locationText, setLocationText] = React.useState(
     waSettings.default_location
@@ -112,11 +113,12 @@ export function BatchWaModal({
     setStatuses(init);
     setActiveIndex(0);
     setTemplateKey("interview");
+    setStartTime(defaultStartTime);
     setLocationText(waSettings.default_location);
     setAddToPoolOnReject(false);
     setQueueOpen(false);
     setFallbackWa(null);
-  }, [open, candidates, waSettings.default_location]);
+  }, [open, candidates, waSettings.default_location, defaultStartTime]);
 
   const activeCandidate = queueCandidates[activeIndex] || null;
   const activeSlotTime = React.useMemo(

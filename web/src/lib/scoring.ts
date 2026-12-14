@@ -1,5 +1,5 @@
 import { resolveCleanEducationField } from "./format";
-import { detectCandidateRedFlags } from "./redflags";
+import { untangleCandidateSections } from "./profile-sections";
 import type {
   CandidateRecord,
   EvaluationReason,
@@ -8,6 +8,10 @@ import type {
   ScreeningCriteria,
   WorkTypeInfo,
 } from "./types";
+import {
+  DEFAULT_SCORE_THRESHOLDS,
+  type ScoreThresholds,
+} from "./wa-templates";
 
 const KNOCKOUT_LABELS: Record<KnockoutCriterionKey, string> = {
   edu: "Pendidikan",
@@ -188,7 +192,7 @@ export function detectWorkStatusAndType(cand: CandidateRecord): WorkTypeInfo {
 }
 
 export function evaluateCandidate(
-  cand: CandidateRecord,
+  rawCand: CandidateRecord,
   crit: ScreeningCriteria
 ): {
   score: number;
@@ -199,6 +203,25 @@ export function evaluateCandidate(
   knockoutFailed: boolean;
   failedRequiredLabels: string[];
 } {
+  const untangled = untangleCandidateSections(rawCand);
+  const cand: CandidateRecord = untangled.wasUntangled
+    ? {
+        ...rawCand,
+        pendidikan: untangled.education,
+        pengalaman_kerja: untangled.experience,
+        tabel_pengalaman: untangled.experience,
+        sertifikat: untangled.certificates,
+        organisasi: untangled.organizations,
+        tentang_saya: untangled.about,
+        skill_kriteria:
+          untangled.extraSkills.length > 0
+            ? [rawCand.skill_kriteria, ...untangled.extraSkills]
+                .filter(Boolean)
+                .join(", ")
+            : rawCand.skill_kriteria,
+      }
+    : rawCand;
+
   let earnedPoints = 0;
   let maxPoints = 0;
   const reasons: EvaluationReason[] = [];
@@ -225,7 +248,7 @@ export function evaluateCandidate(
     .join(" \n ")
     .toLowerCase();
 
-  const resolvedEdu = resolveCleanEducationField(cand);
+  const resolvedEdu = untangled.education || resolveCleanEducationField(cand);
   const eduLines = resolvedEdu
     .split(/\n+/)
     .map((s) => s.trim())
@@ -793,6 +816,73 @@ export type ViewScoreMode =
   | "shortlisted"
   | "talent_pool";
 
+export function hasActiveScoringCriteria(crit: ScreeningCriteria): boolean {
+  const w = crit.weights;
+  if (
+    ((crit.min_education_level && crit.min_education_level !== "Semua") ||
+      crit.edu_keywords.length > 0) &&
+    Number(w.edu ?? 35) > 0
+  ) {
+    return true;
+  }
+  if (
+    (crit.location_keywords.length > 0 || crit.max_distance_km > 0) &&
+    Number(w.location ?? 25) > 0
+  ) {
+    return true;
+  }
+  if (crit.skill_keywords.length > 0 && Number(w.skill ?? 20) > 0) return true;
+  if (crit.work_keywords.length > 0 && Number(w.work ?? 15) > 0) return true;
+  if (crit.min_exp_years > 0 && Number(w.exp_years ?? 15) > 0) return true;
+  if (
+    crit.exp_type &&
+    crit.exp_type !== "Semua" &&
+    Number(w.exp_type ?? 15) > 0
+  ) {
+    return true;
+  }
+  if (
+    crit.work_status &&
+    crit.work_status !== "Semua" &&
+    Number(w.work_status ?? 15) > 0
+  ) {
+    return true;
+  }
+  if (crit.max_salary_rp > 0 && Number(w.salary ?? 10) > 0) return true;
+  if ((crit.min_age > 0 || crit.max_age > 0) && Number(w.age ?? 10) > 0) {
+    return true;
+  }
+  if (crit.gender && crit.gender !== "Semua" && Number(w.gender ?? 10) > 0) {
+    return true;
+  }
+  if (crit.cert_keywords.length > 0 && Number(w.cert ?? 10) > 0) return true;
+  if (
+    crit.active_status &&
+    crit.active_status !== "Semua" &&
+    Number(w.active ?? 10) > 0
+  ) {
+    return true;
+  }
+  if (crit.quality_filter && crit.quality_filter !== "Semua") return true;
+  return (crit.custom_rules || []).some(
+    (r) => parseKeywords(r.keywords).length > 0 && Number(r.weight ?? 15) > 0
+  );
+}
+
+export function hasAnyScoreAtLeast(
+  candidates: CandidateRecord[],
+  crit: ScreeningCriteria,
+  threshold: number
+): boolean {
+  if (!hasActiveScoringCriteria(crit)) return false;
+  for (const c of candidates) {
+    if (evaluateCandidate(c, crit).score >= threshold) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function rankAndFilterCandidates(
   candidates: CandidateRecord[],
   crit: ScreeningCriteria,
@@ -802,6 +892,7 @@ export function rankAndFilterCandidates(
     platformFilter?: string;
     stageFilter?: string;
     applyTopN?: boolean;
+    scoreThresholds?: ScoreThresholds;
   }
 ): {
   allScored: ScoredCandidate[];
@@ -815,13 +906,11 @@ export function rankAndFilterCandidates(
     .map((c) => {
       const ev = evaluateCandidate(c, crit);
       activeMaxPoints = ev.maxPoints;
-      const redFlags = detectCandidateRedFlags(c, ev.wtInfo, crit.max_salary_rp);
       return {
         ...c,
         score: ev.score,
         reasons: ev.reasons,
         wtInfo: ev.wtInfo,
-        redFlags,
         allPassed: ev.allPassed,
         maxPoints: ev.maxPoints,
         knockoutFailed: ev.knockoutFailed,
@@ -853,7 +942,14 @@ export function rankAndFilterCandidates(
       return salA - salB;
     });
 
-  const passedWeightedCount = allScored.filter((c) => c.score >= 75).length;
+  const strongThreshold =
+    options?.scoreThresholds?.strong ?? DEFAULT_SCORE_THRESHOLDS.strong;
+  const mediumThreshold =
+    options?.scoreThresholds?.medium ?? DEFAULT_SCORE_THRESHOLDS.medium;
+
+  const passedWeightedCount = allScored.filter(
+    (c) => c.score >= strongThreshold
+  ).length;
   const perfect100Count = allScored.filter((c) => c.allPassed).length;
 
   const viewMode = options?.viewMode || "all";
@@ -862,9 +958,9 @@ export function rankAndFilterCandidates(
   const stg = options?.stageFilter || "all";
 
   let filtered = allScored.filter((c) => {
-    if (viewMode === "weighted70" && c.score < 70) return false;
+    if (viewMode === "weighted70" && c.score < strongThreshold) return false;
     if (viewMode === "strict" && !c.allPassed) return false;
-    if (viewMode === "med" && c.score < 50) return false;
+    if (viewMode === "med" && c.score < mediumThreshold) return false;
     if (viewMode === "shortlisted" && !c.shortlisted) return false;
     if (viewMode === "talent_pool" && !c.talent_pool) return false;
     if (plat !== "all") {

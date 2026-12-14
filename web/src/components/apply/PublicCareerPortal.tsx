@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { Input } from "@/components/ui/Input";
+import { APP_BRAND } from "@/lib/app-config";
 
 export interface PublicCareerJob {
   id: string;
@@ -60,7 +61,7 @@ export function PublicCareerPortal({
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/brand-logo.svg"
+              src={APP_BRAND.logoUrl}
               alt={companyName}
               className="h-8 w-8 object-contain shrink-0"
             />

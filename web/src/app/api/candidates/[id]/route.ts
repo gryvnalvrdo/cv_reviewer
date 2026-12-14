@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
-import { normalizePhone } from "@/lib/normalize";
+import { normalizePhone, parseSalaryRp } from "@/lib/normalize";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminOrAbove, isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
@@ -26,6 +26,9 @@ const PatchCandidateSchema = z.object({
   sertifikat: z.string().trim().max(3000).optional(),
   organisasi: z.string().trim().max(3000).optional(),
   email: z.string().trim().max(160).optional(),
+  lokasi: z.string().trim().max(140).optional(),
+  gaji_raw: z.string().trim().max(80).optional(),
+  skills_list: z.array(z.string().trim().max(80)).max(60).optional(),
   pengalaman_tahun: z.number().min(0).max(60).optional(),
   pengalaman_raw: z.string().trim().max(90).optional(),
 });
@@ -66,6 +69,9 @@ export async function PATCH(
     parsed.data.sertifikat !== undefined ||
     parsed.data.organisasi !== undefined ||
     parsed.data.email !== undefined ||
+    parsed.data.lokasi !== undefined ||
+    parsed.data.gaji_raw !== undefined ||
+    parsed.data.skills_list !== undefined ||
     parsed.data.pengalaman_tahun !== undefined ||
     parsed.data.pengalaman_raw !== undefined;
 
@@ -146,6 +152,24 @@ export async function PATCH(
   if (parsed.data.pendidikan !== undefined) {
     updateData.tabel_pendidikan = parsed.data.pendidikan;
   }
+  if (parsed.data.gaji_raw !== undefined) {
+    updateData.gaji_raw = parsed.data.gaji_raw;
+    updateData.gaji_rp = parseSalaryRp(parsed.data.gaji_raw);
+  }
+  if (parsed.data.skills_list !== undefined) {
+    const cleanSkills: string[] = [];
+    const seen = new Set<string>();
+    for (const rawSkill of parsed.data.skills_list) {
+      const cleaned = rawSkill.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleanSkills.push(cleaned);
+    }
+    updateData.skills_list = cleanSkills;
+    updateData.skill_kriteria = cleanSkills.join(", ");
+  }
   if (parsed.data.pengalaman_tahun !== undefined) {
     const roundedYears = Math.round(parsed.data.pengalaman_tahun * 10) / 10;
     updateData.pengalaman_tahun = roundedYears;
@@ -159,7 +183,7 @@ export async function PATCH(
     .update(updateData)
     .eq("id", id)
     .select(
-      "id, job_id, nama, stage, shortlisted, phone, email, talent_pool, talent_tags, whatsapp_invited_at, tentang_saya, pengalaman_kerja, tabel_pengalaman, pengalaman_raw, pengalaman_tahun, pendidikan, tabel_pendidikan, sertifikat, organisasi"
+      "id, job_id, nama, stage, shortlisted, phone, email, lokasi, gaji_raw, gaji_rp, skills_list, skill_kriteria, talent_pool, talent_tags, whatsapp_invited_at, tentang_saya, pengalaman_kerja, tabel_pengalaman, pengalaman_raw, pengalaman_tahun, pendidikan, tabel_pendidikan, sertifikat, organisasi"
     )
     .single();
 

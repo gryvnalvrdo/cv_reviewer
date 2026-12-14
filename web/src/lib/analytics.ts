@@ -1,6 +1,10 @@
 import { mergeCriteria, PLATFORM_META } from "./constants";
 import { evaluateCandidate } from "./scoring";
 import type { CandidateRecord, JobRecord, PlatformSource } from "./types";
+import {
+  DEFAULT_SCORE_THRESHOLDS,
+  type ScoreThresholds,
+} from "./wa-templates";
 
 export interface FunnelStepMetric {
   key: string;
@@ -71,8 +75,14 @@ function toRate(part: number, total: number): number {
 export function computeRecruitmentAnalytics(
   jobs: JobRecord[],
   candidates: CandidateRecord[],
-  filter: { jobId?: string; status?: "all" | "active" | "closed" } = {}
+  filter: {
+    jobId?: string;
+    status?: "all" | "active" | "closed";
+    scoreThresholds?: ScoreThresholds;
+  } = {}
 ): RecruitmentAnalyticsReport {
+  const strongThreshold =
+    filter.scoreThresholds?.strong ?? DEFAULT_SCORE_THRESHOLDS.strong;
   const jobMap = new Map(jobs.map((j) => [j.id, j]));
   const criteriaByJob = new Map(
     jobs.map((j) => [j.id, mergeCriteria(j.criteria)])
@@ -147,7 +157,7 @@ export function computeRecruitmentAnalytics(
 
     const crit = criteriaByJob.get(c.job_id)!;
     const ev = evaluateCandidate(c, crit);
-    const passed75 = ev.maxPoints > 0 && ev.score >= 75;
+    const passed75 = ev.maxPoints > 0 && ev.score >= strongThreshold;
     const isShortlisted = Boolean(c.shortlisted) || c.stage === "shortlisted";
     const isInterview = c.stage === "interview";
     const isOffer = c.stage === "offer";
@@ -207,7 +217,7 @@ export function computeRecruitmentAnalytics(
     },
     {
       key: "matched",
-      label: "Lolos Kriteria (≥ 75%)",
+      label: `Lolos Kriteria (≥ ${strongThreshold}%)`,
       count: matched70,
       percentOfTotal: toRate(matched70, total),
     },

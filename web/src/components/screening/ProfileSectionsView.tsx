@@ -24,7 +24,6 @@ import {
   isDeterministicFallbackSummary,
   isSuspiciousCandidateName,
   localizeScrapedTerms,
-  resolveCleanEducationField,
 } from "@/lib/format";
 import {
   cleanAboutText,
@@ -34,7 +33,7 @@ import {
   parseSkillChips,
   parseTimelineEntries,
   parseWorkPreferences,
-  splitEmbeddedExperienceFromEducation,
+  untangleCandidateSections,
   type DescriptionBlock,
 } from "@/lib/profile-sections";
 import { splitHighlightSegments } from "@/lib/scoring";
@@ -302,31 +301,32 @@ export function ProfileSectionsView({
     () => parseHrQaItems(candidate.informasi_tambahan),
     [candidate.informasi_tambahan]
   );
+  const untangled = React.useMemo(
+    () => untangleCandidateSections(candidate),
+    [candidate]
+  );
+
+  const eduSource = untangled.education;
+  const expSource = untangled.experience;
+  const certSource = untangled.certificates;
+  const orgSource = untangled.organizations;
+  const wasUntangled = untangled.wasUntangled;
+
   const aboutText = React.useMemo(
-    () => cleanAboutText(candidate.tentang_saya),
-    [candidate.tentang_saya]
+    () => cleanAboutText(untangled.about || candidate.tentang_saya),
+    [untangled.about, candidate.tentang_saya]
   );
   const skillChips = React.useMemo(
-    () => parseSkillChips(candidate.skill_kriteria, candidate.skills_list),
-    [candidate.skill_kriteria, candidate.skills_list]
+    () =>
+      parseSkillChips(candidate.skill_kriteria, [
+        ...(candidate.skills_list || []),
+        ...untangled.extraSkills,
+      ]),
+    [candidate.skill_kriteria, candidate.skills_list, untangled.extraSkills]
   );
   const preferenceGroups = React.useMemo(
     () => parseWorkPreferences(candidate.preferensi_kerja),
     [candidate.preferensi_kerja]
-  );
-
-  const rawExpSource = cleanDisplayText(
-    candidate.pengalaman_kerja || candidate.tabel_pengalaman
-  );
-  const rawEduSource = cleanDisplayText(resolveCleanEducationField(candidate));
-
-  const {
-    education: eduSource,
-    experience: expSource,
-    wasUntangled,
-  } = React.useMemo(
-    () => splitEmbeddedExperienceFromEducation(rawEduSource, rawExpSource),
-    [rawEduSource, rawExpSource]
   );
 
   const workEntries = React.useMemo(
@@ -544,7 +544,7 @@ export function ProfileSectionsView({
       <TimelineSectionCard
         title="Sertifikat & Pelatihan"
         icon={Award}
-        rawText={cleanDisplayText(candidate.sertifikat)}
+        rawText={certSource}
         keywords={highlightKeywords}
         mode="generic"
         subtitleIcon="badge"
@@ -554,7 +554,7 @@ export function ProfileSectionsView({
       <TimelineSectionCard
         title="Pengalaman Organisasi & Relawan"
         icon={Users}
-        rawText={cleanDisplayText(candidate.organisasi)}
+        rawText={orgSource}
         keywords={highlightKeywords}
         mode="work"
         subtitleIcon="badge"

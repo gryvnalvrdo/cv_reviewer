@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { untangleCandidateSections } from "./profile-sections";
 import type { CandidateRecord, PlatformSource } from "./types";
 
 export function parseSalaryRp(text: string): number {
@@ -371,6 +372,35 @@ export function normalizeIncomingCandidate(
         : "new"
   ) as CandidateRecord["stage"];
 
+  const cleanedRawExp = isSalaryOnlyText(rawPengalamanKerja)
+    ? ""
+    : rawPengalamanKerja;
+  const cleanedRawTableExp = isSalaryOnlyText(rawTabelPengalaman)
+    ? ""
+    : rawTabelPengalaman;
+
+  const untangled = untangleCandidateSections({
+    pendidikan: str(raw.pendidikan),
+    tabel_pendidikan: str(raw.tabel_pendidikan),
+    pengalaman_kerja: cleanedRawExp,
+    tabel_pengalaman: cleanedRawTableExp,
+    sertifikat: str(raw.sertifikat),
+    organisasi: str(raw.organisasi),
+    tentang_saya: str(raw.tentang_saya),
+    profil_lengkap_raw: str(raw.profil_lengkap_raw),
+  });
+
+  const mergedSkills = [...skillsList];
+  for (const extraSk of untangled.extraSkills) {
+    if (!mergedSkills.some((s) => s.toLowerCase() === extraSk.toLowerCase())) {
+      mergedSkills.push(extraSk);
+    }
+  }
+  const finalSkillKriteria =
+    untangled.extraSkills.length > 0
+      ? mergedSkills.join(", ")
+      : skillKriteria;
+
   return {
     job_id: jobId,
     external_key: externalKey,
@@ -390,20 +420,18 @@ export function normalizeIncomingCandidate(
     gaji_rp: Math.max(0, Math.round(gajiRp)),
     pengalaman_raw: expRaw,
     pengalaman_tahun: Math.max(0, expYears),
-    tentang_saya: str(raw.tentang_saya),
-    pengalaman_kerja: isSalaryOnlyText(rawPengalamanKerja)
-      ? ""
-      : rawPengalamanKerja,
-    tabel_pengalaman: isSalaryOnlyText(rawTabelPengalaman)
-      ? ""
-      : rawTabelPengalaman,
-    pendidikan: str(raw.pendidikan),
-    tabel_pendidikan: str(raw.tabel_pendidikan),
-    skill_kriteria: skillKriteria,
-    skills_list: skillsList,
+    tentang_saya: untangled.about,
+    pengalaman_kerja: untangled.experience,
+    tabel_pengalaman: untangled.wasUntangled
+      ? untangled.experience
+      : cleanedRawTableExp,
+    pendidikan: untangled.education,
+    tabel_pendidikan: str(raw.tabel_pendidikan) || untangled.education,
+    skill_kriteria: finalSkillKriteria,
+    skills_list: mergedSkills,
     preferensi_kerja: str(raw.preferensi_kerja),
-    sertifikat: str(raw.sertifikat),
-    organisasi: str(raw.organisasi),
+    sertifikat: untangled.certificates,
+    organisasi: untangled.organizations,
     informasi_tambahan: str(raw.informasi_tambahan),
     profil_lengkap_raw: str(raw.profil_lengkap_raw),
     ai_summary: str(raw.ai_summary),

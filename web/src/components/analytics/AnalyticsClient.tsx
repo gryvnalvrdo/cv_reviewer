@@ -8,15 +8,21 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Input";
 import { computeRecruitmentAnalytics } from "@/lib/analytics";
 import type { CandidateRecord, JobRecord } from "@/lib/types";
+import {
+  DEFAULT_SCORE_THRESHOLDS,
+  type ScoreThresholds,
+} from "@/lib/wa-templates";
 
 export function AnalyticsClient({
   jobs,
   candidates,
   embedded = false,
+  scoreThresholds = DEFAULT_SCORE_THRESHOLDS,
 }: {
   jobs: JobRecord[];
   candidates: CandidateRecord[];
   embedded?: boolean;
+  scoreThresholds?: ScoreThresholds;
 }) {
   const [jobFilter, setJobFilter] = React.useState("all");
   const [statusFilter, setStatusFilter] = React.useState<
@@ -28,8 +34,9 @@ export function AnalyticsClient({
       computeRecruitmentAnalytics(jobs, candidates, {
         jobId: jobFilter,
         status: statusFilter,
+        scoreThresholds,
       }),
-    [jobs, candidates, jobFilter, statusFilter]
+    [jobs, candidates, jobFilter, statusFilter, scoreThresholds]
   );
 
   const bestPlatform = React.useMemo(() => {
@@ -124,7 +131,7 @@ export function AnalyticsClient({
 
             <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="text-xs font-medium text-zinc-500">
-                Lolos Kriteria (≥ 70%)
+                Lolos Kriteria (≥ {scoreThresholds.strong}%)
               </div>
               <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
                 {report.summary.matchedRate}%

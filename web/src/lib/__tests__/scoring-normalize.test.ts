@@ -9,12 +9,12 @@ import {
 } from "../scoring";
 import {
   computeDedupHash,
+  normalizeIncomingCandidate,
   normalizePhone,
   parseExperienceYears,
   parseSalaryRp,
   validateFileMagicBytes,
 } from "../normalize";
-import { detectCandidateRedFlags } from "../redflags";
 import { mergeCriteria } from "../constants";
 import {
   buildGoogleCalendarUrl,
@@ -32,12 +32,7 @@ import {
   createShortlistShareToken,
   verifyShortlistShareToken,
 } from "../share-token";
-import {
-  addReviewedTag,
-  getVisibleTalentTags,
-  isCandidateReviewed,
-  removeReviewedTag,
-} from "../blacklist";
+import { getVisibleTalentTags } from "../blacklist";
 import type { CandidateRecord } from "../types";
 
 function makeCandidate(overrides: Partial<CandidateRecord> = {}): CandidateRecord {
@@ -211,16 +206,12 @@ describe("scoring parity", () => {
   });
 
   it("hides all internal __* tags including __reviewed from visible talent tags", () => {
-    const tags = addReviewedTag(["Prioritas", "__blacklist"]);
-    assert.equal(isCandidateReviewed(tags), true);
+    const tags = ["Prioritas", "__blacklist", "__reviewed"];
     assert.deepEqual(getVisibleTalentTags(tags), ["Prioritas"]);
-    const unread = removeReviewedTag(tags);
-    assert.equal(isCandidateReviewed(unread), false);
-    assert.deepEqual(getVisibleTalentTags(unread), ["Prioritas"]);
   });
 });
 
-describe("normalization, red-flags & security", () => {
+describe("normalization & security", () => {
   it("parses Indonesian salary, experience, and phone formats", () => {
     assert.equal(parseSalaryRp("Rp 4,5 jt"), 4500000);
     assert.equal(parseSalaryRp("Rp 4.500.000"), 4500000);
@@ -290,30 +281,20 @@ describe("normalization, red-flags & security", () => {
     );
   });
 
-  it("detects job_hopper, career_gap, and over_budget red flags", () => {
-    const flagged = makeCandidate({
-      gaji_raw: "Rp 6,5 Jt",
-      gaji_rp: 6500000,
-      pengalaman_kerja:
-        "Staff\nJan'26 - Apr'26\nPT A\n\nAdmin\nJan'25 - Apr'25\nPT B\n\nKasir\nJan'23 - Apr'23\nPT C",
-    });
-    const wt = detectWorkStatusAndType(flagged);
-    const flags = detectCandidateRedFlags(flagged, wt, 4500000);
-    const codes = flags.map((f) => f.code);
-    assert.ok(codes.includes("job_hopper"));
-    assert.ok(codes.includes("career_gap"));
-    assert.ok(codes.includes("over_budget"));
-
-    const spacedIndo = makeCandidate({
-      pengalaman_kerja:
-        "Admin\nJanuari 2026 - April 2026\nPT A\n\nKasir\nMei 2024 - Agustus 2024\nPT B",
-    });
-    const spacedWt = detectWorkStatusAndType(spacedIndo);
-    const spacedFlags = detectCandidateRedFlags(spacedIndo, spacedWt, 0);
-    const spacedCodes = spacedFlags.map((f) => f.code);
-    assert.equal(spacedWt.hasFulltime, true);
-    assert.ok(spacedCodes.includes("job_hopper"));
-    assert.ok(spacedCodes.includes("career_gap"));
+  it("routes leaked education out of experience during incoming candidate normalization", () => {
+    const normalized = normalizeIncomingCandidate(
+      {
+        nama: "Ari Nur Wicaksono",
+        pendidikan: "Universitas Islam Negeri Walisongo - Semarang, Indonesia\nS1 Hukum Ekonomi Syariah",
+        pengalaman_kerja:
+          "Universitas Islam Negeri Walisongo - Semarang, Indonesia\n2019 - 2023\n\nAdmin Keuangan\nJan'24 - Des'24\nPT Nusantara",
+      },
+      "job-1",
+      "apply_link"
+    );
+    assert.doesNotMatch(normalized.pengalaman_kerja, /Walisongo/i);
+    assert.match(normalized.pengalaman_kerja, /Admin Keuangan/i);
+    assert.match(normalized.pendidikan, /Walisongo/i);
   });
 
   it("parses interview schedules, builds calendar URLs, and verifies shortlist share tokens", () => {
@@ -401,5 +382,86 @@ describe("normalization, red-flags & security", () => {
     const ev = evaluateCandidate(cand, crit);
     assert.equal(ev.score, 100);
     assert.equal(ev.allPassed, true);
+  });
+
+  it("respects custom score thresholds in rankAndFilterCandidates", () => {
+    const crit = mergeCriteria({
+      min_education_level: "S1",
+      skill_keywords: ["Excel"],
+      weights: { edu: 70, skill: 30 },
+    });
+    const cand70 = makeCandidate({
+      id: "cand-70",
+      pendidikan: "S1 Akuntansi",
+      skill_kriteria: "",
+      skills_list: [],
+    });
+    const customRes = rankAndFilterCandidates([cand70], crit, {
+      viewMode: "weighted70",
+      scoreThresholds: { strong: 70, medium: 50 },
+    });
+    assert.equal(customRes.passedWeightedCount, 1);
+    assert.equal(customRes.filtered.length, 1);
+
+    const strictRes = rankAndFilterCandidates([cand70], crit, {
+      viewMode: "weighted70",
+      scoreThresholds: { strong: 80, medium: 50 },
+    });
+    assert.equal(strictRes.passedWeightedCount, 0);
+    assert.equal(strictRes.filtered.length, 0);
+  });
+
+  it("uses dedicated HMAC secrets and fails closed in production if missing", () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevPhase = env.NEXT_PHASE;
+    const prevApplySecret = env.APPLY_LINK_SECRET;
+    const prevShareSecret = env.SHARE_TOKEN_SECRET;
+    const prevServiceRole = env.SUPABASE_SERVICE_ROLE_KEY;
+
+    try {
+      env.NODE_ENV = "production";
+      delete env.NEXT_PHASE;
+      env.APPLY_LINK_SECRET = "custom-apply-secret-test";
+      env.SHARE_TOKEN_SECRET = "custom-share-secret-test";
+      delete env.SUPABASE_SERVICE_ROLE_KEY;
+
+      const code = derivePublicApplyCode("ae35455b-5928-4cfd-8503-ccabab8f0cd6");
+      assert.match(code, /^[23456789abcdefghjkmnpqrstuvwxyz]{12}$/);
+      const token = createShortlistShareToken({
+        j: "ae35455b-5928-4cfd-8503-ccabab8f0cd6",
+        ids: ["cand-1"],
+        exp: Date.now() + 60_000,
+        by: "Admin",
+      });
+      assert.equal(verifyShortlistShareToken(token).ok, true);
+
+      delete env.APPLY_LINK_SECRET;
+      delete env.SHARE_TOKEN_SECRET;
+      assert.throws(
+        () => derivePublicApplyCode("ae35455b-5928-4cfd-8503-ccabab8f0cd6"),
+        /APPLY_LINK_SECRET/
+      );
+      assert.throws(
+        () =>
+          createShortlistShareToken({
+            j: "ae35455b-5928-4cfd-8503-ccabab8f0cd6",
+            ids: ["cand-1"],
+            exp: Date.now() + 60_000,
+            by: "Admin",
+          }),
+        /SHARE_TOKEN_SECRET/
+      );
+    } finally {
+      env.NODE_ENV = prevNodeEnv;
+      if (prevPhase !== undefined) env.NEXT_PHASE = prevPhase;
+      else delete env.NEXT_PHASE;
+      if (prevApplySecret !== undefined) env.APPLY_LINK_SECRET = prevApplySecret;
+      else delete env.APPLY_LINK_SECRET;
+      if (prevShareSecret !== undefined) env.SHARE_TOKEN_SECRET = prevShareSecret;
+      else delete env.SHARE_TOKEN_SECRET;
+      if (prevServiceRole !== undefined) env.SUPABASE_SERVICE_ROLE_KEY = prevServiceRole;
+      else delete env.SUPABASE_SERVICE_ROLE_KEY;
+    }
   });
 });

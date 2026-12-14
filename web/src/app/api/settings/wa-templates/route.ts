@@ -11,14 +11,39 @@ import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import { normalizeWaSettings, WA_SETTINGS_PRESET_NAME } from "@/lib/wa-templates";
 
 const WaSettingsSchema = z.object({
+  app_name: z.string().trim().min(2).max(60).optional(),
+  app_subtitle: z.string().trim().min(2).max(80).optional(),
   company_name: z.string().trim().min(2).max(120),
+  default_city: z.string().trim().min(2).max(80).optional(),
   default_location: z.string().trim().min(2).max(200),
   timezone: z.enum(["WIB", "WITA", "WIT"]),
+  default_interview_time: z.string().trim().regex(/^\d{1,2}:\d{2}$/).optional(),
+  default_interview_duration_minutes: z.number().int().min(15).max(240).optional(),
+  score_thresholds: z
+    .object({
+      strong: z.number().int().min(50).max(99),
+      medium: z.number().int().min(10).max(90),
+    })
+    .optional(),
+  reject_reasons: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  screening_question_templates: z
+    .array(z.string().trim().min(1).max(200))
+    .max(20)
+    .optional(),
+  scorecard_labels: z
+    .object({
+      communication: z.string().trim().min(1).max(40),
+      technical: z.string().trim().min(1).max(40),
+      attitude: z.string().trim().min(1).max(40),
+      culture_fit: z.string().trim().min(1).max(40),
+    })
+    .optional(),
   templates: z.object({
     interview: z.string().trim().min(10).max(1500),
     test: z.string().trim().min(10).max(1500),
     reminder: z.string().trim().min(10).max(1500),
     reject: z.string().trim().min(10).max(1500),
+    share_shortlist: z.string().trim().min(10).max(1500).optional(),
   }),
 });
 
@@ -79,12 +104,15 @@ export async function PUT(request: Request) {
     action: "update_wa_templates",
     entity_type: "settings",
     entity_id: WA_SETTINGS_PRESET_NAME,
-    summary: `Memperbarui template WhatsApp & zona waktu (${normalized.timezone})`,
+    summary: `Memperbarui pengaturan workspace, standar skor & template WA (${normalized.timezone})`,
   });
 
   invalidateWorkspaceCache();
   revalidatePath("/settings");
   revalidatePath("/interviews");
+  revalidatePath("/jobs");
+  revalidatePath("/candidates");
+  revalidatePath("/import");
   revalidatePath("/", "layout");
 
   return NextResponse.json({ ok: true, settings: normalized });

@@ -60,11 +60,20 @@ export function parseManagerFeedbackNote(note: string): {
 }
 
 function getShareSecret(): string {
-  return (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    "cv-reviewer-share-fallback-secret"
-  );
+  const configured =
+    process.env.SHARE_TOKEN_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (configured && configured.trim()) {
+    return configured.trim();
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "SHARE_TOKEN_SECRET atau SUPABASE_SERVICE_ROLE_KEY wajib dikonfigurasi di environment production."
+    );
+  }
+  return "dev-only-share-token-secret";
 }
 
 function signEncodedPayload(encoded: string): Buffer {

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordActivity } from "@/lib/activity";
+import { formatFileSizeMb, UPLOAD_LIMITS } from "@/lib/app-config";
 import { scanDocumentSecurity } from "@/lib/file-security";
 import { validateFileMagicBytes } from "@/lib/normalize";
 import { isHrRole } from "@/lib/roles";
@@ -8,8 +9,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { createClient } from "@/lib/supabase/server";
-
-const MAX_BYTES = 10 * 1024 * 1024;
 
 export async function POST(
   request: Request,
@@ -48,12 +47,11 @@ export async function POST(
       { status: 400 }
     );
   }
-  if (file.size > MAX_BYTES) {
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace(".", ",");
+  if (file.size > UPLOAD_LIMITS.cvAttachMaxBytes) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 10 MB.`,
+        error: `Ukuran file CV (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvAttachMaxMb} MB.`,
       },
       { status: 400 }
     );

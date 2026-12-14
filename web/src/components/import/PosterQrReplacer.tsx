@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { UPLOAD_LIMITS } from "@/lib/app-config";
 import {
   clampNormalizedBox,
   clampNormalizedEraseRect,
@@ -29,8 +30,6 @@ import {
   type QrDetectionMethod,
   renderReplacedPosterToCanvas,
 } from "@/lib/poster-qr";
-
-const MAX_POSTER_BYTES = 15 * 1024 * 1024;
 
 type DetectStage = "idle" | "local" | "ai";
 type CanvasMode = "move" | "erase";
@@ -158,8 +157,11 @@ export function PosterQrReplacer({
       showToast("File poster kosong.", "error");
       return;
     }
-    if (file.size > MAX_POSTER_BYTES) {
-      showToast("Ukuran gambar poster melebihi batas maksimal 15 MB.", "error");
+    if (file.size > UPLOAD_LIMITS.posterMaxBytes) {
+      showToast(
+        `Ukuran gambar poster melebihi batas maksimal ${UPLOAD_LIMITS.posterMaxMb} MB.`,
+        "error"
+      );
       return;
     }
     const lower = file.name.toLowerCase();
@@ -503,7 +505,7 @@ export function PosterQrReplacer({
                 : "Tarik & lepas poster loker ke sini, atau klik untuk memilih gambar"}
           </div>
           <div className="text-[11px] text-zinc-500 mt-1">
-            Mendukung PNG, JPG, atau WebP hingga 15 MB. Poster kecil dari
+            Mendukung PNG, JPG, atau WebP hingga {UPLOAD_LIMITS.posterMaxMb} MB. Poster kecil dari
             WhatsApp otomatis ditingkatkan ke resolusi HD.
           </div>
         </label>

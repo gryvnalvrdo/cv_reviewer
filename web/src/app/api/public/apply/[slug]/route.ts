@@ -7,6 +7,7 @@ import {
   isSuspiciousCandidateName,
   parseCvDocument,
 } from "@/lib/ai-cv-parser";
+import { formatFileSizeMb, UPLOAD_LIMITS } from "@/lib/app-config";
 import { addBlacklistTag, isCandidateBlacklisted } from "@/lib/blacklist";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import { scanDocumentSecurity } from "@/lib/file-security";
@@ -40,11 +41,8 @@ import type {
   ScreeningQuestion,
 } from "@/lib/types";
 
-const MAX_PUBLIC_BYTES = 4 * 1024 * 1024;
-
 function formatPublicSizeExceededMessage(bytes: number): string {
-  const sizeMb = (bytes / (1024 * 1024)).toFixed(1).replace(".", ",");
-  return `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 4 MB.`;
+  return `Ukuran file CV (${formatFileSizeMb(bytes)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB.`;
 }
 
 export const maxDuration = 60;
@@ -55,7 +53,7 @@ const PublicQuickCvJsonSchema = z.object({
   company_website: z.string().max(120).optional().default(""),
   fileName: z.string().trim().min(1).max(200),
   fileType: z.string().trim().max(150).optional().default(""),
-  fileBase64: z.string().min(8).max(6 * 1024 * 1024),
+  fileBase64: z.string().min(8).max(Math.ceil(UPLOAD_LIMITS.cvParseMaxBytes * 1.5)),
   applicant_phone: z.string().trim().max(40).optional().default(""),
   applicant_name: z.string().trim().max(150).optional().default(""),
   applicant_email: z.string().trim().max(150).optional().default(""),
@@ -243,7 +241,7 @@ async function handleQuickCvUpload(params: {
       { status: 400 }
     );
   }
-  if (buffer.length > MAX_PUBLIC_BYTES) {
+  if (buffer.length > UPLOAD_LIMITS.cvParseMaxBytes) {
     return NextResponse.json(
       { ok: false, error: formatPublicSizeExceededMessage(buffer.length) },
       { status: 400 }
@@ -775,7 +773,7 @@ export async function POST(
         { status: 400 }
       );
     }
-    if (file.size > MAX_PUBLIC_BYTES) {
+    if (file.size > UPLOAD_LIMITS.cvParseMaxBytes) {
       return NextResponse.json(
         { ok: false, error: formatPublicSizeExceededMessage(file.size) },
         { status: 400 }

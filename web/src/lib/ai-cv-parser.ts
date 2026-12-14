@@ -101,9 +101,9 @@ Aturan ketat ekstraksi:
 1. nama: Isi dengan NAMA LENGKAP KANDIDAT saja. Jangan pernah mengambil judul bagian atau sidebar CV seperti "LANGUAGES", "LANGUAGS E", "SKILLS", "EDUCATION", "EXPERIENCE", "CONTACT", "PROFILE", "SUMMARY", "CURRICULUM VITAE", "KONTAK", atau "BAHASA". Jika nama berada di kolom kanan, kiri, atau di bawah banner, tetap temukan nama orang aslinya.
 2. gender: Hanya isi "Perempuan" atau "Laki-laki" jika jenis kelamin kandidat tertulis jelas di biodata atau gelar/profil pribadi. JANGAN menyimpulkan gender dari nama instansi tempat bekerja (misalnya "Perlindungan Perempuan dan Anak"). Jika tidak tertulis jelas, isi "".
 3. usia: Angka usia kandidat jika tertulis atau dapat dihitung pasti dari tanggal lahir. Jika tidak ada, isi 0.
-4. pengalaman_kerja_items: Pisahkan setiap riwayat pekerjaan/magang ke objek tersendiri dengan field jabatan, perusahaan, lokasi, tipe ("Penuh Waktu", "Magang", "Kontrak", "Freelance", atau ""), periode (misalnya "Jul 2026 - Sep 2026" atau "Jun 2026 - Sekarang"), dan poin tanggung jawab yang utuh tanpa terpotong di tengah kata. Jangan masukkan pendidikan ke pengalaman kerja.
+4. pengalaman_kerja_items: Pisahkan setiap riwayat pekerjaan/magang ke objek tersendiri dengan field jabatan, perusahaan, lokasi, tipe ("Penuh Waktu", "Magang", "Kontrak", "Freelance", atau ""), periode (misalnya "Jul 2026 s.d. Sep 2026" atau "Jun 2026 s.d. Sekarang"), dan poin tanggung jawab yang utuh tanpa terpotong di tengah kata. Dilarang keras memasukkan riwayat sekolah, kuliah, universitas, IPK, organisasi kampus, atau sertifikat ke pengalaman_kerja_items.
 5. pengalaman_tahun & pengalaman_raw: Hitung total pengalaman kerja/magang nyata (bukan masa kuliah). Isi pengalaman_tahun sebagai angka desimal (misal 0.5 atau 2.5) dan pengalaman_raw dalam Bahasa Indonesia singkat seperti "6 bln pengalaman" atau "2 thn 4 bln pengalaman".
-6. pendidikan_items: Pisahkan setiap riwayat pendidikan ke objek tersendiri dengan institusi, jenjang_jurusan (misalnya "S1 Psikologi"), ipk (misalnya "3.45/4.00" atau ""), periode, dan catatan (misalnya "Mata Kuliah Relevan: ..."). Jangan pernah memasukkan pengalaman kerja atau magang ke pendidikan_items.
+6. pendidikan_items: Pisahkan setiap riwayat pendidikan ke objek tersendiri dengan institusi, jenjang_jurusan (misalnya "S1 Psikologi"), ipk (misalnya "3.45/4.00" atau ""), periode, dan catatan (misalnya "Mata Kuliah Relevan: ..."). Dilarang keras memasukkan pengalaman kerja, magang, atau nama perusahaan ke pendidikan_items. Pisahkan juga sertifikat ke sertifikat_items dan organisasi ke organisasi_items.
 7. Terjemahkan deskripsi, jabatan, atau ringkasan berbahasa Inggris ke Bahasa Indonesia yang natural bagi tim HR (kecuali nama perusahaan, nama kampus, nama sertifikasi resmi, dan nama software/tools seperti Excel, SAP, SQL).
 8. Jika suatu field teks tidak ditemukan isi "", jika angka tidak ditemukan isi 0, dan jika daftar tidak ditemukan isi [].
 9. Untuk ai_summary, tulis ringkasan objektif 2 hingga 3 kalimat dalam Bahasa Indonesia mengenai latar pendidikan, pengalaman kerja utama, dan keahlian menonjol.`;
@@ -902,18 +902,34 @@ export function deterministicFallbackFromText(
   }
   const skillsList = combinedSkills.slice(0, 35);
 
+  const eduLineSet = new Set(
+    rawEduText
+      .split(/\r?\n/)
+      .map((l) => l.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
   const structuredWork = [sections.experience, sections.projects]
     .filter(Boolean)
     .join("\n\n");
   const expFallbackLines = lines
-    .filter((line) =>
-      /(?:pengalaman|experience|intern|developer|staff|admin|finance|akuntan|kasir|supervisor|manager|koordinator|pt\.?|cv\.?|hotel|20\d{2}|19\d{2})/i.test(
+    .filter((line) => {
+      const lower = line.toLowerCase();
+      if (eduLineSet.has(lower)) return false;
+      if (
+        /\b(?:universitas|university|institut|institute|politeknik|polytechnic|sekolah\s+tinggi|stie|stikom|stmik|uin|iain|upn|sma|smk|madrasah|program\s+studi|fakultas|jurusan|ipk|gpa|cum\s*laude)\b/i.test(
+          line
+        )
+      ) {
+        return false;
+      }
+      return /(?:pengalaman\s+kerja|riwayat\s+pekerjaan|intern|internship|magang|developer|staff|staf|admin|finance|akuntan|kasir|supervisor|manager|koordinator|pt\.?|cv\.?|ud\.?|hotel)/i.test(
         line
-      )
-    )
+      );
+    })
     .slice(0, 16);
 
-  const rawExpText = structuredWork || expFallbackLines.join("\n") || text;
+  const rawExpText = structuredWork || expFallbackLines.join("\n");
   const untangled = splitEmbeddedWorkFromEducationText(rawEduText, rawExpText);
 
   const expYears =

@@ -50,6 +50,10 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import {
+  LinkPendingSpinner,
+  useNavigationProgress,
+} from "@/components/layout/NavigationProgress";
 import { buildPublicApplyPath } from "@/lib/apply-link";
 import {
   evaluateJobIntakeStatus,
@@ -124,6 +128,7 @@ export function JobsBoardClient({
 }) {
   const router = useRouter();
   const { showToast } = useToast();
+  const { startNavigation } = useNavigationProgress();
   const [jobs, setJobs] = React.useState<JobRecord[]>(initialJobs);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>(() =>
@@ -211,11 +216,12 @@ export function JobsBoardClient({
       : newJobs.length > 1
         ? "/candidates?stage=new"
         : null;
+  const strongThreshold = waSettings.score_thresholds.strong;
   const topMatchJob = [...matchJobs].sort(
     (a, b) => (statsByJob[b.id]?.highMatch || 0) - (statsByJob[a.id]?.highMatch || 0)
   )[0];
   const matchKpiHref = topMatchJob
-    ? `/jobs/${topMatchJob.slug}?min=75`
+    ? `/jobs/${topMatchJob.slug}?min=${strongThreshold}`
     : null;
 
   async function copyApplyLink(targetJob: JobRecord) {
@@ -436,7 +442,7 @@ export function JobsBoardClient({
             className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-emerald-50/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 transition-colors duration-150 group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-              <span>Skor Cocok ≥ 75%</span>
+              <span>Skor Cocok ≥ {strongThreshold}%</span>
               <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
                 <span>Buka</span>
                 <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
@@ -449,7 +455,7 @@ export function JobsBoardClient({
         ) : (
           <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-xs font-medium text-zinc-500">
-              Skor Cocok ≥ 75%
+              Skor Cocok ≥ {strongThreshold}%
             </div>
             <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
               {totalHighMatch}
@@ -695,6 +701,7 @@ export function JobsBoardClient({
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/jobs/${job.slug}`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className="text-base font-semibold text-zinc-900 hover:underline truncate"
                       >
                         {job.title}
@@ -754,6 +761,7 @@ export function JobsBoardClient({
                     <div className="w-full lg:w-auto grid grid-cols-4 gap-1 sm:gap-2 text-center border-y lg:border-y-0 lg:border-r border-zinc-200 py-2.5 lg:py-0 lg:pr-4">
                       <Link
                         href={`/jobs/${job.slug}?fit=all`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className="rounded-lg px-2 py-1 hover:bg-zinc-100 transition"
                         title="Lihat semua pelamar di posisi ini"
                       >
@@ -764,6 +772,7 @@ export function JobsBoardClient({
                       </Link>
                       <Link
                         href={`/jobs/${job.slug}?stage=new&fit=all`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className="rounded-lg px-2 py-1 hover:bg-zinc-100 transition"
                         title="Lihat pelamar yang perlu ditinjau"
                       >
@@ -773,7 +782,8 @@ export function JobsBoardClient({
                         <div className="text-[11px] text-zinc-500">Baru</div>
                       </Link>
                       <Link
-                        href={`/jobs/${job.slug}?min=75`}
+                        href={`/jobs/${job.slug}?min=${strongThreshold}`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className="rounded-lg px-2 py-1 hover:bg-emerald-50 transition"
                         title="Lihat pelamar lolos kriteria"
                       >
@@ -784,6 +794,7 @@ export function JobsBoardClient({
                       </Link>
                       <Link
                         href={`/jobs/${job.slug}?stage=shortlisted&fit=all`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className="rounded-lg px-2 py-1 hover:bg-amber-50 transition"
                         title="Langsung buka daftar Shortlist"
                       >
@@ -812,6 +823,7 @@ export function JobsBoardClient({
                       </Button>
                       <Link
                         href={`/jobs/${job.slug}`}
+                        onNavigate={() => startNavigation(`/jobs/${job.slug}`)}
                         className={buttonClasses({
                           variant: "primary",
                           size: "sm",
@@ -819,6 +831,7 @@ export function JobsBoardClient({
                         })}
                       >
                         <span>Lihat Pelamar</span>
+                        <LinkPendingSpinner className="h-3.5 w-3.5 animate-spin shrink-0" />
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                       <div
@@ -1025,7 +1038,11 @@ export function JobsBoardClient({
                         <PlatformBadge platform={cand.source_platform} />
                       </div>
                     </div>
-                    <ScorePill score={cand.score} unscored={cand.unscored} />
+                    <ScorePill
+                      score={cand.score}
+                      unscored={cand.unscored}
+                      thresholds={waSettings.score_thresholds}
+                    />
                   </div>
                   <div className="text-[11px] text-zinc-600 space-y-0.5">
                     <div className="truncate font-medium text-zinc-800">
@@ -1087,7 +1104,11 @@ export function JobsBoardClient({
                         {cand.jobTitle}
                       </td>
                       <td className="py-3 px-4">
-                        <ScorePill score={cand.score} unscored={cand.unscored} />
+                        <ScorePill
+                          score={cand.score}
+                          unscored={cand.unscored}
+                          thresholds={waSettings.score_thresholds}
+                        />
                       </td>
                       <td className="py-3 px-4 max-w-xs">
                         <div className="truncate font-medium text-zinc-800">
@@ -1134,6 +1155,7 @@ export function JobsBoardClient({
           title: j.title,
         }))}
         isAdmin={isAdmin}
+        defaultCityPlaceholder={waSettings.default_city}
         onSaved={(saved, isEdit) => {
           if (isEdit) {
             setJobs((prev) => prev.map((j) => (j.id === saved.id ? saved : j)));
@@ -1292,6 +1314,7 @@ export function JobsBoardClient({
             }}
             applicantCount={statsByJob[intakeJob.id]?.total || 0}
             timezone={waSettings.timezone}
+            questionTemplates={waSettings.screening_question_templates}
             onJobUpdated={(updated) => {
               setJobs((prev) =>
                 prev.map((j) => (j.id === updated.id ? updated : j))

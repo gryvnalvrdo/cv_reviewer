@@ -8,6 +8,7 @@ import { resolveCleanEducationField } from "../format";
 import {
   cleanAboutText,
   computeTotalTimelineDurationLabel,
+  extractLatestEducationSummary,
   localizeScrapedTerms,
   parseDescriptionLines,
   parseHrQaItems,
@@ -15,6 +16,7 @@ import {
   parseTimelineEntries,
   parseWorkPreferences,
   splitEmbeddedExperienceFromEducation,
+  untangleCandidateSections,
 } from "../profile-sections";
 
 describe("profile sections parser", () => {
@@ -437,5 +439,120 @@ Melaksanakan tes psikologi terhadap 50+ kandidat dalam proses seleksi.
     assert.equal(isSuspiciousCandidateName("SYAHRUL RAMADHAN"), false);
     assert.equal(isSuspiciousCandidateName("Muhammad A. Pratama"), false);
     assert.equal(isSuspiciousCandidateName("St Alfaysa Maharani Adeilla"), false);
+  });
+
+  it("extracts full latest education summary without ellipsis across Glints, Drop CV, and multi-degree entries", () => {
+    const glintsLong = extractLatestEducationSummary({
+      pendidikan:
+        "S1 di bidang Elementary School Teacher Education (PGSD)\nAgt 2019 - Jul 2023\nUniversitas Negeri Makassar\nIPK 3.78/4.00",
+      tabel_pendidikan: "S1 di bidang Elementary School Teacher Education...",
+      pengalaman_kerja: "",
+      tabel_pengalaman: "",
+      sertifikat: "",
+      organisasi: "",
+      tentang_saya: "",
+      profil_lengkap_raw: "",
+    });
+    assert.equal(
+      glintsLong.primary,
+      "S1 di bidang Elementary School Teacher Education (PGSD)"
+    );
+    assert.equal(
+      glintsLong.secondary,
+      "Universitas Negeri Makassar · Agt 2019 s.d. Jul 2023 · IPK 3.78/4.00"
+    );
+
+    const chronological = extractLatestEducationSummary({
+      pendidikan: [
+        "SMA Negeri 1 Makassar",
+        "Jul 2015 - Mei 2018",
+        "",
+        "Universitas Hasanuddin",
+        "Agt 2018 - Jul 2022",
+        "S1 Akuntansi · IPK 3.65/4.00",
+      ].join("\n"),
+      tabel_pendidikan: "",
+      pengalaman_kerja: "",
+      tabel_pengalaman: "",
+      sertifikat: "",
+      organisasi: "",
+      tentang_saya: "",
+      profil_lengkap_raw: "",
+    });
+    assert.equal(chronological.primary, "S1 Akuntansi");
+    assert.equal(
+      chronological.secondary,
+      "Universitas Hasanuddin · Agt 2018 s.d. Jul 2022 · IPK 3.65/4.00"
+    );
+
+    const dropCvSwapped = extractLatestEducationSummary({
+      pendidikan:
+        "Universitas Islam Negeri Walisongo - Semarang, Indonesia\nS1 Hukum Ekonomi Syariah",
+      tabel_pendidikan: "",
+      pengalaman_kerja: "",
+      tabel_pengalaman: "",
+      sertifikat: "",
+      organisasi: "",
+      tentang_saya: "",
+      profil_lengkap_raw: "",
+    });
+    assert.equal(dropCvSwapped.primary, "S1 Hukum Ekonomi Syariah");
+    assert.equal(
+      dropCvSwapped.secondary,
+      "Universitas Islam Negeri Walisongo · Semarang, Indonesia"
+    );
+  });
+
+  it("untangles misplaced education, work, certificates, and organizations across sections and avoids fresh-grad CV leakage", () => {
+    const untangled = untangleCandidateSections({
+      pendidikan:
+        "PT Indomarco Prismatama\nJabatan: Staff Gudang\nUniversitas Hasanuddin\nS1 Manajemen",
+      tabel_pendidikan: "",
+      pengalaman_kerja: [
+        "Universitas Islam Negeri Walisongo - Semarang, Indonesia",
+        "2019 - 2023",
+        "",
+        "Admin Pajak",
+        "Jan'24 - Des'24",
+        "PT Maju Bersama",
+        "",
+        "SERTIFIKAT",
+        "Brevet Pajak A & B",
+        "2024",
+        "",
+        "ORGANISASI",
+        "Himpunan Mahasiswa Akuntansi",
+        "2021 - 2022",
+      ].join("\n"),
+      tabel_pengalaman: "",
+      sertifikat: "",
+      organisasi: "",
+      tentang_saya: "",
+      profil_lengkap_raw: "",
+    });
+
+    assert.match(untangled.education, /Universitas Hasanuddin/i);
+    assert.match(untangled.education, /Walisongo/i);
+    assert.doesNotMatch(untangled.experience, /Walisongo/i);
+    assert.match(untangled.experience, /Admin Pajak/i);
+    assert.match(untangled.experience, /PT Indomarco/i);
+    assert.match(untangled.certificates, /Brevet Pajak A & B/i);
+    assert.match(untangled.organizations, /Himpunan Mahasiswa Akuntansi/i);
+
+    const freshGradCv = `
+ARI NUR WICAKSONO
+Semarang · 0812-3456-7890 · ari@example.com
+
+PENDIDIKAN
+Universitas Islam Negeri Walisongo - Semarang, Indonesia
+2019 - 2023
+S1 Hukum Ekonomi Syariah
+`;
+    const parsedFreshGrad = deterministicFallbackFromText(
+      freshGradCv,
+      "CV_Ari.pdf"
+    );
+    assert.equal(parsedFreshGrad.pengalaman_kerja, "");
+    assert.match(parsedFreshGrad.pendidikan, /Walisongo/i);
   });
 });

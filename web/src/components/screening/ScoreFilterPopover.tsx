@@ -8,6 +8,7 @@ import { registerEscapeHandler } from "@/lib/escape-stack";
 export function ScoreFilterPopover({
   mode,
   minScore,
+  strongThreshold = 75,
   totalCount,
   ge75Count,
   strictCount,
@@ -18,6 +19,7 @@ export function ScoreFilterPopover({
 }: {
   mode: "min" | "strict" | "all";
   minScore: number;
+  strongThreshold?: number;
   totalCount: number;
   ge75Count: number;
   strictCount: number;
@@ -169,21 +171,23 @@ export function ScoreFilterPopover({
             <button
               type="button"
               onClick={() => {
-                onSelectMin(75);
+                onSelectMin(strongThreshold);
                 setOpen(false);
               }}
               className={cn(
                 "rounded-lg border px-3 py-2 text-left transition cursor-pointer",
-                mode === "min" && minScore === 75
+                mode === "min" && minScore === strongThreshold
                   ? "border-zinc-900 bg-zinc-900 text-white"
                   : "border-zinc-200 bg-zinc-50/70 text-zinc-900 hover:border-zinc-300 hover:bg-zinc-100/70"
               )}
             >
-              <div className="font-mono-num text-xs font-bold">≥ 75%</div>
+              <div className="font-mono-num text-xs font-bold">
+                ≥ {strongThreshold}%
+              </div>
               <div
                 className={cn(
                   "text-[11px] font-mono-num mt-0.5",
-                  mode === "min" && minScore === 75
+                  mode === "min" && minScore === strongThreshold
                     ? "text-zinc-300"
                     : "text-zinc-500"
                 )}

@@ -9,7 +9,6 @@ import {
 import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
-import type { CandidateStage } from "@/lib/types";
 
 export default async function JobScreeningPage({
   params,
@@ -18,17 +17,17 @@ export default async function JobScreeningPage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ candidate?: string; tab?: string }>;
 }) {
-  const [{ slug }, sp, session] = await Promise.all([
+  const [{ slug }, sp, session, jobs] = await Promise.all([
     params,
     searchParams,
     getSessionProfile(),
-  ]);
-  const supabase = await createClient();
-
-  const [jobs, allowedJobIds] = await Promise.all([
     getCachedJobs(),
+  ]);
+  const [supabase, allowedJobIds] = await Promise.all([
+    createClient(),
     getAllowedJobIdsForUser(session.profile),
   ]);
+
   const visibleJobs = allowedJobIds
     ? jobs.filter((j) => allowedJobIds.has(j.id))
     : jobs;
@@ -42,54 +41,6 @@ export default async function JobScreeningPage({
     getCachedJobCandidates(supabase, job.id),
     getWorkspaceWaSettings(supabase),
   ]);
-
-  const uniqueHashes = Array.from(
-    new Set(
-      candidates
-        .map((c) => String(c.dedup_hash || "").trim())
-        .filter(Boolean)
-    )
-  );
-
-  const otherRows: Array<{ dedup_hash: string; job_id: string; stage: string }> = [];
-  if (visibleJobs.length > 1 && uniqueHashes.length > 0) {
-    const chunkQueries: Array<
-      PromiseLike<{
-        data: Array<{ dedup_hash: string; job_id: string; stage: string }> | null;
-      }>
-    > = [];
-    for (let i = 0; i < uniqueHashes.length; i += 200) {
-      const slice = uniqueHashes.slice(i, i + 200);
-      chunkQueries.push(
-        supabase
-          .from("candidates")
-          .select("dedup_hash, job_id, stage")
-          .neq("job_id", job.id)
-          .in("dedup_hash", slice)
-      );
-    }
-    const chunkResults = await Promise.all(chunkQueries);
-    for (const res of chunkResults) {
-      if (res.data) otherRows.push(...res.data);
-    }
-  }
-
-  const jobMap = new Map(visibleJobs.map((j) => [j.id, j]));
-  const crossJobByHash: Record<
-    string,
-    Array<{ jobTitle: string; stage: CandidateStage }>
-  > = {};
-
-  for (const row of otherRows) {
-    const hash = String(row.dedup_hash || "");
-    const targetJob = jobMap.get(String(row.job_id || ""));
-    if (!hash || !targetJob) continue;
-    if (!crossJobByHash[hash]) crossJobByHash[hash] = [];
-    crossJobByHash[hash].push({
-      jobTitle: targetJob.title,
-      stage: row.stage as CandidateStage,
-    });
-  }
 
   const allJobs = visibleJobs.map((j) => ({
     id: j.id,
@@ -113,7 +64,6 @@ export default async function JobScreeningPage({
       isAdmin={isAdminOrAbove(session.profile?.role)}
       waSettings={waSettings}
       allJobs={allJobs}
-      crossJobByHash={crossJobByHash}
     />
   );
 }

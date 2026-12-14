@@ -17,9 +17,15 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
+  NavigationProgressProvider,
+  LinkPendingSpinner,
+  useNavigationProgress,
+} from "@/components/layout/NavigationProgress";
+import {
   PresenceProvider,
   useLeavePresence,
 } from "@/components/layout/PresenceContext";
+import { APP_BRAND } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_LABELS } from "@/lib/roles";
@@ -44,17 +50,28 @@ function getInitials(name: string): string {
 export function AppShell({
   profile,
   activeJobs = [],
+  appName = APP_BRAND.name,
+  appSubtitle = APP_BRAND.subtitle,
   children,
 }: {
   profile: Profile;
   activeJobs?: Array<{ id: string; slug: string; title: string }>;
+  appName?: string;
+  appSubtitle?: string;
   children: React.ReactNode;
 }) {
   return (
     <PresenceProvider userId={profile.id}>
-      <AppShellInner profile={profile} activeJobs={activeJobs}>
-        {children}
-      </AppShellInner>
+      <NavigationProgressProvider>
+        <AppShellInner
+          profile={profile}
+          activeJobs={activeJobs}
+          appName={appName}
+          appSubtitle={appSubtitle}
+        >
+          {children}
+        </AppShellInner>
+      </NavigationProgressProvider>
     </PresenceProvider>
   );
 }
@@ -62,15 +79,20 @@ export function AppShell({
 function AppShellInner({
   profile,
   activeJobs = [],
+  appName = APP_BRAND.name,
+  appSubtitle = APP_BRAND.subtitle,
   children,
 }: {
   profile: Profile;
   activeJobs?: Array<{ id: string; slug: string; title: string }>;
+  appName?: string;
+  appSubtitle?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const leavePresence = useLeavePresence();
+  const { startNavigation } = useNavigationProgress();
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
@@ -161,16 +183,16 @@ function AppShellInner({
                 className="flex items-center gap-2.5 min-w-0"
               >
                 <img
-                  src="/brand-logo.svg"
-                  alt="CV Reviewer"
+                  src={APP_BRAND.logoUrl}
+                  alt={appName}
                   className="h-8 w-8 object-contain shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-zinc-900 truncate leading-tight">
-                    CV Reviewer
+                    {appName}
                   </div>
                   <div className="text-[11px] text-zinc-400 truncate leading-tight">
-                    Rekrutmen Internal
+                    {appSubtitle}
                   </div>
                 </div>
               </Link>
@@ -213,6 +235,7 @@ function AppShellInner({
                   <Link
                     key={item.href}
                     href={item.href}
+                    onNavigate={() => startNavigation(item.href)}
                     onClick={() => setMobileOpen(false)}
                     title={mini ? item.label : undefined}
                     className={cn(
@@ -225,6 +248,7 @@ function AppShellInner({
                   >
                     <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                     {!mini && <span className="truncate">{item.label}</span>}
+                    {!mini && <LinkPendingSpinner />}
                   </Link>
                 );
               })}
@@ -244,6 +268,7 @@ function AppShellInner({
                     <Link
                       key={job.id}
                       href={jobHref}
+                      onNavigate={() => startNavigation(jobHref)}
                       onClick={() => setMobileOpen(false)}
                       className={cn(
                         "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition",
@@ -259,6 +284,7 @@ function AppShellInner({
                         )}
                       />
                       <span className="truncate">{job.title}</span>
+                      <LinkPendingSpinner />
                     </Link>
                   );
                 })}
@@ -337,12 +363,12 @@ function AppShellInner({
             className="flex items-center gap-2 min-w-0"
           >
             <img
-              src="/brand-logo.svg"
-              alt="CV Reviewer"
+              src={APP_BRAND.logoUrl}
+              alt={appName}
               className="h-7 w-7 object-contain shrink-0"
             />
             <span className="text-sm font-bold text-zinc-900 truncate">
-              CV Reviewer
+              {appName}
             </span>
           </Link>
         </div>

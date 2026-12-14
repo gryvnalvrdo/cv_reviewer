@@ -2,16 +2,10 @@
 
 import * as React from "react";
 import {
-  AlertTriangle,
-  Ban,
-  Bookmark,
   Calendar,
-  CheckCircle2,
   ChevronRight,
   Eye,
-  History,
   MoreHorizontal,
-  Paperclip,
   Star,
   Trash2,
   XCircle,
@@ -19,38 +13,11 @@ import {
 import { ScorePill, StagePill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { HighlightText } from "@/components/ui/HighlightText";
-import { isCandidateBlacklisted, isCandidateReviewed } from "@/lib/blacklist";
-import { PLATFORM_META, STAGE_META } from "@/lib/constants";
+import { PLATFORM_META } from "@/lib/constants";
 import { registerEscapeHandler } from "@/lib/escape-stack";
-import {
-  buildCandidateMetaLine,
-  extractCleanEducation,
-  extractCleanRole,
-} from "@/lib/format";
-import { matchKeywordInText } from "@/lib/scoring";
-import type { CandidateStage, ScoredCandidate } from "@/lib/types";
-
-interface PriorityAlertItem {
-  key: "blacklist" | "crossjob" | "redflag" | "checkcv";
-  label: string;
-  title?: string;
-  tone: "blacklist" | "rose" | "amber";
-  onClick?: (e: React.MouseEvent) => void;
-}
-
-function formatFitSummary(
-  reasons: ScoredCandidate["reasons"],
-  activeMaxPoints: number
-): { allMatched: boolean; text: string } | null {
-  if (activeMaxPoints === 0 || reasons.length === 0) {
-    return null;
-  }
-  const passedCount = reasons.filter((r) => r.passed).length;
-  return {
-    allMatched: passedCount === reasons.length,
-    text: `${passedCount}/${reasons.length} syarat`,
-  };
-}
+import { extractLatestEducationSummary } from "@/lib/profile-sections";
+import type { ScoredCandidate } from "@/lib/types";
+import type { ScoreThresholds } from "@/lib/wa-templates";
 
 function formatPlatformSourceLine(c: ScoredCandidate): string {
   const label = (PLATFORM_META[c.source_platform] || PLATFORM_META.manual_upload)
@@ -59,40 +26,12 @@ function formatPlatformSourceLine(c: ScoredCandidate): string {
   return secondaryCount > 0 ? `${label} +${secondaryCount}` : label;
 }
 
-function getOrderedSkills(
-  c: ScoredCandidate,
-  highlightKeywords: string[],
-  limit: number
-): { items: string[]; remaining: number; all: string[] } {
-  const rawSkills = c.skills_list?.length
-    ? c.skills_list
-    : c.skill_kriteria
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-  const sorted = [...rawSkills].sort((a, b) => {
-    const aMatch = highlightKeywords.some((kw) => matchKeywordInText(a, kw))
-      ? 1
-      : 0;
-    const bMatch = highlightKeywords.some((kw) => matchKeywordInText(b, kw))
-      ? 1
-      : 0;
-    return bMatch - aMatch;
-  });
-  return {
-    items: sorted.slice(0, limit),
-    remaining: Math.max(0, sorted.length - limit),
-    all: sorted,
-  };
-}
-
 export function CandidateTableView({
   rows,
   startRank,
   activeMaxPoints,
-  highlightKeywords,
+  scoreThresholds,
   rowHighlightKeywords,
-  crossJobByHash,
   selectedIds,
   isAdmin,
   shortcutsDisabled,
@@ -107,19 +46,15 @@ export function CandidateTableView({
   rows: ScoredCandidate[];
   startRank: number;
   activeMaxPoints: number;
-  highlightKeywords: string[];
+  scoreThresholds?: ScoreThresholds;
   rowHighlightKeywords: string[];
-  crossJobByHash: Record<
-    string,
-    Array<{ jobTitle: string; stage: CandidateStage }>
-  >;
   selectedIds: Set<string>;
   isAdmin: boolean;
   shortcutsDisabled: boolean;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
   onToggleSelect: (id: string, checked: boolean) => void;
   onToggleSelectAllPage: (checked: boolean) => void;
-  onOpenCandidate: (id: string, tab?: "profile" | "cv") => void;
+  onOpenCandidate: (id: string) => void;
   onToggleShortlist: (id: string, next: boolean) => Promise<void>;
   onToggleRowStage: (
     candidate: ScoredCandidate,
@@ -193,7 +128,7 @@ export function CandidateTableView({
         const focused = rows[focusedIndex];
         if (focused) {
           e.preventDefault();
-          onOpenCandidate(focused.id, "profile");
+          onOpenCandidate(focused.id);
         }
       } else if (e.key === " " && focusedIndex >= 0) {
         const focused = rows[focusedIndex];
@@ -214,96 +149,6 @@ export function CandidateTableView({
     onOpenCandidate,
     onToggleSelect,
   ]);
-
-  function getTopPriorityAlert(c: ScoredCandidate): PriorityAlertItem | null {
-    if (isCandidateBlacklisted(c.talent_tags)) {
-      return {
-        key: "blacklist",
-        label: "Blacklist",
-        tone: "blacklist",
-      };
-    }
-    const crossJobs = crossJobByHash[c.dedup_hash] || [];
-    if (crossJobs.length > 0) {
-      return {
-        key: "crossjob",
-        label:
-          `Pernah melamar: ${crossJobs[0].jobTitle}` +
-          (crossJobs.length > 1 ? ` +${crossJobs.length - 1}` : ""),
-        title: crossJobs
-          .map((h) => `${h.jobTitle} (${STAGE_META[h.stage]?.label || h.stage})`)
-          .join(", "),
-        tone: "amber",
-      };
-    }
-    if (c.redFlags.length > 0) {
-      return {
-        key: "redflag",
-        label:
-          c.redFlags[0].label +
-          (c.redFlags.length > 1 ? ` +${c.redFlags.length - 1}` : ""),
-        title: c.redFlags.map((rf) => rf.detail).join(" · "),
-        tone: "rose",
-      };
-    }
-    const needsManualCv =
-      Boolean(c.cv_file_path) &&
-      ((c.ai_summary || "").includes("scan gambar") ||
-        (!c.pengalaman_kerja && !c.pendidikan && !c.email && !c.phone));
-    if (needsManualCv) {
-      return {
-        key: "checkcv",
-        label: "Perlu cek CV",
-        title:
-          "Teks CV minim atau scan gambar, klik untuk cek CV dan lengkapi data",
-        tone: "amber",
-        onClick: (e) => {
-          e.stopPropagation();
-          onOpenCandidate(c.id, "cv");
-        },
-      };
-    }
-    return null;
-  }
-
-  function renderAlertIcon(key: PriorityAlertItem["key"]) {
-    if (key === "blacklist") return <Ban className="h-3 w-3 shrink-0" />;
-    if (key === "crossjob") return <History className="h-3 w-3 shrink-0" />;
-    return <AlertTriangle className="h-3 w-3 shrink-0" />;
-  }
-
-  function renderPriorityAlert(alert: PriorityAlertItem) {
-    const toneClass =
-      alert.tone === "blacklist"
-        ? "bg-rose-50 text-rose-700 font-semibold px-1.5 py-0.5 rounded"
-        : alert.tone === "rose"
-          ? "text-rose-600 font-medium"
-          : "text-amber-700 font-medium";
-
-    if (alert.onClick) {
-      return (
-        <button
-          type="button"
-          onClick={alert.onClick}
-          title={alert.title}
-          className={`inline-flex items-center gap-1 text-[11px] max-w-full hover:underline cursor-pointer ${toneClass}`}
-        >
-          {renderAlertIcon(alert.key)}
-          <span className="truncate">{alert.label}</span>
-        </button>
-      );
-    }
-
-    return (
-      <span
-        title={alert.title}
-        className={`inline-flex items-center gap-1 text-[11px] max-w-full ${toneClass}`}
-      >
-        {renderAlertIcon(alert.key)}
-        <span className="truncate">{alert.label}</span>
-      </span>
-    );
-  }
 
   const allSelectedOnPage =
     rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
@@ -326,27 +171,19 @@ export function CandidateTableView({
                   <span>Rank &amp; ★</span>
                 </div>
               </th>
-              <th className="py-2.5 px-3 w-32">Skor &amp; Stage</th>
-              <th className="py-2.5 px-3 min-w-[220px]">Kandidat</th>
-              <th className="py-2.5 px-3 min-w-[220px]">
-                Pendidikan &amp; Pengalaman
-              </th>
-              <th className="py-2.5 px-3 min-w-[200px]">Skill &amp; Kecocokan</th>
+              <th className="py-2.5 px-3 w-36">Skor &amp; Stage</th>
+              <th className="py-2.5 px-3 w-[26%] min-w-[210px]">Kandidat</th>
+              <th className="py-2.5 px-3">Pendidikan</th>
               <th className="py-2.5 pl-3 pr-4 w-24 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-200 text-xs bg-white">
             {rows.map((c, idx) => {
               const globalRank = startRank + idx;
-              const roleSummary = extractCleanRole(c);
-              const eduSummary = extractCleanEducation(c);
-              const metaLine = buildCandidateMetaLine(c);
+              const edu = extractLatestEducationSummary(c);
               const platformText = formatPlatformSourceLine(c);
-              const fitSummary = formatFitSummary(c.reasons, activeMaxPoints);
-              const skills = getOrderedSkills(c, highlightKeywords, 2);
-              const topAlert = getTopPriorityAlert(c);
-              const unread =
-                c.stage === "new" && !isCandidateReviewed(c.talent_tags);
+              const showStageBadge =
+                c.stage !== "new" && c.stage !== "shortlisted";
               const isFocused = idx === focusedIndex;
               const openMenuUpward = idx >= rows.length - 2 && rows.length > 3;
 
@@ -355,7 +192,7 @@ export function CandidateTableView({
                   key={c.id}
                   onClick={() => {
                     setFocusedIndex(idx);
-                    onOpenCandidate(c.id, "profile");
+                    onOpenCandidate(c.id);
                   }}
                   className={`group cursor-pointer transition-colors ${
                     isFocused
@@ -364,7 +201,7 @@ export function CandidateTableView({
                   }`}
                 >
                   <td
-                    className="py-3 pl-4 pr-2 align-top"
+                    className="py-2.5 pl-4 pr-2 align-top"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center gap-1.5 pt-0.5">
@@ -406,11 +243,12 @@ export function CandidateTableView({
                     </div>
                   </td>
 
-                  <td className="py-3 px-3 align-top">
-                    <div className="flex flex-col items-start gap-1.5">
+                  <td className="py-2.5 px-3 align-top">
+                    <div className="flex flex-col items-start gap-1">
                       <ScorePill
                         score={c.score}
                         unscored={activeMaxPoints === 0}
+                        thresholds={scoreThresholds}
                       />
                       {c.knockoutFailed ? (
                         <span
@@ -422,145 +260,57 @@ export function CandidateTableView({
                           Gagal Wajib
                         </span>
                       ) : null}
-                      {c.stage !== "new" ? <StagePill stage={c.stage} /> : null}
+                      {showStageBadge ? <StagePill stage={c.stage} /> : null}
                     </div>
                   </td>
 
-                  <td className="py-3 px-3 align-top max-w-[260px]">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {unread ? (
-                          <span
-                            title="Belum dibaca"
-                            aria-label="Belum dibaca"
-                            className="h-2 w-2 rounded-full bg-sky-500 shrink-0"
-                          />
-                        ) : null}
-                        <span className="text-[13px] font-semibold text-zinc-900 group-hover:underline truncate">
-                          {c.nama}
-                        </span>
-                        {c.cv_file_path ? (
-                          <span
-                            title="Ada lampiran berkas CV"
-                            className="text-zinc-500 shrink-0"
-                          >
-                            <Paperclip className="h-3.5 w-3.5" />
-                          </span>
-                        ) : null}
-                        {c.talent_pool ? (
-                          <span
-                            title="Tersimpan di Talent Pool"
-                            className="text-zinc-500 shrink-0"
-                          >
-                            <Bookmark className="h-3.5 w-3.5" />
-                          </span>
-                        ) : null}
+                  <td className="py-2.5 px-3 align-top">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-[13px] font-semibold text-zinc-900 group-hover:underline break-words">
+                        <HighlightText
+                          text={c.nama}
+                          keywords={rowHighlightKeywords}
+                        />
                       </div>
-
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
-                        <span className="truncate">{platformText}</span>
-                        {c.whatsapp_invited_at ? (
-                          <>
-                            <span className="text-zinc-300">·</span>
-                            <span
-                              title={`Sudah dikirim WhatsApp pada ${new Date(
-                                c.whatsapp_invited_at
-                              ).toLocaleDateString("id-ID")}`}
-                              className="text-emerald-700 font-medium whitespace-nowrap"
-                            >
-                              Sudah WA
-                            </span>
-                          </>
-                        ) : null}
+                      <div className="text-[11px] text-zinc-500">
+                        {platformText}
                       </div>
-
-                      {topAlert ? (
-                        <div className="min-w-0">
-                          {renderPriorityAlert(topAlert)}
-                        </div>
-                      ) : null}
                     </div>
                   </td>
 
-                  <td className="py-3 px-3 align-top max-w-[260px]">
-                    <div className="space-y-1">
-                      <div className="font-medium text-zinc-900 line-clamp-1">
-                        <HighlightText
-                          text={roleSummary}
-                          keywords={rowHighlightKeywords}
-                        />
-                      </div>
-                      <div className="text-zinc-600 line-clamp-1">
-                        <HighlightText
-                          text={eduSummary}
-                          keywords={rowHighlightKeywords}
-                        />
-                      </div>
-                      {metaLine ? (
-                        <div className="text-[11px] text-zinc-500 line-clamp-1">
+                  <td className="py-2.5 px-3 align-top">
+                    {edu.primary ? (
+                      <div className="space-y-0.5">
+                        <div className="font-medium text-zinc-900 leading-snug break-words">
                           <HighlightText
-                            text={metaLine}
+                            text={edu.primary}
                             keywords={rowHighlightKeywords}
                           />
                         </div>
-                      ) : null}
-                    </div>
-                  </td>
-
-                  <td className="py-3 px-3 align-top max-w-[230px]">
-                    <div className="space-y-1">
-                      {skills.items.length > 0 && (
-                        <div className="flex items-center flex-nowrap gap-1 overflow-hidden">
-                          {skills.items.map((skill, sIdx) => (
-                            <span
-                              key={`${skill}-${sIdx}`}
-                              title={skill}
-                              className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 text-[11px] max-w-[110px] truncate shrink-0"
-                            >
-                              {skill}
-                            </span>
-                          ))}
-                          {skills.remaining > 0 && (
-                            <span
-                              title={skills.all.join(", ")}
-                              className="px-1.5 py-0.5 rounded bg-zinc-50 border border-zinc-200 text-zinc-500 text-[10px] font-mono-num shrink-0"
-                            >
-                              +{skills.remaining}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {fitSummary ? (
-                        <div className="text-[11px]">
-                          <span
-                            className={`inline-flex items-center gap-1 ${
-                              fitSummary.allMatched
-                                ? "text-emerald-700 font-medium"
-                                : "text-zinc-500"
-                            }`}
-                          >
-                            {fitSummary.allMatched ? (
-                              <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
-                            ) : null}
-                            <span>{fitSummary.text}</span>
-                          </span>
-                        </div>
-                      ) : skills.items.length === 0 ? (
-                        <span className="text-[11px] text-zinc-400">
-                          Skill belum diisi
-                        </span>
-                      ) : null}
-                    </div>
+                        {edu.secondary ? (
+                          <div className="text-[11px] text-zinc-500 leading-snug break-words">
+                            <HighlightText
+                              text={edu.secondary}
+                              keywords={rowHighlightKeywords}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <span className="text-zinc-400">
+                        Pendidikan belum diisi
+                      </span>
+                    )}
                   </td>
 
                   <td
-                    className="py-3 pl-3 pr-4 align-top text-right"
+                    className="py-2.5 pl-3 pr-4 align-top text-right"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="inline-flex items-center justify-end gap-1.5">
                       <button
                         type="button"
-                        onClick={() => onOpenCandidate(c.id, "profile")}
+                        onClick={() => onOpenCandidate(c.id)}
                         title="Lihat detail"
                         aria-label={`Lihat detail ${c.nama}`}
                         className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 focus-visible:ring-offset-1 cursor-pointer"
@@ -660,20 +410,15 @@ export function CandidateTableView({
       <div className="lg:hidden divide-y divide-zinc-200">
         {rows.map((c, idx) => {
           const globalRank = startRank + idx;
-          const roleSummary = extractCleanRole(c);
-          const eduSummary = extractCleanEducation(c);
-          const metaLine = buildCandidateMetaLine(c);
+          const edu = extractLatestEducationSummary(c);
           const platformText = formatPlatformSourceLine(c);
-          const fitSummary = formatFitSummary(c.reasons, activeMaxPoints);
-          const skills = getOrderedSkills(c, highlightKeywords, 2);
-          const topAlert = getTopPriorityAlert(c);
-          const unread =
-            c.stage === "new" && !isCandidateReviewed(c.talent_tags);
+          const showStageBadge =
+            c.stage !== "new" && c.stage !== "shortlisted";
 
           return (
             <div
               key={c.id}
-              onClick={() => onOpenCandidate(c.id, "profile")}
+              onClick={() => onOpenCandidate(c.id)}
               className="p-4 space-y-3 bg-white active:bg-zinc-50/80 transition cursor-pointer"
             >
               <div className="flex items-start justify-between gap-2.5">
@@ -690,34 +435,22 @@ export function CandidateTableView({
                   />
                   <div
                     className="min-w-0 flex-1 cursor-pointer"
-                    onClick={() => onOpenCandidate(c.id, "profile")}
+                    onClick={() => onOpenCandidate(c.id)}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
                       <span className="font-mono-num text-xs text-zinc-500 shrink-0">
                         #{globalRank}
                       </span>
-                      {unread ? (
-                        <span
-                          title="Belum dibaca"
-                          aria-label="Belum dibaca"
-                          className="h-2 w-2 rounded-full bg-sky-500 shrink-0"
+                      <span className="text-sm font-semibold text-zinc-900 break-words">
+                        <HighlightText
+                          text={c.nama}
+                          keywords={rowHighlightKeywords}
                         />
-                      ) : null}
-                      <span className="text-sm font-semibold text-zinc-900 truncate">
-                        {c.nama}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-zinc-500">
                       <span>{platformText}</span>
-                      {c.whatsapp_invited_at ? (
-                        <>
-                          <span className="text-zinc-300">·</span>
-                          <span className="text-emerald-700 font-medium">
-                            Sudah WA
-                          </span>
-                        </>
-                      ) : null}
-                      {c.stage !== "new" ? <StagePill stage={c.stage} /> : null}
+                      {showStageBadge ? <StagePill stage={c.stage} /> : null}
                       {c.knockoutFailed ? (
                         <span className="inline-flex items-center rounded-md border border-rose-200 bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
                           Gagal Wajib
@@ -726,82 +459,37 @@ export function CandidateTableView({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0">
+                <div className="shrink-0 flex flex-col items-end gap-1">
                   <ScorePill
                     score={c.score}
                     unscored={activeMaxPoints === 0}
+                    thresholds={scoreThresholds}
                   />
                 </div>
               </div>
 
-              <div className="space-y-1 text-xs">
-                <div className="font-medium text-zinc-800 line-clamp-1">
-                  <HighlightText
-                    text={roleSummary}
-                    keywords={rowHighlightKeywords}
-                  />
-                </div>
-                <div className="text-zinc-600 line-clamp-1">
-                  <HighlightText
-                    text={eduSummary}
-                    keywords={rowHighlightKeywords}
-                  />
-                </div>
-                {metaLine ? (
-                  <div className="text-[11px] text-zinc-500">
-                    <HighlightText
-                      text={metaLine}
-                      keywords={rowHighlightKeywords}
-                    />
-                  </div>
-                ) : null}
-              </div>
-
-              {topAlert ? (
-                <div className="min-w-0">{renderPriorityAlert(topAlert)}</div>
-              ) : null}
-
-              {(skills.items.length > 0 || fitSummary) && (
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  {skills.items.length > 0 ? (
-                    <div className="flex items-center flex-nowrap gap-1 overflow-hidden min-w-0">
-                      {skills.items.map((skill, sIdx) => (
-                        <span
-                          key={`${skill}-${sIdx}`}
-                          title={skill}
-                          className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 max-w-[115px] truncate shrink-0"
-                        >
-                          {skill}
-                        </span>
-                      ))}
-                      {skills.remaining > 0 && (
-                        <span
-                          title={skills.all.join(", ")}
-                          className="px-1.5 py-0.5 rounded bg-zinc-50 border border-zinc-200 text-zinc-500 text-[10px] font-mono-num shrink-0"
-                        >
-                          +{skills.remaining}
-                        </span>
-                      )}
+              <div className="text-xs space-y-0.5">
+                {edu.primary ? (
+                  <>
+                    <div className="font-medium text-zinc-900 leading-snug break-words">
+                      <HighlightText
+                        text={edu.primary}
+                        keywords={rowHighlightKeywords}
+                      />
                     </div>
-                  ) : (
-                    <span />
-                  )}
-                  {fitSummary ? (
-                    <span
-                      className={`inline-flex items-center gap-1 shrink-0 ${
-                        fitSummary.allMatched
-                          ? "text-emerald-700 font-medium"
-                          : "text-zinc-500"
-                      }`}
-                    >
-                      {fitSummary.allMatched ? (
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
-                      ) : null}
-                      <span>{fitSummary.text}</span>
-                    </span>
-                  ) : null}
-                </div>
-              )}
+                    {edu.secondary ? (
+                      <div className="text-[11px] text-zinc-500 leading-snug break-words">
+                        <HighlightText
+                          text={edu.secondary}
+                          keywords={rowHighlightKeywords}
+                        />
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="text-zinc-400">Pendidikan belum diisi</div>
+                )}
+              </div>
 
               <div
                 className="flex items-center gap-2 pt-2 border-t border-zinc-100"
@@ -830,7 +518,7 @@ export function CandidateTableView({
                   variant="secondary"
                   size="sm"
                   className="flex-1 min-h-[44px] justify-center"
-                  onClick={() => onOpenCandidate(c.id, "profile")}
+                  onClick={() => onOpenCandidate(c.id)}
                 >
                   <span>Lihat Profil &amp; CV</span>
                   <ChevronRight className="h-4 w-4" />

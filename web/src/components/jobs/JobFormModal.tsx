@@ -6,6 +6,7 @@ import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { extractJobIntakeSettings } from "@/lib/job-intake";
+import { APP_BRAND } from "@/lib/app-config";
 import type { JobRecord, JobStatus } from "@/lib/types";
 
 export interface CopyableJobOption {
@@ -20,6 +21,7 @@ export function JobFormModal({
   duplicateFromJob = null,
   copyableJobs = [],
   isAdmin = false,
+  defaultCityPlaceholder = APP_BRAND.defaultCityPlaceholder,
   onSaved,
   onDeleted,
 }: {
@@ -29,6 +31,7 @@ export function JobFormModal({
   duplicateFromJob?: JobRecord | null;
   copyableJobs?: CopyableJobOption[];
   isAdmin?: boolean;
+  defaultCityPlaceholder?: string;
   onSaved: (job: JobRecord, isEdit: boolean) => void;
   onDeleted?: (jobId: string) => void;
 }) {
@@ -251,7 +254,7 @@ export function JobFormModal({
             <Input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="Contoh: Makassar"
+              placeholder={`Contoh: ${defaultCityPlaceholder}`}
             />
           </div>
           <div className="space-y-1">

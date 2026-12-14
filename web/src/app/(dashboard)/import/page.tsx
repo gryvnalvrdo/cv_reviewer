@@ -65,6 +65,7 @@ export default async function ImportPage({
       jobs={lightJobs}
       applicantCounts={applicantCounts}
       timezone={waSettings.timezone}
+      questionTemplates={waSettings.screening_question_templates}
       initialJobId={sp.job}
       initialTab={sp.tab}
     />

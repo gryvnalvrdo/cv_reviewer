@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { APP_BRAND } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { isExternalJobPortal } from "@/lib/constants";
 import {
@@ -86,7 +87,7 @@ interface ScheduleTarget {
 
 function downloadIcsFile(
   item: ScheduledInterviewItem,
-  timezone: WorkspaceWaSettings["timezone"]
+  waSettings: WorkspaceWaSettings
 ) {
   const ics = buildIcsContent({
     candidateName: item.candidateName,
@@ -96,7 +97,10 @@ function downloadIcsFile(
     location: item.location,
     phone: item.phone,
     email: item.email,
-    timezone,
+    timezone: waSettings.timezone,
+    durationMinutes: waSettings.default_interview_duration_minutes,
+    appName: waSettings.app_name,
+    calendarDomain: APP_BRAND.calendarDomain,
   });
   const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -147,10 +151,11 @@ export function InterviewsClient({
     React.useState<UnscheduledInterviewCandidate[]>(unscheduled);
   const [showPast, setShowPast] = React.useState(false);
 
+  const defaultTime = waSettings.default_interview_time || "10:00";
   const [scheduleTarget, setScheduleTarget] =
     React.useState<ScheduleTarget | null>(null);
   const [schedDate, setSchedDate] = React.useState("");
-  const [schedTime, setSchedTime] = React.useState("10:00");
+  const [schedTime, setSchedTime] = React.useState(defaultTime);
   const [schedLocation, setSchedLocation] = React.useState(
     waSettings.default_location
   );
@@ -239,7 +244,7 @@ export function InterviewsClient({
   ) {
     setScheduleTarget(target);
     setSchedDate(existing?.date || getTomorrowYmd());
-    setSchedTime(existing?.time || "10:00");
+    setSchedTime(existing?.time || defaultTime);
     setSchedLocation(existing?.location || waSettings.default_location);
   }
 
@@ -533,6 +538,7 @@ export function InterviewsClient({
                     phone: cleanPhone,
                     email: item.email,
                     timezone: waSettings.timezone,
+                    durationMinutes: waSettings.default_interview_duration_minutes,
                   });
 
                   return (
@@ -687,7 +693,7 @@ export function InterviewsClient({
                           variant="secondary"
                           size="sm"
                           onClick={() =>
-                            downloadIcsFile(item, waSettings.timezone)
+                            downloadIcsFile(item, waSettings)
                           }
                         >
                           <Download className="h-3.5 w-3.5" />

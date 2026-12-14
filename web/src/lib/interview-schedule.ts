@@ -1,3 +1,4 @@
+import { APP_BRAND } from "./app-config";
 import { TIMEZONE_CONFIG, type TimezoneCode } from "./wa-templates";
 
 export interface ParsedInterviewSchedule {
@@ -90,12 +91,12 @@ export function parseInterviewScheduleNote(
   };
 }
 
-function toCompactUtcStamp(isoWithOffset: string, addHours = 0): string {
+function toCompactUtcStamp(isoWithOffset: string, addMinutes = 0): string {
   const base = new Date(isoWithOffset);
   if (Number.isNaN(base.getTime())) {
     return "";
   }
-  const shifted = new Date(base.getTime() + addHours * 3600_000);
+  const shifted = new Date(base.getTime() + addMinutes * 60_000);
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
     `${shifted.getUTCFullYear()}` +
@@ -116,14 +117,19 @@ export function buildGoogleCalendarUrl(input: {
   phone?: string;
   email?: string;
   timezone?: TimezoneCode;
+  durationMinutes?: number;
 }): string {
   const tz = TIMEZONE_CONFIG[input.timezone || "WITA"] || TIMEZONE_CONFIG.WITA;
   const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
   const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
   const mm = hhmmMatch ? hhmmMatch[2] : "00";
+  const durationMinutes =
+    typeof input.durationMinutes === "number" && input.durationMinutes > 0
+      ? Math.round(input.durationMinutes)
+      : 60;
   const startIso = `${input.date}T${hh}:${mm}:00${tz.offset}`;
   const startStamp = toCompactUtcStamp(startIso, 0);
-  const endStamp = toCompactUtcStamp(startIso, 1);
+  const endStamp = toCompactUtcStamp(startIso, durationMinutes);
 
   const detailsParts = [
     `Kandidat: ${input.candidateName}`,
@@ -153,19 +159,30 @@ export function buildIcsContent(input: {
   phone?: string;
   email?: string;
   timezone?: TimezoneCode;
+  durationMinutes?: number;
+  appName?: string;
+  calendarDomain?: string;
 }): string {
   const tz = TIMEZONE_CONFIG[input.timezone || "WITA"] || TIMEZONE_CONFIG.WITA;
   const hhmmMatch = (input.time || "09:00").match(/(\d{1,2})[:.](\d{2})/);
   const hh = hhmmMatch ? hhmmMatch[1].padStart(2, "0") : "09";
   const mm = hhmmMatch ? hhmmMatch[2] : "00";
+  const durationMinutes =
+    typeof input.durationMinutes === "number" && input.durationMinutes > 0
+      ? Math.round(input.durationMinutes)
+      : 60;
+  const cleanDomain = (input.calendarDomain || APP_BRAND.calendarDomain).trim() || "cvreviewer.local";
+  const cleanAppName =
+    (input.appName || APP_BRAND.name).replace(/[\r\n/]+/g, " ").trim() ||
+    "CV Reviewer";
   const startIso = `${input.date}T${hh}:${mm}:00${tz.offset}`;
   const dtStart = toCompactUtcStamp(startIso, 0);
-  const dtEnd = toCompactUtcStamp(startIso, 1);
+  const dtEnd = toCompactUtcStamp(startIso, durationMinutes);
   const dtStamp = toCompactUtcStamp(new Date().toISOString(), 0);
   const uid = `cvr-${input.date}-${hh}${mm}-${input.candidateName
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "")
-    .slice(0, 16)}@cvreviewer.local`;
+    .slice(0, 16)}@${cleanDomain}`;
 
   const desc = [
     `Kandidat: ${input.candidateName}`,
@@ -182,7 +199,7 @@ export function buildIcsContent(input: {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID://CV Reviewer//Interview Scheduler//ID",
+    `PRODID://${cleanAppName}//Interview Scheduler//ID`,
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
     `UID:${uid}`,

@@ -1,5 +1,4 @@
 export const BLACKLIST_TAG = "__blacklist";
-export const REVIEWED_TAG = "__reviewed";
 export const BLACKLIST_NOTE_PREFIX = "[BLACKLIST]";
 
 export function isCandidateBlacklisted(
@@ -8,30 +7,11 @@ export function isCandidateBlacklisted(
   return Array.isArray(tags) && tags.includes(BLACKLIST_TAG);
 }
 
-export function isCandidateReviewed(
-  tags: string[] | null | undefined
-): boolean {
-  return Array.isArray(tags) && tags.includes(REVIEWED_TAG);
-}
-
 export function getVisibleTalentTags(
   tags: string[] | null | undefined
 ): string[] {
   if (!Array.isArray(tags)) return [];
   return tags.filter((tag) => !tag.startsWith("__"));
-}
-
-export function addReviewedTag(tags: string[] | null | undefined): string[] {
-  const list = Array.isArray(tags) ? [...tags] : [];
-  if (!list.includes(REVIEWED_TAG)) {
-    list.push(REVIEWED_TAG);
-  }
-  return list;
-}
-
-export function removeReviewedTag(tags: string[] | null | undefined): string[] {
-  if (!Array.isArray(tags)) return [];
-  return tags.filter((tag) => tag !== REVIEWED_TAG);
 }
 
 export function addBlacklistTag(

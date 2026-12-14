@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowLeft,
   CalendarClock,
   Check,
@@ -46,11 +45,9 @@ import { Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
-import { isCandidateReviewed } from "@/lib/blacklist";
 import {
   mergeCriteria,
   PLATFORM_META,
-  REJECT_REASONS,
   STAGE_META,
 } from "@/lib/constants";
 import { registerEscapeHandler } from "@/lib/escape-stack";
@@ -72,6 +69,7 @@ import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import { normalizePhone } from "@/lib/normalize";
 import {
   getActiveHighlightKeywords,
+  hasAnyScoreAtLeast,
   matchKeywordInText,
   rankAndFilterCandidates,
 } from "@/lib/scoring";
@@ -85,6 +83,7 @@ import type {
 } from "@/lib/types";
 import {
   DEFAULT_WA_SETTINGS,
+  renderShareShortlistWaMessage,
   type WorkspaceWaSettings,
 } from "@/lib/wa-templates";
 
@@ -126,7 +125,6 @@ export function ScreeningWorkspace({
   isAdmin = false,
   waSettings = DEFAULT_WA_SETTINGS,
   allJobs = [],
-  crossJobByHash = {},
 }: {
   job: JobRecord;
   initialCandidates: CandidateRecord[];
@@ -135,10 +133,6 @@ export function ScreeningWorkspace({
   isAdmin?: boolean;
   waSettings?: WorkspaceWaSettings;
   allJobs?: Array<{ id: string; slug: string; title: string; status: string }>;
-  crossJobByHash?: Record<
-    string,
-    Array<{ jobTitle: string; stage: CandidateStage }>
-  >;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -188,6 +182,9 @@ export function ScreeningWorkspace({
     "idle" | "saving" | "saved" | "error"
   >("idle");
 
+  const strongThreshold = waSettings.score_thresholds.strong;
+  const mediumThreshold = waSettings.score_thresholds.medium;
+
   const [minScoreThreshold, setMinScoreThreshold] = React.useState<number>(() => {
     const minParam = searchParams.get("min");
     if (minParam !== null) {
@@ -197,9 +194,9 @@ export function ScreeningWorkspace({
       }
     }
     if (searchParams.get("fit") === "matched70") {
-      return 70;
+      return strongThreshold;
     }
-    return 75;
+    return strongThreshold;
   });
   const [criteriaFitMode, setCriteriaFitMode] = React.useState<CriteriaFitMode>(
     () => {
@@ -215,14 +212,12 @@ export function ScreeningWorkspace({
       const f = searchParams.get("fit");
       if (f === "matched70") return "min";
       if (f === "strict" || f === "all") return f;
-      const initEval = rankAndFilterCandidates(
-        initialCandidates,
-        mergeCriteria(job.criteria),
-        { applyTopN: false }
-      );
       if (
-        initEval.activeMaxPoints > 0 &&
-        initEval.allScored.some((c) => c.score >= 75)
+        hasAnyScoreAtLeast(
+          initialCandidates,
+          mergeCriteria(job.criteria),
+          strongThreshold
+        )
       ) {
         return "min";
       }
@@ -334,17 +329,8 @@ export function ScreeningWorkspace({
   const [cityFilter, setCityFilter] = React.useState(
     () => searchParams.get("city") || "all"
   );
-  const [redFlagFilter, setRedFlagFilter] = React.useState<
-    "all" | "clean" | "flagged"
-  >(() => {
-    const rf = searchParams.get("rf");
-    return rf === "clean" || rf === "flagged" ? rf : "all";
-  });
   const [onlyMustPass, setOnlyMustPass] = React.useState(
     () => searchParams.get("req") === "1"
-  );
-  const [onlyUnread, setOnlyUnread] = React.useState(
-    () => searchParams.get("unread") === "1"
   );
   const [quickQuery, setQuickQuery] = React.useState(
     () => searchParams.get("q") || ""
@@ -438,9 +424,7 @@ export function ScreeningWorkspace({
     (dateFilter !== "all" ? 1 : 0) +
     (salaryFilter !== "all" ? 1 : 0) +
     (skillFilter !== "all" ? 1 : 0) +
-    (redFlagFilter !== "all" ? 1 : 0) +
     (onlyMustPass ? 1 : 0) +
-    (onlyUnread ? 1 : 0) +
     (onlyWithCv ? 1 : 0) +
     (onlyWithPhone ? 1 : 0) +
     (onlyUninvitedWa ? 1 : 0);
@@ -466,19 +450,26 @@ export function ScreeningWorkspace({
         platformFilter,
         stageFilter: "all",
         applyTopN: false,
+        scoreThresholds: waSettings.score_thresholds,
       }),
-    [candidates, criteria, debouncedQuery, platformFilter]
+    [
+      candidates,
+      criteria,
+      debouncedQuery,
+      platformFilter,
+      waSettings.score_thresholds,
+    ]
   );
 
   const scorePresetCounts = React.useMemo(() => {
     let ge75 = 0;
     let current = 0;
     for (const c of baseFiltered) {
-      if (c.score >= 75) ge75 += 1;
+      if (c.score >= strongThreshold) ge75 += 1;
       if (c.score >= minScoreThreshold) current += 1;
     }
     return { ge75, current };
-  }, [baseFiltered, minScoreThreshold]);
+  }, [baseFiltered, minScoreThreshold, strongThreshold]);
 
   const criteriaFiltered = React.useMemo(() => {
     if (
@@ -497,14 +488,19 @@ export function ScreeningWorkspace({
   const tierCounts = React.useMemo(() => {
     const unrejectedLowIds: string[] = [];
     for (const c of allScored) {
-      if (activeMaxPoints > 0 && c.score < 50 && c.stage !== "rejected") {
+      if (
+        activeMaxPoints > 0 &&
+        c.score < mediumThreshold &&
+        c.stage !== "rejected"
+      ) {
         unrejectedLowIds.push(c.id);
       }
     }
     return { unrejectedLowIds };
-  }, [allScored, activeMaxPoints]);
+  }, [allScored, activeMaxPoints, mediumThreshold]);
 
   const detectedCampuses = React.useMemo(() => {
+    if (!filtersOpen && campusFilter === "all") return [];
     const counts = new Map<string, number>();
     for (const c of allScored) {
       const campus = extractCampusName(c);
@@ -516,9 +512,10 @@ export function ScreeningWorkspace({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 12)
       .map(([name, count]) => ({ name, count }));
-  }, [allScored]);
+  }, [allScored, filtersOpen, campusFilter]);
 
   const detectedSkills = React.useMemo(() => {
+    if (!filtersOpen && skillFilter === "all") return [];
     const countByKey = new Map<string, { name: string; count: number }>();
     const criteriaKeywords = criteria.skill_keywords
       .map((kw) => kw.trim())
@@ -586,7 +583,7 @@ export function ScreeningWorkspace({
       })
       .slice(0, 15)
       .map(([, item]) => item);
-  }, [candidates, criteria.skill_keywords]);
+  }, [candidates, criteria.skill_keywords, filtersOpen, skillFilter]);
 
   const withCvCount = React.useMemo(
     () => criteriaFiltered.filter((c) => Boolean(c.cv_file_path)).length,
@@ -613,6 +610,7 @@ export function ScreeningWorkspace({
   );
 
   const detectedCities = React.useMemo(() => {
+    if (!filtersOpen && cityFilter === "all") return [];
     const labelByKey = new Map<string, string>();
     const counts = new Map<string, number>();
     for (const c of allScored) {
@@ -629,7 +627,7 @@ export function ScreeningWorkspace({
         name: labelByKey.get(key) || key,
         count,
       }));
-  }, [allScored]);
+  }, [allScored, filtersOpen, cityFilter]);
 
   const latestBatch = React.useMemo(
     () => detectLatestIntakeBatch(candidates),
@@ -736,16 +734,6 @@ export function ScreeningWorkspace({
     customSinceDate,
   ]);
 
-  const redFlagCounts = React.useMemo(() => {
-    let clean = 0;
-    let flagged = 0;
-    for (const c of criteriaFiltered) {
-      if (c.redFlags.length > 0) flagged += 1;
-      else clean += 1;
-    }
-    return { clean, flagged };
-  }, [criteriaFiltered]);
-
   const hasRequiredCriteria = (criteria.required_criteria || []).length > 0;
 
   const mustPassCount = React.useMemo(() => {
@@ -777,11 +765,6 @@ export function ScreeningWorkspace({
   const preStageFiltered = React.useMemo(() => {
     let list = criteriaFiltered;
 
-    if (onlyUnread) {
-      list = list.filter(
-        (c) => c.stage === "new" && !isCandidateReviewed(c.talent_tags)
-      );
-    }
     if (onlyWithCv) {
       list = list.filter((c) => Boolean(c.cv_file_path));
     }
@@ -793,11 +776,6 @@ export function ScreeningWorkspace({
     }
     if (onlyMustPass && hasRequiredCriteria) {
       list = list.filter((c) => !c.knockoutFailed);
-    }
-    if (redFlagFilter === "clean") {
-      list = list.filter((c) => c.redFlags.length === 0);
-    } else if (redFlagFilter === "flagged") {
-      list = list.filter((c) => c.redFlags.length > 0);
     }
     if (dateFilter !== "all") {
       const nowMs = Date.now();
@@ -880,13 +858,11 @@ export function ScreeningWorkspace({
     return list;
   }, [
     criteriaFiltered,
-    onlyUnread,
     onlyWithCv,
     onlyWithPhone,
     onlyUninvitedWa,
     onlyMustPass,
     hasRequiredCriteria,
-    redFlagFilter,
     dateFilter,
     latestBatch.cutoffMs,
     customSinceDate,
@@ -955,9 +931,7 @@ export function ScreeningWorkspace({
     customSinceDate,
     salaryFilter,
     skillFilter,
-    redFlagFilter,
     onlyMustPass,
-    onlyUnread,
     onlyWithCv,
     onlyWithPhone,
     onlyUninvitedWa,
@@ -981,9 +955,7 @@ export function ScreeningWorkspace({
     customSinceDate,
     salaryFilter,
     skillFilter,
-    redFlagFilter,
     onlyMustPass,
-    onlyUnread,
     onlyWithCv,
     onlyWithPhone,
     onlyUninvitedWa,
@@ -1020,9 +992,7 @@ export function ScreeningWorkspace({
       }
       if (salaryFilter !== "all") params.set("sal", salaryFilter);
       if (skillFilter !== "all") params.set("skill", skillFilter);
-      if (redFlagFilter !== "all") params.set("rf", redFlagFilter);
       if (onlyMustPass) params.set("req", "1");
-      if (onlyUnread) params.set("unread", "1");
       if (sortBy !== "score") params.set("sort", sortBy);
       if (onlyWithCv) params.set("cv", "1");
       if (onlyWithPhone) params.set("wa", "1");
@@ -1051,9 +1021,7 @@ export function ScreeningWorkspace({
     customSinceDate,
     salaryFilter,
     skillFilter,
-    redFlagFilter,
     onlyMustPass,
-    onlyUnread,
     sortBy,
     onlyWithCv,
     onlyWithPhone,
@@ -1828,9 +1796,7 @@ export function ScreeningWorkspace({
     setCustomSinceDate("");
     setSalaryFilter("all");
     setSkillFilter("all");
-    setRedFlagFilter("all");
     setOnlyMustPass(false);
-    setOnlyUnread(false);
     setOnlyWithCv(false);
     setOnlyWithPhone(false);
     setOnlyUninvitedWa(false);
@@ -2089,7 +2055,8 @@ export function ScreeningWorkspace({
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       <span>
-                        Tolak Skor &lt; 50% ({tierCounts.unrejectedLowIds.length})
+                        Tolak Skor &lt; {mediumThreshold}% (
+                        {tierCounts.unrejectedLowIds.length})
                       </span>
                     </button>
                   </>
@@ -2249,6 +2216,7 @@ export function ScreeningWorkspace({
                 <ScoreFilterPopover
                   mode={criteriaFitMode}
                   minScore={minScoreThreshold}
+                  strongThreshold={strongThreshold}
                   totalCount={baseFiltered.length}
                   ge75Count={scorePresetCounts.ge75}
                   strictCount={perfect100Count}
@@ -2502,7 +2470,7 @@ export function ScreeningWorkspace({
               <span>
                 Tolak{" "}
                 <strong>{tierCounts.unrejectedLowIds.length} pelamar</strong>{" "}
-                dengan skor di bawah 50%?
+                dengan skor di bawah {mediumThreshold}%?
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -2521,7 +2489,7 @@ export function ScreeningWorkspace({
                     void runBulkAction(
                       tierCounts.unrejectedLowIds,
                       { stage: "rejected", shortlisted: false },
-                      `${tierCounts.unrejectedLowIds.length} pelamar berskor < 50% dipindahkan ke Ditolak.`
+                      `${tierCounts.unrejectedLowIds.length} pelamar berskor < ${mediumThreshold}% dipindahkan ke Ditolak.`
                     )
                   }
                 >
@@ -2899,44 +2867,6 @@ export function ScreeningWorkspace({
                       ({uninvitedWaCount})
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRedFlagFilter((v) => (v === "clean" ? "all" : "clean"))
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
-                      redFlagFilter === "clean"
-                        ? "bg-zinc-900 text-white border-zinc-900"
-                        : "bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-100"
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Tanpa Red Flag</span>
-                    <span className="font-mono-num text-[11px] opacity-75">
-                      ({redFlagCounts.clean})
-                    </span>
-                  </button>
-                  {redFlagCounts.flagged > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRedFlagFilter((v) =>
-                          v === "flagged" ? "all" : "flagged"
-                        )
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer min-h-[34px] ${
-                        redFlagFilter === "flagged"
-                          ? "bg-rose-600 text-white border-rose-600"
-                          : "bg-white text-rose-700 border-rose-200 hover:bg-rose-50"
-                      }`}
-                    >
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      <span>Ada Red Flag</span>
-                      <span className="font-mono-num text-[11px] opacity-75">
-                        ({redFlagCounts.flagged})
-                      </span>
-                    </button>
-                  )}
                   {hasRequiredCriteria && (
                     <button
                       type="button"
@@ -2991,20 +2921,6 @@ export function ScreeningWorkspace({
                   className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
                 >
                   <span>Kota: {cityFilter}</span>
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-              {redFlagFilter !== "all" && (
-                <button
-                  type="button"
-                  onClick={() => setRedFlagFilter("all")}
-                  className="inline-flex items-center gap-1 rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 cursor-pointer"
-                >
-                  <span>
-                    {redFlagFilter === "clean"
-                      ? "Tanpa Red Flag"
-                      : "Ada Red Flag"}
-                  </span>
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -3287,9 +3203,8 @@ export function ScreeningWorkspace({
               rows={pagedRows}
               startRank={startIdx}
               activeMaxPoints={activeMaxPoints}
-              highlightKeywords={highlightKeywords}
+              scoreThresholds={waSettings.score_thresholds}
               rowHighlightKeywords={rowHighlightKeywords}
-              crossJobByHash={crossJobByHash}
               selectedIds={selectedIds}
               isAdmin={isAdmin}
               shortcutsDisabled={shortcutsDisabled}
@@ -3310,8 +3225,8 @@ export function ScreeningWorkspace({
                   return next;
                 });
               }}
-              onOpenCandidate={(id, tab) => {
-                setDrawerTabOverride(tab || "profile");
+              onOpenCandidate={(id) => {
+                setDrawerTabOverride("profile");
                 setActiveCandidateId(id);
               }}
               onToggleShortlist={handleToggleShortlist}
@@ -3597,7 +3512,7 @@ export function ScreeningWorkspace({
       >
         <div className="space-y-3 text-xs">
           <div className="flex flex-wrap gap-1.5">
-            {REJECT_REASONS.map((reason) => {
+            {waSettings.reject_reasons.map((reason) => {
               const active = bulkRejectReason === reason;
               return (
                 <button
@@ -3731,7 +3646,11 @@ export function ScreeningWorkspace({
                 </a>
                 <a
                   href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                    `Halo Bapak/Ibu, berikut daftar kandidat Shortlist untuk posisi ${job.title} (${starredCandidates.length} kandidat): ${shareUrl}`
+                    renderShareShortlistWaMessage(waSettings, {
+                      posisi: job.title,
+                      jumlah: starredCandidates.length,
+                      link: shareUrl,
+                    })
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -3890,6 +3809,7 @@ export function ScreeningWorkspace({
           }}
           applicantCount={candidates.length}
           timezone={waSettings.timezone}
+          questionTemplates={waSettings.screening_question_templates}
           onJobUpdated={(updated) => setJobState(updated)}
           onCandidatesAdded={handleCandidatesAdded}
         />
@@ -3900,6 +3820,7 @@ export function ScreeningWorkspace({
         onClose={() => setEditJobOpen(false)}
         editingJob={jobState}
         isAdmin={isAdmin}
+        defaultCityPlaceholder={waSettings.default_city}
         onSaved={(updated) => {
           setJobState(updated);
           router.refresh();

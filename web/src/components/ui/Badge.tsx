@@ -11,6 +11,10 @@ import {
 import { cn } from "@/lib/cn";
 import { JOB_STATUS_META, PLATFORM_META, STAGE_META } from "@/lib/constants";
 import type { CandidateStage, JobStatus, PlatformSource } from "@/lib/types";
+import {
+  DEFAULT_SCORE_THRESHOLDS,
+  type ScoreThresholds,
+} from "@/lib/wa-templates";
 
 export function Badge({
   children,
@@ -90,37 +94,40 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 export function ScorePill({
   score,
   unscored = false,
+  thresholds,
 }: {
   score: number;
   unscored?: boolean;
+  thresholds?: ScoreThresholds;
 }) {
   if (unscored) {
     return (
-      <span className="inline-flex items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-500 px-2 py-1 text-[11px] font-medium whitespace-nowrap">
+      <span className="inline-flex items-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-500 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
         Belum dinilai
       </span>
     );
   }
 
+  const strong = thresholds?.strong ?? DEFAULT_SCORE_THRESHOLDS.strong;
+  const medium = thresholds?.medium ?? DEFAULT_SCORE_THRESHOLDS.medium;
+
   const cls =
-    score >= 75
+    score >= strong
       ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-      : score >= 50
+      : score >= medium
         ? "bg-amber-50 text-amber-800 border-amber-200"
         : "bg-rose-50 text-rose-700 border-rose-200";
-  const label = score >= 75 ? "Cocok" : score >= 50 ? "Sedang" : "Kurang";
+  const label = score >= strong ? "Cocok" : score >= medium ? "Sedang" : "Kurang";
 
   return (
-    <div
+    <span
       className={cn(
-        "inline-flex flex-col items-center justify-center rounded-lg border px-2.5 py-1 min-w-[60px]",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] whitespace-nowrap",
         cls
       )}
     >
-      <span className="font-mono-num text-sm font-bold leading-tight">
-        {score}%
-      </span>
-      <span className="text-[10px] font-medium leading-tight">{label}</span>
-    </div>
+      <span className="font-mono-num font-bold">{score}%</span>
+      <span className="font-medium opacity-90">{label}</span>
+    </span>
   );
 }

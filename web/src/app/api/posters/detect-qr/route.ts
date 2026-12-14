@@ -1,6 +1,7 @@
 import { generateText, Output } from "ai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { UPLOAD_LIMITS } from "@/lib/app-config";
 import { validateFileMagicBytes } from "@/lib/normalize";
 import { normalizeAiQrBoundingBox } from "@/lib/poster-qr";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
@@ -8,8 +9,6 @@ import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 
 export const maxDuration = 30;
-
-const MAX_POSTER_DETECT_BYTES = 5 * 1024 * 1024;
 
 const AiQrLocationSchema = z.object({
   found: z.boolean(),
@@ -76,9 +75,12 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (file.size === 0 || file.size > MAX_POSTER_DETECT_BYTES) {
+  if (file.size === 0 || file.size > UPLOAD_LIMITS.posterDetectMaxBytes) {
     return NextResponse.json(
-      { ok: false, error: "Ukuran gambar pratinjau harus antara 1 byte hingga 5 MB." },
+      {
+        ok: false,
+        error: `Ukuran gambar pratinjau harus antara 1 byte hingga ${UPLOAD_LIMITS.posterDetectMaxMb} MB.`,
+      },
       { status: 400 }
     );
   }

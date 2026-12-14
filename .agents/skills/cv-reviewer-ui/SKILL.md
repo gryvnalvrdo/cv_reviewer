@@ -22,10 +22,11 @@ Panduan langkah-demi-langkah untuk memastikan seluruh tampilan web `CV Reviewer`
    - Pastikan varian tombol hanya berasal dari 5 varian resmi (`primary`, `secondary`, `ghost`, `destructive`, `accent-star`) dengan ukuran seragam (`sm`, `md`, `lg`, `icon`).
    - Pakai ikon dari `lucide-react` (`h-4 w-4`, `strokeWidth={1.75}`). Jangan menaruh emoji mentah di dalam komponen tombol atau menu navigasi.
 
-3. **Terapkan Pola Responsif Desktop + Mobile**
+3. **Terapkan Pola Responsif Desktop + Mobile & Detail Drawer Ramah HR**
    - Halaman screening kandidat wajib mendukung dua mode tampilan:
-     - **Desktop (`lg:` / `≥1024px`)**: Tabel berdensitas tinggi dengan header lengket (*sticky header*) dan maksimal 6 kolom terstruktur.
-     - **Tablet & Mobile (`<1024px`)**: Susunan kartu kandidat (*card stack*) dengan target sentuh minimal `44×44px` untuk tombol bintang shortlist dan aksi utama.
+     - **Desktop (`lg:` / `≥1024px`)**: Tabel bersih dengan header lengket (*sticky header*) berisi 5 kolom baku (`Rank & ★`, `Skor & Stage`, `Kandidat`, `Pendidikan`, `Aksi`). Kolom `Kandidat` hanya menampilkan nama dan asal platform tanpa bulatan unread, ikon samping nama, atau alert status. Kolom `Pendidikan` menampilkan pendidikan terakhir secara utuh 2 baris (baris 1 jenjang & jurusan, baris 2 kampus beserta tahun/IPK jika ada) tanpa pemotongan `...`.
+     - **Tablet & Mobile (`<1024px`)**: Susunan kartu kandidat (*card stack*) dengan susunan ringkas yang sama (tanpa chip skill dan tanpa teks pendidikan terpotong) serta target sentuh minimal `44×44px` untuk tombol bintang shortlist dan aksi utama.
+   - Detail mendalam (pengalaman kerja lengkap, daftar skill, domisili, usia, gaji, berkas CV PDF, dan catatan/riwayat HR) ditampilkan di dalam `CandidateDrawer` dengan header tenang (Stage, Shortlist, menu `Lainnya`) dan lazy-loading pada tab `Dokumen CV` serta `Interview & WA`.
    - Pastikan panel kriteria screening dapat diciutkan (*collapsible*) dengan ringkasan *Active Filter Chips* saat tertutup.
 
 4. **Interaksi, Aksesibilitas & State Lengkap**

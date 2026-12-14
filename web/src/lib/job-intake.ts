@@ -1,3 +1,4 @@
+import { APP_BRAND } from "./app-config";
 import type {
   ApplyFieldConfig,
   ApplyFieldKey,
@@ -44,7 +45,7 @@ export const APPLY_FIELD_META: Record<
     shortLabel: "Domisili",
     description:
       "Membantu HR menyaring pelamar yang sudah berdomisili di area penempatan.",
-    placeholder: "Contoh: Makassar / Kasongan",
+    placeholder: `Contoh: ${APP_BRAND.defaultCityPlaceholder}`,
   },
   expected_salary: {
     label: "Ekspektasi Gaji",

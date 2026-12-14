@@ -1,4 +1,7 @@
-const DEFAULT_BASE_URL = "https://karir-megaponsel.web.id";
+const DEFAULT_BASE_URL =
+  (globalThis.CVR_EXTENSION_CONFIG &&
+    globalThis.CVR_EXTENSION_CONFIG.defaultBaseUrl) ||
+  "";
 
 document.addEventListener("DOMContentLoaded", async () => {
   const viewLogin = document.getElementById("viewLogin");
@@ -60,6 +63,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "cvr_selected_job_id",
   ]);
 
+  baseUrlEl.placeholder = DEFAULT_BASE_URL || "https://domain-hr-anda.com";
   baseUrlEl.value = stored.cvr_base_url || DEFAULT_BASE_URL;
 
   if (stored.cvr_api_token) {

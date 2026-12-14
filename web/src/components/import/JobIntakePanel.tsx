@@ -33,6 +33,7 @@ import { Button, buttonClasses } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
+import { formatFileSizeMb, UPLOAD_LIMITS } from "@/lib/app-config";
 import { compressImageCvFile } from "@/lib/image-compress";
 import {
   APPLY_FIELD_META,
@@ -64,12 +65,6 @@ const PosterQrReplacer = dynamic(
   { ssr: false }
 );
 
-const MAX_HR_CV_BYTES = 4 * 1024 * 1024;
-
-function formatFileSizeMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
-}
-
 interface QueueItem {
   id: string;
   file: File;
@@ -89,6 +84,7 @@ export function JobIntakePanel({
   job,
   applicantCount = 0,
   timezone = "WITA",
+  questionTemplates = SCREENING_QUESTION_TEMPLATES,
   onJobUpdated,
   initialTab,
   onCandidatesAdded,
@@ -101,6 +97,7 @@ export function JobIntakePanel({
   };
   applicantCount?: number;
   timezone?: TimezoneCode;
+  questionTemplates?: string[];
   onJobUpdated?: (updated: JobRecord) => void;
   initialTab?: string;
   onCandidatesAdded?: () => void;
@@ -443,14 +440,14 @@ export function JobIntakePanel({
       const preparedFile = item.file.type.startsWith("image/")
         ? await compressImageCvFile(item.file)
         : item.file;
-      if (preparedFile.size > MAX_HR_CV_BYTES) {
+      if (preparedFile.size > UPLOAD_LIMITS.cvParseMaxBytes) {
         setQueue((prev) =>
           prev.map((q) =>
             q.id === item.id
               ? {
                   ...q,
                   status: "error",
-                  message: `Ukuran file (${formatFileSizeMb(preparedFile.size)}) melebihi batas maksimal 4 MB.`,
+                  message: `Ukuran file (${formatFileSizeMb(preparedFile.size)}) melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB.`,
                 }
               : q
           )
@@ -575,14 +572,14 @@ export function JobIntakePanel({
       }
       if (
         !file.type.startsWith("image/") &&
-        file.size > MAX_HR_CV_BYTES
+        file.size > UPLOAD_LIMITS.cvParseMaxBytes
       ) {
         oversized.push(file);
         return {
           id,
           file,
           status: "error",
-          message: `Ukuran file (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal 4 MB.`,
+          message: `Ukuran file (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB.`,
         };
       }
       return {
@@ -597,12 +594,12 @@ export function JobIntakePanel({
 
     if (oversized.length === 1) {
       showToast(
-        `Ukuran file "${oversized[0].name}" (${formatFileSizeMb(oversized[0].size)}) sudah melebihi batas maksimal 4 MB.`,
+        `Ukuran file "${oversized[0].name}" (${formatFileSizeMb(oversized[0].size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB.`,
         "error"
       );
     } else if (oversized.length > 1) {
       showToast(
-        `${oversized.length} file sudah melebihi batas maksimal 4 MB dan tidak diunggah.`,
+        `${oversized.length} file sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB dan tidak diunggah.`,
         "error"
       );
     }
@@ -620,13 +617,13 @@ export function JobIntakePanel({
     const retryable = failed.filter(
       (q) =>
         q.file.size > 0 &&
-        (q.file.type.startsWith("image/") || q.file.size <= MAX_HR_CV_BYTES)
+        (q.file.type.startsWith("image/") || q.file.size <= UPLOAD_LIMITS.cvParseMaxBytes)
     );
     if (retryable.length > 0) {
       void uploadItems(retryable);
     } else {
       showToast(
-        "File yang gagal sudah melebihi batas maksimal 4 MB atau kosong. Silakan pilih file yang lebih kecil.",
+        `File yang gagal sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvParseMaxMb} MB atau kosong. Silakan pilih file yang lebih kecil.`,
         "error"
       );
     }
@@ -752,8 +749,8 @@ export function JobIntakePanel({
               Tarik &amp; lepas file CV (PDF, DOCX, atau Foto JPG/PNG) ke sini
             </div>
             <div className="text-xs text-zinc-500 mt-1">
-              atau klik untuk memilih hingga 50 file sekaligus (maks. 4 MB per
-              file, foto otomatis dikompres)
+              atau klik untuk memilih hingga 50 file sekaligus (maks.{" "}
+              {UPLOAD_LIMITS.cvParseMaxMb} MB per file, foto otomatis dikompres)
             </div>
             <input
               type="file"
@@ -1120,7 +1117,7 @@ export function JobIntakePanel({
                       Template umum (klik untuk menambah atau menghapus):
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {SCREENING_QUESTION_TEMPLATES.map((tpl) => {
+                      {questionTemplates.map((tpl) => {
                         const added = draftQuestions.some(
                           (q) => q.label.toLowerCase() === tpl.toLowerCase()
                         );

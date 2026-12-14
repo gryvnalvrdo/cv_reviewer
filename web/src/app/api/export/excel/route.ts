@@ -5,6 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import { PLATFORM_META, STAGE_META } from "@/lib/constants";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
+import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type { CandidateStage, PlatformSource } from "@/lib/types";
 
 const ExportSchema = z.object({
@@ -26,6 +27,11 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+
+  const supabase = await createClient();
+  const waSettings = await getWorkspaceWaSettings(supabase);
+  const strongThreshold = waSettings.score_thresholds.strong;
+  const mediumThreshold = waSettings.score_thresholds.medium;
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Hasil Screening");
@@ -75,9 +81,9 @@ export async function POST(request: Request) {
   parsed.data.candidates.forEach((c, idx) => {
     const score = Number(c.score ?? 100);
     const statusLabel =
-      score >= 75
+      score >= strongThreshold
         ? "Cocok"
-        : score >= 50
+        : score >= mediumThreshold
           ? "Pertimbangan"
           : "Kurang Sesuai";
 
@@ -124,7 +130,11 @@ export async function POST(request: Request) {
     ]);
 
     const fillArgb =
-      score >= 75 ? "FFDCFCE7" : score >= 50 ? "FFFEF9C3" : "FFFEE2E2";
+      score >= strongThreshold
+        ? "FFDCFCE7"
+        : score >= mediumThreshold
+          ? "FFFEF9C3"
+          : "FFFEE2E2";
 
     row.eachCell((cell) => {
       cell.alignment = { vertical: "top", wrapText: true };
@@ -166,7 +176,6 @@ export async function POST(request: Request) {
     .toISOString()
     .slice(0, 10)}.xlsx`;
 
-  const supabase = await createClient();
   await recordActivity(supabase, profile, {
     action: "export_excel",
     entity_type: "export",

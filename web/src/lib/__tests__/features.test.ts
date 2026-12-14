@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { computeRecruitmentAnalytics } from "../analytics";
+import { mergeCriteria } from "../constants";
 import {
   createShortlistShareToken,
   formatManagerFeedbackNote,
@@ -8,9 +9,14 @@ import {
   verifyShortlistShareToken,
 } from "../share-token";
 import type { CandidateRecord, JobRecord } from "../types";
-import { normalizeWaSettings, renderWaTemplate } from "../wa-templates";
+import {
+  normalizeWaSettings,
+  renderShareShortlistWaMessage,
+  renderWaTemplate,
+} from "../wa-templates";
 import { buildShortlistPrintHtml } from "../print-shortlist";
 import {
+  buildIcsContent,
   formatInterviewCancelledNote,
   formatInterviewConfirmationNote,
   isInterviewCancelledNote,
@@ -221,5 +227,91 @@ describe("feature helpers", () => {
     assert.equal(parseInterviewConfirmationNote(reschedule), "reschedule");
     assert.equal(parseInterviewConfirmationNote(noShow), "no_show");
     assert.equal(parseInterviewConfirmationNote("Catatan biasa"), null);
+  });
+
+  it("clamps dynamic workspace settings and renders share-shortlist WA message", () => {
+    const normalized = normalizeWaSettings({
+      app_name: "Portal Rekrutmen Maju",
+      company_name: "PT Maju Jaya",
+      default_interview_time: "9:30",
+      default_interview_duration_minutes: 999,
+      score_thresholds: { strong: 105, medium: 98 },
+      reject_reasons: ["Alasan Custom A", "Alasan Custom A", "Alasan Custom B"],
+      screening_question_templates: ["Punya SIM B1?"],
+      scorecard_labels: {
+        communication: "Public Speaking",
+        technical: "Akuntansi",
+      },
+      templates: {
+        share_shortlist:
+          "Tim {perusahaan}: shortlist {posisi} ({jumlah} kandidat) cek di {link}",
+      },
+    });
+
+    assert.equal(normalized.app_name, "Portal Rekrutmen Maju");
+    assert.equal(normalized.default_interview_time, "09:30");
+    assert.equal(normalized.default_interview_duration_minutes, 240);
+    assert.equal(normalized.score_thresholds.strong, 99);
+    assert.equal(normalized.score_thresholds.medium, 90);
+    assert.deepEqual(normalized.reject_reasons, [
+      "Alasan Custom A",
+      "Alasan Custom B",
+    ]);
+    assert.deepEqual(normalized.screening_question_templates, ["Punya SIM B1?"]);
+    assert.equal(normalized.scorecard_labels.communication, "Public Speaking");
+    assert.equal(normalized.scorecard_labels.technical, "Akuntansi");
+    assert.equal(normalized.scorecard_labels.attitude, "Sikap");
+
+    const shareMsg = renderShareShortlistWaMessage(normalized, {
+      posisi: "Staff Pajak",
+      jumlah: 4,
+      link: "https://contoh.id/share/xyz",
+    });
+    assert.equal(
+      shareMsg,
+      "Tim PT Maju Jaya: shortlist Staff Pajak (4 kandidat) cek di https://contoh.id/share/xyz"
+    );
+
+    const ics = buildIcsContent({
+      candidateName: "Siti Rahma",
+      jobTitle: "Staff Pajak",
+      date: "2026-12-01",
+      time: "10:00",
+      location: "Kantor Pusat",
+      timezone: "WIB",
+      durationMinutes: 45,
+      appName: "Portal Rekrutmen Maju",
+      calendarDomain: "rekrutmen.example.id",
+    });
+    assert.ok(ics.includes("PRODID://Portal Rekrutmen Maju//Interview Scheduler//ID"));
+    assert.ok(ics.includes("@rekrutmen.example.id"));
+    assert.ok(ics.includes("DTSTART:20261201T030000Z"));
+    assert.ok(ics.includes("DTEND:20261201T034500Z"));
+  });
+
+  it("supports custom score thresholds in computeRecruitmentAnalytics", () => {
+    const job = makeJob({
+      criteria: mergeCriteria({
+        min_education_level: "S1",
+        skill_keywords: ["Excel"],
+        weights: { edu: 70, skill: 30 },
+      }),
+    });
+    const cand70 = makeCand({
+      id: "c70",
+      pendidikan: "S1 Akuntansi",
+      skill_kriteria: "",
+      skills_list: [],
+    });
+
+    const strictReport = computeRecruitmentAnalytics([job], [cand70], {
+      scoreThresholds: { strong: 80, medium: 50 },
+    });
+    assert.equal(strictReport.summary.matched70, 0);
+
+    const relaxedReport = computeRecruitmentAnalytics([job], [cand70], {
+      scoreThresholds: { strong: 70, medium: 45 },
+    });
+    assert.equal(relaxedReport.summary.matched70, 1);
   });
 });

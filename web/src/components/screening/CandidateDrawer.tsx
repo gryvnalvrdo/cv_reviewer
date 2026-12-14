@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
+  ArrowLeftRight,
   Ban,
   Bookmark,
   Calendar,
@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FolderInput,
   History,
   Mail,
   MessageCircle,
@@ -22,6 +23,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -36,18 +38,19 @@ import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import {
-  isExternalJobPortal,
-  PLATFORM_META,
-  REJECT_REASONS,
-} from "@/lib/constants";
+  formatFileSizeMb,
+  APP_BRAND,
+  UPLOAD_LIMITS,
+} from "@/lib/app-config";
+import { PLATFORM_META } from "@/lib/constants";
 import {
   getVisibleTalentTags,
   isCandidateBlacklisted,
   parseBlacklistNote,
 } from "@/lib/blacklist";
+import { registerEscapeHandler } from "@/lib/escape-stack";
 import {
   isSuspiciousCandidateName,
-  localizeScrapedTerms,
 } from "@/lib/format";
 import {
   buildGoogleCalendarUrl,
@@ -58,6 +61,7 @@ import {
   parseInterviewScheduleNote,
 } from "@/lib/interview-schedule";
 import { normalizePhone } from "@/lib/normalize";
+import { untangleCandidateSections } from "@/lib/profile-sections";
 import type {
   CandidateNote,
   CandidateStage,
@@ -107,6 +111,8 @@ export function CandidateDrawer({
       nama?: string;
       stage?: CandidateStage;
       phone?: string;
+      gaji_raw?: string;
+      gaji_rp?: number;
       talent_pool?: boolean;
       talent_tags?: string[];
       whatsapp_invited_at?: string;
@@ -151,10 +157,11 @@ export function CandidateDrawer({
   const [phoneDraft, setPhoneDraft] = React.useState("");
   const [savingPhone, setSavingPhone] = React.useState(false);
 
+  const defaultInterviewTime = waSettings.default_interview_time || "10:00";
   const [waTemplate, setWaTemplate] = React.useState<WaTemplateKey>("interview");
   const [waMode, setWaMode] = React.useState<WaLaunchMode>("app");
   const [interviewDate, setInterviewDate] = React.useState("");
-  const [interviewTime, setInterviewTime] = React.useState("10:00");
+  const [interviewTime, setInterviewTime] = React.useState(defaultInterviewTime);
   const [interviewLocation, setInterviewLocation] = React.useState(
     waSettings.default_location
   );
@@ -187,6 +194,10 @@ export function CandidateDrawer({
   const [reparsingCv, setReparsingCv] = React.useState(false);
   const [editingProfile, setEditingProfile] = React.useState(false);
   const [savingProfileEdit, setSavingProfileEdit] = React.useState(false);
+  const [editNama, setEditNama] = React.useState("");
+  const [editLokasi, setEditLokasi] = React.useState("");
+  const [editGaji, setEditGaji] = React.useState("");
+  const [editSkills, setEditSkills] = React.useState("");
   const [editAbout, setEditAbout] = React.useState("");
   const [editExp, setEditExp] = React.useState("");
   const [editExpYears, setEditExpYears] = React.useState("");
@@ -194,6 +205,9 @@ export function CandidateDrawer({
   const [editCert, setEditCert] = React.useState("");
   const [editOrg, setEditOrg] = React.useState("");
   const [editEmail, setEditEmail] = React.useState("");
+  const [moreMenuOpen, setMoreMenuOpen] = React.useState(false);
+  const [editingPhone, setEditingPhone] = React.useState(false);
+  const [moveJobPanelOpen, setMoveJobPanelOpen] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deletingCandidate, setDeletingCandidate] = React.useState(false);
   const [rejectPromptOpen, setRejectPromptOpen] = React.useState(false);
@@ -205,9 +219,29 @@ export function CandidateDrawer({
   const [blacklistReason, setBlacklistReason] = React.useState("");
   const [savingBlacklist, setSavingBlacklist] = React.useState(false);
   const cvInputRef = React.useRef<HTMLInputElement | null>(null);
+  const moreMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const loadedCvForIdRef = React.useRef<string | null>(null);
+  const loadedScorecardForIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (!moreMenuOpen) return;
+    const unsubEscape = registerEscapeHandler(() => setMoreMenuOpen(false));
+    function onDocMouseDown(e: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => {
+      unsubEscape();
+      document.removeEventListener("mousedown", onDocMouseDown);
+    };
+  }, [moreMenuOpen]);
 
   React.useEffect(() => {
     if (!candidate) return;
+    loadedCvForIdRef.current = null;
+    loadedScorecardForIdRef.current = null;
     setTab(initialTab);
     setPromptScheduleBanner(false);
     setRejectPromptOpen(false);
@@ -216,14 +250,19 @@ export function CandidateDrawer({
     setRejectAddPool(Boolean(candidate.talent_pool));
     setBlacklistOpen(false);
     setBlacklistReason("");
+    setMoreMenuOpen(false);
+    setEditingPhone(false);
+    setMoveJobPanelOpen(false);
     setEditingProfile(false);
     setConfirmDelete(false);
     setNotes([]);
     setHistory([]);
     setScorecards([]);
+    setScoreNeedsMigration(false);
     setCvUrl(null);
     setCvIsPdf(false);
     setCvIsImage(false);
+    setLoadingCv(false);
     setNewNote("");
     setQuickNameDraft(candidate.nama || "");
     setPhoneDraft(candidate.phone || "");
@@ -234,14 +273,14 @@ export function CandidateDrawer({
     setHasSavedSchedule(false);
     setCancelScheduleOpen(false);
     setCancelScheduleReason("");
-    setInterviewTime("10:00");
+    setInterviewTime(defaultInterviewTime);
     setInterviewLocation(waSettings.default_location);
     setWaMessage(
       renderWaTemplate(waSettings, "interview", {
         nama: candidate.nama,
         posisi: jobTitle,
         dateStr: "",
-        timeStr: "10:00",
+        timeStr: defaultInterviewTime,
         locationStr: waSettings.default_location,
       })
     );
@@ -287,16 +326,16 @@ export function CandidateDrawer({
       .then((r) => r.json())
       .then((d) => setHistory(d.history || []))
       .catch(() => {});
+  }, [candidate?.id]);
 
-    fetch(`/api/candidates/${candidate.id}/scorecard`)
-      .then((r) => r.json())
-      .then((d) => {
-        setScorecards(d.scorecards || []);
-        setScoreNeedsMigration(Boolean(d.needsMigration));
-      })
-      .catch(() => {});
-
-    if (candidate.cv_file_path) {
+  React.useEffect(() => {
+    if (!candidate) return;
+    if (
+      tab === "cv" &&
+      candidate.cv_file_path &&
+      loadedCvForIdRef.current !== candidate.id
+    ) {
+      loadedCvForIdRef.current = candidate.id;
       setLoadingCv(true);
       fetch(`/api/candidates/${candidate.id}/cv-url`)
         .then((r) => r.json())
@@ -305,10 +344,27 @@ export function CandidateDrawer({
           setCvIsPdf(Boolean(d.isPdf));
           setCvIsImage(Boolean(d.isImage));
         })
-        .catch(() => {})
+        .catch(() => {
+          loadedCvForIdRef.current = null;
+        })
         .finally(() => setLoadingCv(false));
     }
-  }, [candidate?.id]);
+    if (
+      tab === "interview" &&
+      loadedScorecardForIdRef.current !== candidate.id
+    ) {
+      loadedScorecardForIdRef.current = candidate.id;
+      fetch(`/api/candidates/${candidate.id}/scorecard`)
+        .then((r) => r.json())
+        .then((d) => {
+          setScorecards(d.scorecards || []);
+          setScoreNeedsMigration(Boolean(d.needsMigration));
+        })
+        .catch(() => {
+          loadedScorecardForIdRef.current = null;
+        });
+    }
+  }, [tab, candidate?.id, candidate?.cv_file_path]);
 
   React.useEffect(() => {
     setTab(initialTab);
@@ -332,6 +388,7 @@ export function CandidateDrawer({
       });
       if (!res.ok) throw new Error();
       setPhoneDraft(cleaned);
+      setEditingPhone(false);
       onUpdateCandidate(candidate.id, { phone: cleaned });
       showToast("Nomor WhatsApp tersimpan.", "success");
     } catch {
@@ -388,7 +445,7 @@ export function CandidateDrawer({
     if (!res.ok) {
       onUpdateCandidate(candidate.id, { talent_pool: !next });
       showToast(
-        "Gagal memperbarui Talent Pool. Pastikan migrasi SQL Fase 2 sudah dijalankan.",
+        "Gagal memperbarui Talent Pool. Silakan coba lagi.",
         "error"
       );
       return;
@@ -748,10 +805,9 @@ export function CandidateDrawer({
       showToast("File CV kosong. Silakan pilih file lain.", "error");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(1).replace(".", ",");
+    if (file.size > UPLOAD_LIMITS.cvAttachMaxBytes) {
       showToast(
-        `Ukuran file "${file.name}" (${sizeMb} MB) sudah melebihi batas maksimal 10 MB.`,
+        `Ukuran file "${file.name}" (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal ${UPLOAD_LIMITS.cvAttachMaxMb} MB.`,
         "error"
       );
       return;
@@ -883,6 +939,19 @@ export function CandidateDrawer({
 
   function openProfileEditor() {
     if (!candidate) return;
+    setEditNama(candidate.nama || "");
+    setEditEmail(candidate.email || "");
+    setEditLokasi(candidate.lokasi || "");
+    setEditGaji(candidate.gaji_raw || "");
+    setEditSkills(
+      (candidate.skills_list?.length
+        ? candidate.skills_list
+        : (candidate.skill_kriteria || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+      ).join(", ")
+    );
     setEditAbout(candidate.tentang_saya || "");
     setEditExp(candidate.pengalaman_kerja || candidate.tabel_pengalaman || "");
     setEditExpYears(
@@ -893,13 +962,93 @@ export function CandidateDrawer({
     setEditEdu(candidate.pendidikan || candidate.tabel_pendidikan || "");
     setEditCert(candidate.sertifikat || "");
     setEditOrg(candidate.organisasi || "");
-    setEditEmail(candidate.email || "");
     setEditingProfile(true);
+  }
+
+  type EditableSectionKey =
+    | "about"
+    | "exp"
+    | "edu"
+    | "cert"
+    | "org";
+
+  function moveSectionDraft(from: EditableSectionKey, to: EditableSectionKey) {
+    if (from === to) return;
+    const getters: Record<EditableSectionKey, string> = {
+      about: editAbout,
+      exp: editExp,
+      edu: editEdu,
+      cert: editCert,
+      org: editOrg,
+    };
+    const setters: Record<EditableSectionKey, (val: string) => void> = {
+      about: setEditAbout,
+      exp: setEditExp,
+      edu: setEditEdu,
+      cert: setEditCert,
+      org: setEditOrg,
+    };
+    const labels: Record<EditableSectionKey, string> = {
+      about: "Tentang Saya",
+      exp: "Pengalaman Kerja",
+      edu: "Pendidikan",
+      cert: "Sertifikat",
+      org: "Organisasi",
+    };
+    const sourceText = getters[from].trim();
+    if (!sourceText) return;
+    const targetText = getters[to].trim();
+    const merged = targetText ? `${targetText}\n\n${sourceText}` : sourceText;
+    setters[to](merged);
+    setters[from]("");
+    showToast(`Isi dipindahkan ke ${labels[to]}. Klik Simpan Perubahan untuk menerapkan.`, "info");
+  }
+
+  function applyAutoUntangleDraft() {
+    if (!candidate) return;
+    const result = untangleCandidateSections({
+      pendidikan: editEdu,
+      tabel_pendidikan: candidate.tabel_pendidikan,
+      pengalaman_kerja: editExp,
+      tabel_pengalaman: "",
+      sertifikat: editCert,
+      organisasi: editOrg,
+      tentang_saya: editAbout,
+      profil_lengkap_raw: candidate.profil_lengkap_raw,
+    });
+    setEditEdu(result.education);
+    setEditExp(result.experience);
+    setEditCert(result.certificates);
+    setEditOrg(result.organizations);
+    setEditAbout(result.about);
+    if (result.extraSkills.length > 0) {
+      const currentSkills = editSkills
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const sk of result.extraSkills) {
+        if (!currentSkills.some((c) => c.toLowerCase() === sk.toLowerCase())) {
+          currentSkills.push(sk);
+        }
+      }
+      setEditSkills(currentSkills.join(", "));
+    }
+    showToast(
+      result.wasUntangled
+        ? "Bagian yang tertukar berhasil dirapikan. Klik Simpan Perubahan."
+        : "Susunan bagian profil sudah rapi.",
+      result.wasUntangled ? "success" : "info"
+    );
   }
 
   async function handleSaveProfileEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!candidate) return;
+    const cleanName = editNama.trim();
+    if (cleanName.length < 2) {
+      showToast("Nama lengkap minimal 2 karakter.", "error");
+      return;
+    }
     const parsedYears = Number.parseFloat(editExpYears || "0");
     if (!Number.isFinite(parsedYears) || parsedYears < 0 || parsedYears > 60) {
       showToast("Total pengalaman harus antara 0 sampai 60 tahun.", "error");
@@ -910,6 +1059,10 @@ export function CandidateDrawer({
       showToast("Format email tidak valid.", "error");
       return;
     }
+    const parsedSkills = editSkills
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     setSavingProfileEdit(true);
     try {
@@ -917,12 +1070,16 @@ export function CandidateDrawer({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          nama: cleanName,
+          email: cleanEmail,
+          lokasi: editLokasi.trim(),
+          gaji_raw: editGaji.trim(),
+          skills_list: parsedSkills,
           tentang_saya: editAbout.trim(),
           pengalaman_kerja: editExp.trim(),
           pendidikan: editEdu.trim(),
           sertifikat: editCert.trim(),
           organisasi: editOrg.trim(),
-          email: cleanEmail,
           pengalaman_tahun: Math.round(parsedYears * 10) / 10,
         }),
       });
@@ -933,6 +1090,13 @@ export function CandidateDrawer({
       }
       if (data.candidate) {
         onUpdateCandidate(candidate.id, {
+          nama: data.candidate.nama,
+          email: data.candidate.email,
+          lokasi: data.candidate.lokasi,
+          gaji_raw: data.candidate.gaji_raw,
+          gaji_rp: data.candidate.gaji_rp,
+          skills_list: data.candidate.skills_list,
+          skill_kriteria: data.candidate.skill_kriteria,
           tentang_saya: data.candidate.tentang_saya,
           pengalaman_kerja: data.candidate.pengalaman_kerja,
           tabel_pengalaman: data.candidate.tabel_pengalaman,
@@ -942,7 +1106,6 @@ export function CandidateDrawer({
           tabel_pendidikan: data.candidate.tabel_pendidikan,
           sertifikat: data.candidate.sertifikat,
           organisasi: data.candidate.organisasi,
-          email: data.candidate.email,
         });
       }
       setEditingProfile(false);
@@ -978,26 +1141,23 @@ export function CandidateDrawer({
     }
   }
 
+  const strongThreshold = waSettings.score_thresholds.strong;
+  const mediumThreshold = waSettings.score_thresholds.medium;
+
   const drawerScoreCls =
     candidate.maxPoints === 0
       ? "bg-zinc-100 text-zinc-600 border-zinc-200"
-      : candidate.score >= 70
+      : candidate.score >= strongThreshold
         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-        : candidate.score >= 50
+        : candidate.score >= mediumThreshold
           ? "bg-amber-50 text-amber-800 border-amber-200"
           : "bg-rose-50 text-rose-700 border-rose-200";
 
   const drawerMetaItems = [
-    isExternalJobPortal(candidate.source_platform)
-      ? PLATFORM_META[candidate.source_platform]?.label ||
-        candidate.source_platform
-      : "",
-    candidate.usia ? `${candidate.usia} thn` : "",
-    candidate.gender ? localizeScrapedTerms(candidate.gender) : "",
-    candidate.lokasi || "",
-    candidate.gaji_raw
-      ? `Gaji: ${localizeScrapedTerms(candidate.gaji_raw)}`
-      : "",
+    PLATFORM_META[candidate.source_platform]?.label ||
+      candidate.source_platform,
+    candidate.tanggal_melamar ? `Melamar ${candidate.tanggal_melamar}` : "",
+    candidate.talent_pool ? "Tersimpan di Talent Pool" : "",
   ].filter(Boolean);
 
   return (
@@ -1029,8 +1189,8 @@ export function CandidateDrawer({
         ) : undefined
       }
       headerExtra={
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          <div className="col-span-2 sm:w-36">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-40">
             <Select
               compact
               aria-label="Ubah stage kandidat"
@@ -1062,8 +1222,7 @@ export function CandidateDrawer({
           <Button
             variant={candidate.shortlisted ? "accent-star" : "secondary"}
             size="sm"
-            className="w-full sm:w-auto"
-            title="Shortlist: tandai calon kuat untuk lowongan ini agar mudah dibandingkan dan dibagikan ke Manager"
+            title="Tandai kandidat unggulan untuk lowongan ini"
             onClick={() =>
               onToggleShortlist(candidate.id, !candidate.shortlisted)
             }
@@ -1077,43 +1236,108 @@ export function CandidateDrawer({
             />
             <span>Shortlist</span>
           </Button>
-          <Button
-            variant={candidate.talent_pool ? "primary" : "secondary"}
-            size="sm"
-            className="w-full sm:w-auto"
-            title="Talent Pool: simpan kandidat sebagai cadangan untuk lowongan lain di masa depan"
-            onClick={toggleTalentPool}
-          >
-            <Bookmark className="h-3.5 w-3.5" />
-            <span>
-              {candidate.talent_pool ? "Di Talent Pool" : "Talent Pool"}
-            </span>
-          </Button>
-          <Button
-            variant={
-              isCandidateBlacklisted(candidate.talent_tags)
-                ? "destructive-outline"
-                : "secondary"
-            }
-            size="sm"
-            className="w-full sm:w-auto"
-            loading={savingBlacklist}
-            title="Tandai Do-Not-Rehire / Blacklist lintas lowongan"
-            onClick={() => {
-              if (isCandidateBlacklisted(candidate.talent_tags)) {
-                void handleToggleBlacklist(false);
-              } else {
-                setBlacklistOpen((v) => !v);
-              }
-            }}
-          >
-            <Ban className="h-3.5 w-3.5" />
-            <span>
-              {isCandidateBlacklisted(candidate.talent_tags)
-                ? "Cabut Blacklist"
-                : "Blacklist"}
-            </span>
-          </Button>
+          <div className="relative" ref={moreMenuRef}>
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label="Menu aksi lainnya"
+              aria-expanded={moreMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setMoreMenuOpen((prev) => !prev)}
+            >
+              <span>Lainnya</span>
+            </Button>
+            {moreMenuOpen && (
+              <div
+                role="menu"
+                className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1 w-60 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg z-30 text-xs space-y-0.5 ui-popover-enter"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setTab("profile");
+                    openProfileEditor();
+                  }}
+                  className="w-full rounded-lg px-2.5 py-2 flex items-center gap-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+                  <span>Edit &amp; Rapikan Profil</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    void toggleTalentPool();
+                  }}
+                  className="w-full rounded-lg px-2.5 py-2 flex items-center gap-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <Bookmark className="h-3.5 w-3.5 text-zinc-500" />
+                  <span>
+                    {candidate.talent_pool
+                      ? "Keluarkan dari Talent Pool"
+                      : "Simpan ke Talent Pool"}
+                  </span>
+                </button>
+                {transferableJobs.length > 0 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setTab("profile");
+                      setMoveJobPanelOpen(true);
+                    }}
+                    className="w-full rounded-lg px-2.5 py-2 flex items-center gap-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                  >
+                    <FolderInput className="h-3.5 w-3.5 text-zinc-500" />
+                    <span>Pindahkan ke Lowongan Lain</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    if (isCandidateBlacklisted(candidate.talent_tags)) {
+                      void handleToggleBlacklist(false);
+                    } else {
+                      setTab("profile");
+                      setBlacklistOpen(true);
+                    }
+                  }}
+                  className="w-full rounded-lg px-2.5 py-2 flex items-center gap-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <Ban className="h-3.5 w-3.5 text-rose-600" />
+                  <span>
+                    {isCandidateBlacklisted(candidate.talent_tags)
+                      ? "Cabut Status Blacklist"
+                      : "Tandai Blacklist"}
+                  </span>
+                </button>
+                {isAdmin && (
+                  <>
+                    <div className="my-1 border-t border-zinc-100" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setTab("profile");
+                        setConfirmDelete(true);
+                      }}
+                      className="w-full rounded-lg px-2.5 py-2 flex items-center gap-2 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus Pelamar</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       }
       tabsBar={
@@ -1241,7 +1465,7 @@ export function CandidateDrawer({
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {REJECT_REASONS.map((reason) => {
+              {waSettings.reject_reasons.map((reason) => {
                 const active = rejectReason === reason;
                 return (
                   <button
@@ -1343,7 +1567,7 @@ export function CandidateDrawer({
 
         {(candidate.secondary_sources || []).length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
-            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <History className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
               Kandidat ini mengirimkan lamaran lebih dari sekali pada lowongan
               ini. Data terbaru telah digabungkan otomatis.
@@ -1351,168 +1575,206 @@ export function CandidateDrawer({
           </div>
         )}
 
-        {candidate.redFlags.length > 0 && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3 space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-800 flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              <span>Indikator Red Flag Terdeteksi</span>
-            </div>
-            <div className="space-y-1">
-              {candidate.redFlags.map((flag) => (
-                <div key={flag.code} className="text-xs text-rose-900">
-                  <strong>{flag.label}:</strong> {flag.detail}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {tab === "profile" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden text-xs">
-              <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
-                  Kontak &amp; Aksi Profil
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editingProfile
-                      ? setEditingProfile(false)
-                      : openProfileEditor()
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
-                >
-                  <Pencil className="h-3 w-3" />
-                  <span>{editingProfile ? "Tutup Edit" : "Edit Profil"}</span>
-                </button>
-              </div>
-              <div className="p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-3">
-                {candidate.email ? (
-                  <button
-                    type="button"
-                    onClick={() => copyText(candidate.email, "Email")}
-                    className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
-                  >
-                    <Mail className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>{candidate.email}</span>
-                    <Copy className="h-3 w-3 text-zinc-400" />
-                  </button>
-                ) : null}
-                {candidate.phone ? (
-                  <button
-                    type="button"
-                    onClick={() => copyText(candidate.phone, "No. WhatsApp")}
-                    className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
-                  >
-                    <Phone className="h-3.5 w-3.5 text-zinc-400" />
-                    <span className="font-mono-num">{candidate.phone}</span>
-                    <Copy className="h-3 w-3 text-zinc-400" />
-                  </button>
-                ) : null}
-              </div>
-
-              {isSuspiciousCandidateName(candidate.nama) && (
-                <form
-                  onSubmit={handleSaveQuickCvInfo}
-                  className="flex items-center gap-2 pt-1 border-t border-zinc-100"
-                >
-                  <Input
-                    compact
-                    value={quickNameDraft}
-                    onChange={(e) => setQuickNameDraft(e.target.value)}
-                    placeholder="Koreksi nama lengkap sesuai CV..."
-                  />
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    size="sm"
-                    loading={savingQuickCvInfo}
-                  >
-                    Simpan Nama
-                  </Button>
-                </form>
-              )}
-
-              <div className="flex items-center gap-2 pt-1 border-t border-zinc-100">
-                <Input
-                  compact
-                  value={phoneDraft}
-                  onChange={(e) => setPhoneDraft(e.target.value)}
-                  placeholder="Isi / tempel No. WhatsApp setelah buka CV Glints (0812...)"
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={savingPhone}
-                  onClick={savePhone}
-                >
-                  Simpan WA
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-100">
-                <span className="text-[11px] text-zinc-500">
-                  Tag Talent Pool:
-                </span>
-                {getVisibleTalentTags(candidate.talent_tags).map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-800"
-                  >
-                    {t}
-                  </span>
-                ))}
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addTalentTag();
-                      }
-                    }}
-                    placeholder="Tambah tag + Enter"
-                    className="h-6 rounded-md border border-zinc-300 px-2 text-[11px] w-32"
-                  />
-                </div>
-              </div>
-
-              {transferableJobs.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-100">
-                  <span className="text-[11px] text-zinc-500 shrink-0">
-                    Pindahkan ke lowongan lain:
-                  </span>
-                  <div className="flex-1 min-w-[170px]">
-                    <Select
-                      compact
-                      aria-label="Pilih lowongan tujuan"
-                      value={moveJobId}
-                      onChange={(e) => setMoveJobId(e.target.value)}
+              <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-3 min-w-0">
+                  {candidate.email ? (
+                    <button
+                      type="button"
+                      onClick={() => copyText(candidate.email, "Email")}
+                      className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
                     >
-                      <option value="">Pilih posisi tujuan...</option>
-                      {transferableJobs.map((j) => (
-                        <option key={j.id} value={j.id}>
-                          {j.title}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!moveJobId}
-                    loading={movingJob}
-                    onClick={handleMoveCandidateJob}
+                      <Mail className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                      <span className="truncate">{candidate.email}</span>
+                      <Copy className="h-3 w-3 text-zinc-400 shrink-0" />
+                    </button>
+                  ) : null}
+                  {candidate.phone ? (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyText(candidate.phone, "No. WhatsApp")}
+                        className="inline-flex items-center gap-1.5 text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                      >
+                        <Phone className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                        <span className="font-mono-num">{candidate.phone}</span>
+                        <Copy className="h-3 w-3 text-zinc-400 shrink-0" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPhone((v) => !v)}
+                        className="text-[11px] text-zinc-500 hover:text-zinc-900 hover:underline cursor-pointer"
+                      >
+                        {editingPhone ? "Tutup" : "Ubah"}
+                      </button>
+                    </div>
+                  ) : null}
+                  {!candidate.email && !candidate.phone ? (
+                    <span className="text-zinc-500">
+                      Kontak belum tersedia di profil ini
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {candidate.phone ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setTab("interview")}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Undang WA</span>
+                    </Button>
+                  ) : null}
+                  {candidate.cv_file_path ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setTab("cv")}
+                    >
+                      <FileText className="h-3.5 w-3.5 text-zinc-600" />
+                      <span>Lihat CV</span>
+                    </Button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editingProfile
+                        ? setEditingProfile(false)
+                        : openProfileEditor()
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 h-8 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
                   >
-                    Pindahkan
-                  </Button>
+                    <Pencil className="h-3 w-3" />
+                    <span>{editingProfile ? "Tutup Edit" : "Edit Profil"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {(isSuspiciousCandidateName(candidate.nama) ||
+                !candidate.phone?.trim() ||
+                editingPhone ||
+                candidate.talent_pool ||
+                getVisibleTalentTags(candidate.talent_tags).length > 0 ||
+                (moveJobPanelOpen && transferableJobs.length > 0)) && (
+                <div className="px-4 py-2.5 border-t border-zinc-100 bg-zinc-50/50 space-y-2.5">
+                  {isSuspiciousCandidateName(candidate.nama) && (
+                    <form
+                      onSubmit={handleSaveQuickCvInfo}
+                      className="flex items-center gap-2"
+                    >
+                      <Input
+                        compact
+                        value={quickNameDraft}
+                        onChange={(e) => setQuickNameDraft(e.target.value)}
+                        placeholder="Koreksi nama lengkap sesuai CV..."
+                      />
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        size="sm"
+                        loading={savingQuickCvInfo}
+                      >
+                        Simpan Nama
+                      </Button>
+                    </form>
+                  )}
+
+                  {(!candidate.phone?.trim() || editingPhone) && (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        compact
+                        value={phoneDraft}
+                        onChange={(e) => setPhoneDraft(e.target.value)}
+                        placeholder="Isi / tempel No. WhatsApp (contoh: 081234567890)"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={savingPhone}
+                        onClick={savePhone}
+                      >
+                        Simpan WA
+                      </Button>
+                    </div>
+                  )}
+
+                  {(candidate.talent_pool ||
+                    getVisibleTalentTags(candidate.talent_tags).length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-zinc-500">
+                        Tag Talent Pool:
+                      </span>
+                      {getVisibleTalentTags(candidate.talent_tags).map((t) => (
+                        <span
+                          key={t}
+                          className="rounded-full bg-white border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-800"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={tagDraft}
+                          onChange={(e) => setTagDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addTalentTag();
+                            }
+                          }}
+                          placeholder="Tambah tag + Enter"
+                          className="h-6 rounded-md border border-zinc-300 bg-white px-2 text-[11px] w-32"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {moveJobPanelOpen && transferableJobs.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-zinc-600 font-medium shrink-0">
+                        Pindahkan ke lowongan lain:
+                      </span>
+                      <div className="flex-1 min-w-[170px]">
+                        <Select
+                          compact
+                          aria-label="Pilih lowongan tujuan"
+                          value={moveJobId}
+                          onChange={(e) => setMoveJobId(e.target.value)}
+                        >
+                          <option value="">Pilih posisi tujuan...</option>
+                          {transferableJobs.map((j) => (
+                            <option key={j.id} value={j.id}>
+                              {j.title}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={!moveJobId}
+                        loading={movingJob}
+                        onClick={handleMoveCandidateJob}
+                      >
+                        Pindahkan
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={movingJob}
+                        onClick={() => setMoveJobPanelOpen(false)}
+                      >
+                        Batal
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
-              </div>
             </div>
 
             {candidate.ai_summary ? (
@@ -1538,10 +1800,49 @@ export function CandidateDrawer({
                     <Pencil className="h-3.5 w-3.5 text-zinc-700" />
                     <span>Edit &amp; Pindahkan Bagian Profil</span>
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={applyAutoUntangleDraft}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Rapikan Otomatis</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        const prevEdu = editEdu;
+                        setEditEdu(editExp);
+                        setEditExp(prevEdu);
+                        showToast(
+                          "Isi Pendidikan dan Pengalaman ditukar. Klik Simpan Perubahan.",
+                          "info"
+                        );
+                      }}
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>Tukar Pendidikan &amp; Pengalaman</span>
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="p-4 space-y-3 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Nama Lengkap
+                      </span>
+                      <Input
+                        compact
+                        value={editNama}
+                        onChange={(e) => setEditNama(e.target.value)}
+                        placeholder="Nama lengkap kandidat"
+                      />
+                    </label>
                     <label className="space-y-1 block">
                       <span className="text-[11px] font-semibold text-zinc-700">
                         Email Kandidat
@@ -1556,6 +1857,28 @@ export function CandidateDrawer({
                     </label>
                     <label className="space-y-1 block">
                       <span className="text-[11px] font-semibold text-zinc-700">
+                        Domisili
+                      </span>
+                      <Input
+                        compact
+                        value={editLokasi}
+                        onChange={(e) => setEditLokasi(e.target.value)}
+                        placeholder="Contoh: Makassar"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Ekspektasi Gaji
+                      </span>
+                      <Input
+                        compact
+                        value={editGaji}
+                        onChange={(e) => setEditGaji(e.target.value)}
+                        placeholder="Contoh: Rp 4.500.000"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
                         Total Pengalaman (tahun)
                       </span>
                       <Input
@@ -1566,6 +1889,17 @@ export function CandidateDrawer({
                         max="60"
                         value={editExpYears}
                         onChange={(e) => setEditExpYears(e.target.value)}
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Skill (pisahkan dengan koma)
+                      </span>
+                      <Input
+                        compact
+                        value={editSkills}
+                        onChange={(e) => setEditSkills(e.target.value)}
+                        placeholder="Excel, Accurate, Pajak"
                       />
                     </label>
                   </div>
@@ -1583,23 +1917,61 @@ export function CandidateDrawer({
                     />
                   </label>
 
-                  <label className="space-y-1 block">
-                    <span className="text-[11px] font-semibold text-zinc-700">
-                      Pengalaman Kerja
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Pengalaman Kerja
+                      </span>
+                      {editExp.trim() ? (
+                        <select
+                          aria-label="Pindahkan isi pengalaman kerja ke bagian lain"
+                          value=""
+                          onChange={(e) => {
+                            const target = e.target.value as EditableSectionKey;
+                            if (target) moveSectionDraft("exp", target);
+                          }}
+                          className="h-6 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 text-[11px] text-zinc-600 cursor-pointer"
+                        >
+                          <option value="">Pindahkan isi ke...</option>
+                          <option value="edu">Pendidikan</option>
+                          <option value="cert">Sertifikat &amp; Pelatihan</option>
+                          <option value="org">Organisasi &amp; Relawan</option>
+                          <option value="about">Tentang Saya</option>
+                        </select>
+                      ) : null}
+                    </div>
                     <Textarea
-                      rows={6}
+                      rows={5}
                       value={editExp}
                       onChange={(e) => setEditExp(e.target.value)}
                       placeholder="Jabatan, periode, nama perusahaan, dan tanggung jawab..."
                       className="text-xs"
                     />
-                  </label>
+                  </div>
 
-                  <label className="space-y-1 block">
-                    <span className="text-[11px] font-semibold text-zinc-700">
-                      Pendidikan
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Pendidikan
+                      </span>
+                      {editEdu.trim() ? (
+                        <select
+                          aria-label="Pindahkan isi pendidikan ke bagian lain"
+                          value=""
+                          onChange={(e) => {
+                            const target = e.target.value as EditableSectionKey;
+                            if (target) moveSectionDraft("edu", target);
+                          }}
+                          className="h-6 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 text-[11px] text-zinc-600 cursor-pointer"
+                        >
+                          <option value="">Pindahkan isi ke...</option>
+                          <option value="exp">Pengalaman Kerja</option>
+                          <option value="cert">Sertifikat &amp; Pelatihan</option>
+                          <option value="org">Organisasi &amp; Relawan</option>
+                          <option value="about">Tentang Saya</option>
+                        </select>
+                      ) : null}
+                    </div>
                     <Textarea
                       rows={4}
                       value={editEdu}
@@ -1607,31 +1979,67 @@ export function CandidateDrawer({
                       placeholder="Sekolah/kampus, jurusan, periode, dan IPK..."
                       className="text-xs"
                     />
-                  </label>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-semibold text-zinc-700">
-                        Sertifikat &amp; Pelatihan
-                      </span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-zinc-700">
+                          Sertifikat &amp; Pelatihan
+                        </span>
+                        {editCert.trim() ? (
+                          <select
+                            aria-label="Pindahkan isi sertifikat ke bagian lain"
+                            value=""
+                            onChange={(e) => {
+                              const target = e.target.value as EditableSectionKey;
+                              if (target) moveSectionDraft("cert", target);
+                            }}
+                            className="h-6 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 text-[11px] text-zinc-600 cursor-pointer"
+                          >
+                            <option value="">Pindahkan ke...</option>
+                            <option value="exp">Pengalaman</option>
+                            <option value="edu">Pendidikan</option>
+                            <option value="org">Organisasi</option>
+                          </select>
+                        ) : null}
+                      </div>
                       <Textarea
                         rows={3}
                         value={editCert}
                         onChange={(e) => setEditCert(e.target.value)}
                         className="text-xs"
                       />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-semibold text-zinc-700">
-                        Organisasi &amp; Relawan
-                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-zinc-700">
+                          Organisasi &amp; Relawan
+                        </span>
+                        {editOrg.trim() ? (
+                          <select
+                            aria-label="Pindahkan isi organisasi ke bagian lain"
+                            value=""
+                            onChange={(e) => {
+                              const target = e.target.value as EditableSectionKey;
+                              if (target) moveSectionDraft("org", target);
+                            }}
+                            className="h-6 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 text-[11px] text-zinc-600 cursor-pointer"
+                          >
+                            <option value="">Pindahkan ke...</option>
+                            <option value="exp">Pengalaman</option>
+                            <option value="edu">Pendidikan</option>
+                            <option value="cert">Sertifikat</option>
+                          </select>
+                        ) : null}
+                      </div>
                       <Textarea
                         rows={3}
                         value={editOrg}
                         onChange={(e) => setEditOrg(e.target.value)}
                         className="text-xs"
                       />
-                    </label>
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
@@ -1665,23 +2073,8 @@ export function CandidateDrawer({
               onOpenCvTab={() => setTab("cv")}
             />
 
-            {isAdmin && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-xs">
-              {!confirmDelete ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-rose-900 font-medium">
-                    Hapus pelamar ini dari lowongan?
-                  </span>
-                  <Button
-                    variant="destructive-outline"
-                    size="sm"
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Hapus Pelamar</span>
-                  </Button>
-                </div>
-              ) : (
+            {isAdmin && confirmDelete && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs">
                 <div className="space-y-2 text-rose-900">
                   <div>
                     Hapus permanen data dan file CV{" "}
@@ -1706,8 +2099,7 @@ export function CandidateDrawer({
                     </Button>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
             )}
           </div>
         )}
@@ -1739,7 +2131,7 @@ export function CandidateDrawer({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-zinc-600">
-                    Tautan privat aktif selama 5 menit.
+                    Pratinjau Dokumen CV
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -1813,7 +2205,7 @@ export function CandidateDrawer({
                 <div className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                   <span>
-                    Dokumen telah lolos pemeriksaan struktur keamanan otomatis. Gunakan pratinjau bawaan sebelum membuka di aplikasi eksternal.
+                    Dokumen CV siap dilihat langsung di bawah ini.
                   </span>
                 </div>
 
@@ -2098,6 +2490,7 @@ export function CandidateDrawer({
                           phone: normalizePhone(phoneDraft || candidate.phone),
                           email: candidate.email,
                           timezone: waSettings.timezone,
+                          durationMinutes: waSettings.default_interview_duration_minutes,
                         })}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -2120,6 +2513,9 @@ export function CandidateDrawer({
                             phone: normalizePhone(phoneDraft || candidate.phone),
                             email: candidate.email,
                             timezone: waSettings.timezone,
+                            durationMinutes: waSettings.default_interview_duration_minutes,
+                            appName: waSettings.app_name,
+                            calendarDomain: APP_BRAND.calendarDomain,
                           });
                           const blob = new Blob([ics], {
                             type: "text/calendar;charset=utf-8",
@@ -2234,10 +2630,26 @@ export function CandidateDrawer({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     {(
                       [
-                        ["Komunikasi", commScore, setCommScore],
-                        ["Teknis", techScore, setTechScore],
-                        ["Sikap", attScore, setAttScore],
-                        ["Budaya Kerja", cultScore, setCultScore],
+                        [
+                          waSettings.scorecard_labels.communication,
+                          commScore,
+                          setCommScore,
+                        ],
+                        [
+                          waSettings.scorecard_labels.technical,
+                          techScore,
+                          setTechScore,
+                        ],
+                        [
+                          waSettings.scorecard_labels.attitude,
+                          attScore,
+                          setAttScore,
+                        ],
+                        [
+                          waSettings.scorecard_labels.culture_fit,
+                          cultScore,
+                          setCultScore,
+                        ],
                       ] as const
                     ).map(([lbl, val, setter]) => (
                       <div key={lbl} className="space-y-1">
@@ -2311,9 +2723,14 @@ export function CandidateDrawer({
                               {sc.reviewer?.full_name || "Penilai"}
                             </span>
                             <span className="font-mono-num text-[11px] text-zinc-800 font-semibold">
-                              Kom {sc.communication} · Tek {sc.technical} · Skp{" "}
-                              {sc.attitude} · Bdy {sc.culture_fit} (
-                              {sc.recommendation.toUpperCase()})
+                              {waSettings.scorecard_labels.communication.slice(0, 3)}{" "}
+                              {sc.communication} ·{" "}
+                              {waSettings.scorecard_labels.technical.slice(0, 3)}{" "}
+                              {sc.technical} ·{" "}
+                              {waSettings.scorecard_labels.attitude.slice(0, 3)}{" "}
+                              {sc.attitude} ·{" "}
+                              {waSettings.scorecard_labels.culture_fit.slice(0, 3)}{" "}
+                              {sc.culture_fit} ({sc.recommendation.toUpperCase()})
                             </span>
                           </div>
                           {sc.notes ? (

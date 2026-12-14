@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { APP_BRAND, EXTENSION_CONFIG } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 
 export interface ExtensionTokenSummary {
@@ -63,9 +64,7 @@ export function ExtensionConnectCard({
   const [copiedExtUrl, setCopiedExtUrl] = React.useState(false);
   const [isMobileDevice, setIsMobileDevice] = React.useState(false);
 
-  const storeUrl = (
-    process.env.NEXT_PUBLIC_CHROME_EXTENSION_STORE_URL || ""
-  ).trim();
+  const storeUrl = EXTENSION_CONFIG.storeUrl;
 
   const checkExtension = React.useCallback((silent = false) => {
     if (typeof window === "undefined") return;
@@ -417,7 +416,7 @@ export function ExtensionConnectCard({
             <div className="space-y-3">
               {storeUrl ? (
                 <p className="text-xs text-zinc-600 leading-relaxed">
-                  Pasang ekstensi Chrome <strong>CV Reviewer</strong> sekali saja di
+                  Pasang ekstensi Chrome <strong>{APP_BRAND.name}</strong> sekali saja di
                   laptop HR lewat Chrome Web Store, lalu klik hubungkan.
                 </p>
               ) : (
@@ -448,7 +447,7 @@ export function ExtensionConnectCard({
                   </a>
                 ) : (
                   <a
-                    href="/downloads/cv-reviewer-extension.zip?v=2.5.0"
+                    href={EXTENSION_CONFIG.downloadHref}
                     download="cv-reviewer-extension.zip"
                   >
                     <Button variant="secondary" size="sm">
@@ -570,7 +569,7 @@ export function ExtensionConnectCard({
           {!storeUrl && status !== "missing" && (
             <div className="pt-1">
               <a
-                href="/downloads/cv-reviewer-extension.zip?v=2.4.0"
+                href={EXTENSION_CONFIG.downloadHref}
                 download="cv-reviewer-extension.zip"
               >
                 <Button variant="secondary" size="sm">

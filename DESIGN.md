@@ -193,28 +193,29 @@ Menggantikan form raksasa yang selalu terbuka di halaman lama agar ruang layar f
   - Filter Pipeline Stage (`Semua Stage`, `Baru Masuk`, `Shortlisted`, `Interview`, `Offer`, `Ditolak`)
   - Mode Skor (`Bobot ≥ 70%`, `100% Sempurna`, `Longgar ≥ 50%`, `Semua Pelamar`, `Hanya Shortlisted ★`)
   - Aksi kanan: `Bandingkan (N)`, `Export Excel`.
-- **Desktop (`≥ 1024px`) — Sticky-Header 6-Column Table**:
-  1. `Rank & ★`: Nomor urut + tombol bintang shortlist (`44×44px` hit area) + checkbox pilih massal.
-  2. `Skor & Stage`: Pil skor persentase (`tabular-nums`) + dropdown mini ubah Stage.
-  3. `Kandidat & Sumber`: Nama lengkap (klik untuk buka Drawer), Usia & Gender, Domisili + Jarak km, Badge `source_platform` (+ penanda jika ada `secondary_sources` / duplikat), Tanggal melamar & Keaktifan.
-  4. `Pendidikan & Pengalaman`: Pendidikan terbaru + ringkasan pengalaman kerja (dengan stabilo keyword otomatis + tag `Full-Time` / `Magang` / `Siap Kerja Segera`).
-  5. `Skill & Highlight Kecocokan`: Maksimal 6 skill chip terlihat (skill yang cocok di-highlight kuning; sisanya diringkas `+N lainnya`) + 2 baris ringkasan evaluasi alasan skor (`✓` / `!`) atau jawaban HRD.
-  6. `Aksi`: Tombol `Detail` (buka Drawer) + indikator jika sudah ada `Catatan HR` atau lampiran `PDF CV`.
-- **Tablet & Mobile (`< 1024px`) — Card Stack**:
-  - Setiap kandidat dirender sebagai kartu putih `rounded-xl border border-slate-200 p-4 space-y-3`:
-    - Baris atas: Nama + Badge Sumber Platform + Skor Pill + Bintang Shortlist (`44×44px`).
-    - Baris tengah: Lokasi, Usia, Gaji, Pengalaman, Pendidikan, dan Skill chips yang cocok.
-    - Baris bawah: Stage Pill + tombol `Lihat Profil & CV` selebar penuh.
+- **Desktop (`≥ 1024px`): Sticky-Header 5-Column Table**:
+  1. `Rank & ★`: Checkbox pilih massal, nomor urut (`tabular-nums`), dan tombol bintang shortlist.
+  2. `Skor & Stage`: Pil skor persentase ringkas satu baris (`tabular-nums`), tanda `Gagal Wajib` bila ada, dan pil `Stage` (hanya tampil untuk tahap `Interview`, `Offer`, atau `Ditolak`; tidak menduplikasi status `Baru Masuk` maupun `Shortlisted` yang sudah ditandai ikon bintang).
+  3. `Kandidat`: Nama lengkap (klik untuk buka Drawer) dan asal platform (`Glints`, `Drop CV`, dll.). Tanpa bulatan unread, tanpa ikon di samping nama, tanpa badge Red Flag otomatis, dan tanpa baris alert tambahan.
+  4. `Pendidikan`: Pendidikan terakhir ditampilkan utuh dengan wrap natural tanpa pemotongan `...` (baris 1 jenjang & jurusan lengkap, baris 2 nama kampus beserta tahun/IPK jika tersedia).
+  5. `Aksi`: Tombol `Lihat detail` (buka Drawer) dan menu aksi cepat `⋯` (`Interview`, `Tolak`, `Hapus`).
+- **Tablet & Mobile (`< 1024px`): Card Stack**:
+  - Setiap kandidat dirender sebagai kartu putih `rounded-xl border border-zinc-200 p-4 space-y-3`:
+    - Baris atas: Checkbox, nomor urut, Nama lengkap, sumber platform, Stage Pill (hanya untuk `Interview`, `Offer`, atau `Ditolak`), dan Skor Pill ringkas satu baris.
+    - Baris tengah: Pendidikan terakhir tampil utuh tanpa terpotong `...`.
+    - Baris bawah: Tombol Bintang Shortlist (`44×44px`) + tombol `Lihat Profil & CV` (`min-h-[44px]`).
+  - Data lengkap (pengalaman kerja, daftar skill, domisili, usia, ekspektasi gaji, berkas CV PDF, dan riwayat/catatan HR) seluruhnya ditampilkan di dalam Right Slide-Over Profile Drawer (`4.4`).
 
 ### 4.4 Right Slide-Over Profile Drawer (Detail Kandidat)
 Dibuka saat mengklik baris/nama kandidat tanpa meninggalkan halaman tabel.
 - Lebar `max-w-2xl w-full` di desktop, full-screen di mobile.
-- **Header Sticky**: Nama kandidat, badge sumber platform, skor total, dropdown ubah Stage, tombol Bintang ★, dan tombol tutup `×` (wajib bisa ditutup dengan tombol `Escape`).
-- **Duplicate Alert Banner** (jika terdeteksi duplikat): *"Kandidat ini juga melamar melalui Facebook / Email. Sumber telah digabungkan."*
-- **3 Tab Konten**:
-  1. **Profil Terstruktur**: Ringkasan AI (jika berasal dari PDF), Data Pribadi/Kontak (WhatsApp/Email dengan tombol salin), Jawaban Pertanyaan HRD, Pendidikan, Pengalaman Kerja Lengkap, Skill, Sertifikat, Rincian Evaluasi Kriteria (`+poin` per syarat).
-  2. **Dokumen CV (PDF)**: Embedded PDF viewer menggunakan Signed URL privat dari Supabase Storage + tombol `Download PDF` & `Buka di Tab Baru` *(atau pesan informatif jika kandidat berasal dari scrape Glints tanpa file PDF)*.
-  3. **Catatan & Aktivitas HR**: Daftar catatan kolaboratif antar-HR (menampilkan nama penulis, role, timestamp) + form tambah catatan baru.
+- **Header Sticky**: Nama kandidat, skor total, asal platform & tanggal melamar, dropdown ubah Stage, tombol Bintang ★, menu `Lainnya` teks saja tanpa ikon titik tiga (`Edit & Rapikan Profil`, `Talent Pool`, `Pindahkan Lowongan`, `Blacklist`, `Hapus Pelamar`), dan tombol tutup `×` (wajib bisa ditutup dengan tombol `Escape`).
+- **Duplicate Alert Banner** (jika terdeteksi duplikat): *"Kandidat ini juga melamar lebih dari sekali pada lowongan ini. Data terbaru telah digabungkan otomatis."*
+- **4 Tab Konten (Tab Sekunder Lazy-Load)**:
+  1. **Profil**: Ringkasan kontak ringkas (salin Email/WA, tombol cepat `Undang WA` & `Lihat CV`), Ringkasan Otomatis CV, Pendidikan, Pengalaman Kerja Lengkap, Skill, Sertifikat, Rincian Evaluasi Kriteria (`+poin` per syarat), serta Editor Profil dengan tombol pindah isi antar bagian.
+  2. **Dokumen CV (PDF)**: Dimuat saat tab dibuka, memakai Signed URL privat dari Supabase Storage + tombol `Baca Ulang CV`, `Ganti File CV`, `Download`, & `Buka Tab Baru`.
+  3. **Interview & WA**: Template undangan WhatsApp 1 klik, penjadwalan interview, dan scorecard penilaian (dimuat saat tab dibuka).
+  4. **Catatan**: Daftar catatan kolaboratif antar-HR (menampilkan nama penulis, role, timestamp) + form tambah catatan baru.
 
 ### 4.5 Side-by-Side Comparison Modal
 - Untuk membandingkan 2–5 kandidat yang sudah dibintangi (`shortlisted`).
