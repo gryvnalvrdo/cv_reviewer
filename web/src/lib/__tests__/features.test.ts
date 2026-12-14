@@ -162,6 +162,14 @@ describe("feature helpers", () => {
     assert.equal(report.summary.avgResponseHours, 4);
     assert.equal(report.byPlatform.length, 2);
     assert.equal(report.byJob[0]?.total, 2);
+
+    const unscoredJob = makeJob({ id: "unscored-job", criteria: {} });
+    const unscoredReport = computeRecruitmentAnalytics(
+      [unscoredJob],
+      [makeCand({ job_id: "unscored-job" })]
+    );
+    assert.equal(unscoredReport.summary.matched70, 0);
+    assert.equal(unscoredReport.byPlatform[0]?.avgScore, 0);
   });
 
   it("renders printable shortlist HTML and escapes special HTML characters", () => {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -45,7 +46,10 @@ export async function GET(request: Request) {
     );
   }
 
-  const apps = appRows || [];
+  const allowedJobIds = await getAllowedJobIdsForUser(profile);
+  const apps = (appRows || []).filter(
+    (app) => !allowedJobIds || allowedJobIds.has(String(app.job_id || ""))
+  );
   if (apps.length === 0) {
     return NextResponse.json({
       ok: true,

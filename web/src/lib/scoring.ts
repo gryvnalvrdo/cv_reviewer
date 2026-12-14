@@ -141,7 +141,7 @@ export function detectWorkStatusAndType(cand: CandidateRecord): WorkTypeInfo {
   const internRegex = /\b(Magang|Intern|Internship|PKL|KKN|Praktek Kerja)\b/i;
 
   const periodRe =
-    /(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agt|Aug|Sep|Okt|Oct|Nov|Des|Dec)['’]?\d{2,4}/i;
+    /(?:Jan(?:uari|uary)?|Feb(?:ruari|ruary)?|Mar(?:et|ch)?|Apr(?:il)?|Mei|May|Jun(?:i|e)?|Jul(?:i|y)?|Agu(?:stus)?|Agt|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Des(?:ember)?|Dec(?:ember)?)[\s'’./-]*\d{2,4}/i;
   const periodLines = lines.filter((l) => periodRe.test(l));
   let hasFulltime = false;
   const hasIntern = internRegex.test(workText);
@@ -226,12 +226,19 @@ export function evaluateCandidate(
     .toLowerCase();
 
   const resolvedEdu = resolveCleanEducationField(cand);
-  const rawEduLines = resolvedEdu
+  const eduLines = resolvedEdu
     .split(/\n+/)
     .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 3)
-    .join(" ");
+    .filter(Boolean);
+  const firstThreeEdu = eduLines.slice(0, 3).join(" ");
+  const extraEduLines =
+    detectEduLevel(firstThreeEdu) === 0 && eduLines.length > 3
+      ? eduLines
+          .slice(3)
+          .filter((line) => detectEduLevel(line) > 0)
+          .slice(0, 3)
+      : [];
+  const rawEduLines = [...eduLines.slice(0, 3), ...extraEduLines].join(" ");
   const eduText = `${cand.tabel_pendidikan || ""} ${rawEduLines}`.trim();
   const majorFirstLine = (cand.tabel_pendidikan || resolvedEdu)
     .split(/\n+/)[0]
@@ -241,7 +248,7 @@ export function evaluateCandidate(
     (crit.min_education_level && crit.min_education_level !== "Semua") ||
     crit.edu_keywords.length > 0
   ) {
-    const weight = Number(w.edu || 35);
+    const weight = Number(w.edu ?? 35);
     maxPoints += weight;
     const reqRank = EDU_RANK[crit.min_education_level] || 0;
     const candRank = detectEduLevel(eduText);
@@ -281,7 +288,7 @@ export function evaluateCandidate(
   }
 
   if (crit.location_keywords.length > 0 || crit.max_distance_km > 0) {
-    const weight = Number(w.location || 25);
+    const weight = Number(w.location ?? 25);
     maxPoints += weight;
     const domMatch =
       crit.location_keywords.length === 0 ||
@@ -293,15 +300,27 @@ export function evaluateCandidate(
       crit.location_keywords.some((k) =>
         matchKeywordInText(cand.preferensi_kerja || "", k)
       );
-    const locMatch =
-      crit.location_mode === "domicile" ? domMatch : domMatch || prefMatch;
+    const hasLocKeywords = crit.location_keywords.length > 0;
+    const locMatch = hasLocKeywords
+      ? crit.location_mode === "domicile"
+        ? domMatch
+        : domMatch || prefMatch
+      : true;
+    const distMissing =
+      crit.max_distance_km > 0 &&
+      (cand.jarak_km === null || cand.jarak_km === undefined);
     const distMatch =
       crit.max_distance_km <= 0 ||
-      cand.jarak_km === null ||
-      cand.jarak_km === undefined ||
-      Number(cand.jarak_km) <= crit.max_distance_km;
+      (!distMissing && Number(cand.jarak_km) <= crit.max_distance_km);
 
-    if (locMatch && distMatch) {
+    if (distMissing && !hasLocKeywords) {
+      reasons.push({
+        passed: false,
+        criterionKey: "location",
+        required: requiredSet.has("location"),
+        text: `[0/${weight}] Jarak belum dicantumkan di CV`,
+      });
+    } else if (locMatch && distMatch) {
       earnedPoints += weight;
       if (domMatch) {
         reasons.push({
@@ -320,7 +339,14 @@ export function evaluateCandidate(
           })`,
         });
       }
-    } else if (locMatch || distMatch) {
+    } else if (distMissing && locMatch) {
+      reasons.push({
+        passed: false,
+        criterionKey: "location",
+        required: requiredSet.has("location"),
+        text: `[0/${weight}] Jarak belum dicantumkan di CV (${cand.lokasi || "Tidak diisi"})`,
+      });
+    } else if ((hasLocKeywords && locMatch) || (crit.max_distance_km > 0 && distMatch)) {
       const half = Math.round(weight * 0.5);
       earnedPoints += half;
       reasons.push({
@@ -340,7 +366,7 @@ export function evaluateCandidate(
   }
 
   if (crit.skill_keywords.length > 0) {
-    const weight = Number(w.skill || 20);
+    const weight = Number(w.skill ?? 20);
     maxPoints += weight;
     const skillSource = `${cand.skill_kriteria || ""} ${
       cand.informasi_tambahan || ""
@@ -400,7 +426,7 @@ export function evaluateCandidate(
   }
 
   if (crit.work_keywords.length > 0) {
-    const weight = Number(w.work || 15);
+    const weight = Number(w.work ?? 15);
     maxPoints += weight;
     const cleanWork = stripCompanyNamesFromWork(
       cand.pengalaman_kerja,
@@ -444,7 +470,7 @@ export function evaluateCandidate(
   }
 
   if (crit.min_exp_years > 0) {
-    const weight = Number(w.exp_years || 15);
+    const weight = Number(w.exp_years ?? 15);
     maxPoints += weight;
     const exp = Number(cand.pengalaman_tahun || 0);
     if (exp >= crit.min_exp_years) {
@@ -472,7 +498,7 @@ export function evaluateCandidate(
   }
 
   if (crit.exp_type && crit.exp_type !== "Semua") {
-    const weight = Number(w.exp_type || 15);
+    const weight = Number(w.exp_type ?? 15);
     maxPoints += weight;
     if (crit.exp_type === "Fulltime") {
       if (wtInfo.hasFulltime) {
@@ -504,7 +530,7 @@ export function evaluateCandidate(
   }
 
   if (crit.work_status && crit.work_status !== "Semua") {
-    const weight = Number(w.work_status || 15);
+    const weight = Number(w.work_status ?? 15);
     maxPoints += weight;
     if (crit.work_status === "SiapKerja") {
       if (!wtInfo.isCurrentlyWorking) {
@@ -536,15 +562,22 @@ export function evaluateCandidate(
   }
 
   if (crit.max_salary_rp > 0) {
-    const weight = Number(w.salary || 10);
+    const weight = Number(w.salary ?? 10);
     maxPoints += weight;
-    if (!cand.gaji_rp || cand.gaji_rp <= crit.max_salary_rp) {
+    if (!cand.gaji_rp || cand.gaji_rp <= 0) {
+      reasons.push({
+        passed: false,
+        criterionKey: "salary",
+        required: requiredSet.has("salary"),
+        text: `[0/${weight}] Gaji belum dicantumkan di CV`,
+      });
+    } else if (cand.gaji_rp <= crit.max_salary_rp) {
       earnedPoints += weight;
       reasons.push({
         passed: true,
         criterionKey: "salary",
         required: requiredSet.has("salary"),
-        text: `[+${weight}] Gaji ${cand.gaji_raw || "Tidak diisi"} (<= Rp ${(
+        text: `[+${weight}] Gaji ${cand.gaji_raw || "Sesuai"} (<= Rp ${(
           crit.max_salary_rp / 1e6
         ).toFixed(1)} Jt)`,
       });
@@ -561,42 +594,55 @@ export function evaluateCandidate(
   }
 
   if (crit.min_age > 0 || crit.max_age > 0) {
-    const weight = Number(w.age || 10);
+    const weight = Number(w.age ?? 10);
     maxPoints += weight;
     const age = Number(cand.usia || 0);
-    const okMin = !crit.min_age || !age || age >= crit.min_age;
-    const okMax = !crit.max_age || !age || age <= crit.max_age;
-    if (okMin && okMax) {
-      earnedPoints += weight;
-      reasons.push({
-        passed: true,
-        criterionKey: "age",
-        required: requiredSet.has("age"),
-        text: `[+${weight}] Usia ${age || "?"} thn`,
-      });
-    } else {
+    if (!age || age <= 0) {
       reasons.push({
         passed: false,
         criterionKey: "age",
         required: requiredSet.has("age"),
-        text: `[0/${weight}] Usia ${age} thn`,
+        text: `[0/${weight}] Usia belum dicantumkan di CV`,
       });
+    } else {
+      const okMin = !crit.min_age || age >= crit.min_age;
+      const okMax = !crit.max_age || age <= crit.max_age;
+      if (okMin && okMax) {
+        earnedPoints += weight;
+        reasons.push({
+          passed: true,
+          criterionKey: "age",
+          required: requiredSet.has("age"),
+          text: `[+${weight}] Usia ${age} thn`,
+        });
+      } else {
+        reasons.push({
+          passed: false,
+          criterionKey: "age",
+          required: requiredSet.has("age"),
+          text: `[0/${weight}] Usia ${age} thn`,
+        });
+      }
     }
   }
 
   if (crit.gender && crit.gender !== "Semua") {
-    const weight = Number(w.gender || 10);
+    const weight = Number(w.gender ?? 10);
     maxPoints += weight;
-    if (
-      !cand.gender ||
-      cand.gender.toLowerCase() === crit.gender.toLowerCase()
-    ) {
+    if (!cand.gender) {
+      reasons.push({
+        passed: false,
+        criterionKey: "gender",
+        required: requiredSet.has("gender"),
+        text: `[0/${weight}] Gender belum dicantumkan di CV`,
+      });
+    } else if (cand.gender.toLowerCase() === crit.gender.toLowerCase()) {
       earnedPoints += weight;
       reasons.push({
         passed: true,
         criterionKey: "gender",
         required: requiredSet.has("gender"),
-        text: `[+${weight}] Gender: ${cand.gender || "Tidak dicantumkan"}`,
+        text: `[+${weight}] Gender: ${cand.gender}`,
       });
     } else {
       reasons.push({
@@ -609,7 +655,7 @@ export function evaluateCandidate(
   }
 
   if (crit.cert_keywords.length > 0) {
-    const weight = Number(w.cert || 10);
+    const weight = Number(w.cert ?? 10);
     maxPoints += weight;
     const certSource = `${cand.sertifikat || ""} ${cand.skill_kriteria || ""}`;
     const matchedCert = crit.cert_keywords.filter((k) =>
@@ -634,7 +680,7 @@ export function evaluateCandidate(
   }
 
   if (crit.active_status && crit.active_status !== "Semua") {
-    const weight = Number(w.active || 10);
+    const weight = Number(w.active ?? 10);
     maxPoints += weight;
     const maxDays = Number(crit.active_status);
     if (wtInfo.activeDays <= maxDays) {
@@ -688,7 +734,7 @@ export function evaluateCandidate(
   for (const rule of crit.custom_rules || []) {
     const keywords = parseKeywords(rule.keywords);
     if (keywords.length === 0) continue;
-    const weight = Number(rule.weight || 15);
+    const weight = Number(rule.weight ?? 15);
     maxPoints += weight;
     const targetText =
       rule.field === "all"
@@ -807,7 +853,7 @@ export function rankAndFilterCandidates(
       return salA - salB;
     });
 
-  const passedWeightedCount = allScored.filter((c) => c.score >= 70).length;
+  const passedWeightedCount = allScored.filter((c) => c.score >= 75).length;
   const perfect100Count = allScored.filter((c) => c.allPassed).length;
 
   const viewMode = options?.viewMode || "all";

@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminOrAbove, isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
 const PatchCandidateSchema = z.object({
@@ -19,7 +20,25 @@ const PatchCandidateSchema = z.object({
   talent_pool: z.boolean().optional(),
   talent_tags: z.array(z.string().trim().max(40)).max(15).optional(),
   whatsapp_invited_at: z.string().datetime().optional(),
+  tentang_saya: z.string().trim().max(4000).optional(),
+  pengalaman_kerja: z.string().trim().max(8000).optional(),
+  pendidikan: z.string().trim().max(3000).optional(),
+  sertifikat: z.string().trim().max(3000).optional(),
+  organisasi: z.string().trim().max(3000).optional(),
+  email: z.string().trim().max(160).optional(),
+  pengalaman_tahun: z.number().min(0).max(60).optional(),
+  pengalaman_raw: z.string().trim().max(90).optional(),
 });
+
+function formatExperienceDuration(years: number): string {
+  if (!Number.isFinite(years) || years <= 0) return "";
+  const totalMonths = Math.round(years * 12);
+  const y = Math.floor(totalMonths / 12);
+  const m = totalMonths % 12;
+  if (y > 0 && m > 0) return `${y} thn ${m} bln pengalaman`;
+  if (y > 0) return `${y} thn pengalaman`;
+  return `${m} bln pengalaman`;
+}
 
 export async function PATCH(
   request: Request,
@@ -40,29 +59,73 @@ export async function PATCH(
     );
   }
 
+  const hasProfileEdit =
+    parsed.data.tentang_saya !== undefined ||
+    parsed.data.pengalaman_kerja !== undefined ||
+    parsed.data.pendidikan !== undefined ||
+    parsed.data.sertifikat !== undefined ||
+    parsed.data.organisasi !== undefined ||
+    parsed.data.email !== undefined ||
+    parsed.data.pengalaman_tahun !== undefined ||
+    parsed.data.pengalaman_raw !== undefined;
+
+  if (hasProfileEdit && !isHrRole(profile.role)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Hanya HR Admin atau HR Staff yang dapat menyunting isi profil kandidat.",
+      },
+      { status: 403 }
+    );
+  }
+
+  if (
+    parsed.data.email !== undefined &&
+    parsed.data.email !== "" &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(parsed.data.email)
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Format email tidak valid." },
+      { status: 400 }
+    );
+  }
+
   const supabase = await createClient();
+  const allowedJobIds = await getAllowedJobIdsForUser(profile, supabase);
+  const { data: currentCand } = await supabase
+    .from("candidates")
+    .select("job_id, nama")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!currentCand) {
+    return NextResponse.json(
+      { ok: false, error: "Kandidat tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+  if (allowedJobIds && !allowedJobIds.has(String(currentCand.job_id))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke kandidat ini." },
+      { status: 403 }
+    );
+  }
+
   let previousJobId: string | null = null;
   let targetJobTitle: string | null = null;
 
   if (parsed.data.job_id) {
-    const [{ data: currentCand }, { data: targetJob }] = await Promise.all([
-      supabase
-        .from("candidates")
-        .select("job_id, nama")
-        .eq("id", id)
-        .maybeSingle(),
-      supabase
-        .from("jobs")
-        .select("id, title")
-        .eq("id", parsed.data.job_id)
-        .maybeSingle(),
-    ]);
-    if (!currentCand) {
+    if (allowedJobIds && !allowedJobIds.has(parsed.data.job_id)) {
       return NextResponse.json(
-        { ok: false, error: "Kandidat tidak ditemukan." },
-        { status: 404 }
+        { ok: false, error: "Anda tidak memiliki akses ke lowongan tujuan." },
+        { status: 403 }
       );
     }
+    const { data: targetJob } = await supabase
+      .from("jobs")
+      .select("id, title")
+      .eq("id", parsed.data.job_id)
+      .maybeSingle();
     if (!targetJob) {
       return NextResponse.json(
         { ok: false, error: "Lowongan tujuan tidak ditemukan." },
@@ -77,13 +140,26 @@ export async function PATCH(
   if (parsed.data.phone !== undefined) {
     updateData.phone = normalizePhone(parsed.data.phone);
   }
+  if (parsed.data.pengalaman_kerja !== undefined) {
+    updateData.tabel_pengalaman = parsed.data.pengalaman_kerja;
+  }
+  if (parsed.data.pendidikan !== undefined) {
+    updateData.tabel_pendidikan = parsed.data.pendidikan;
+  }
+  if (parsed.data.pengalaman_tahun !== undefined) {
+    const roundedYears = Math.round(parsed.data.pengalaman_tahun * 10) / 10;
+    updateData.pengalaman_tahun = roundedYears;
+    if (parsed.data.pengalaman_raw === undefined) {
+      updateData.pengalaman_raw = formatExperienceDuration(roundedYears);
+    }
+  }
 
   const { data: candidate, error: dbErr } = await supabase
     .from("candidates")
     .update(updateData)
     .eq("id", id)
     .select(
-      "id, job_id, nama, stage, shortlisted, phone, talent_pool, talent_tags, whatsapp_invited_at"
+      "id, job_id, nama, stage, shortlisted, phone, email, talent_pool, talent_tags, whatsapp_invited_at, tentang_saya, pengalaman_kerja, tabel_pengalaman, pengalaman_raw, pengalaman_tahun, pendidikan, tabel_pendidikan, sertifikat, organisasi"
     )
     .single();
 
@@ -113,6 +189,7 @@ export async function PATCH(
   if (parsed.data.whatsapp_invited_at) changes.push("kirim undangan WA");
   if (parsed.data.nama !== undefined) changes.push("perbarui nama");
   if (parsed.data.phone !== undefined) changes.push("perbarui nomor WA");
+  if (hasProfileEdit) changes.push("perbarui struktur profil");
 
   if (changes.length > 0) {
     await recordActivity(supabase, profile, {
@@ -143,6 +220,7 @@ export async function DELETE(
 
   const { id } = await context.params;
   const supabase = await createClient();
+  const allowedJobIds = await getAllowedJobIdsForUser(profile, supabase);
 
   const { data: candidate, error: findErr } = await supabase
     .from("candidates")
@@ -154,6 +232,12 @@ export async function DELETE(
     return NextResponse.json(
       { ok: false, error: "Pelamar tidak ditemukan." },
       { status: 404 }
+    );
+  }
+  if (allowedJobIds && !allowedJobIds.has(String(candidate.job_id))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke lowongan pelamar ini." },
+      { status: 403 }
     );
   }
 

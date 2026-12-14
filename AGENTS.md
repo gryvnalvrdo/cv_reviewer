@@ -5,7 +5,7 @@ Aturan ini selalu aktif untuk setiap sesi pengembangan di project `CV Reviewer`.
 ## 1. Dokumen Referensi Wajib
 - Selalu rujuk [DESIGN.md](./DESIGN.md) sebelum membuat atau mengubah komponen UI, tombol, warna, badge, layout, atau microcopy.
 - Selalu rujuk [ARCHITECTURE.md](./ARCHITECTURE.md) sebelum mengubah skema database, API route, alur intake kandidat, atau mesin scoring.
-- Saat mengerjakan UI web, ingestion/scoring, keamanan/auth/upload, atau penulisan/refactoring kode, aktifkan skill workspace yang relevan di `.agents/skills/` (`anti-ai-slop-ui`, `cv-reviewer-ui`, `cv-ingestion-scoring`, `cv-security`, atau `clean-code`).
+- Saat mengerjakan UI web, ingestion/scoring, keamanan/auth/upload, atau penulisan/refactoring kode, aktifkan skill workspace yang relevan di `.agents/skills/` (`anti-ai-slop-ui`, `cv-reviewer-ui`, `cv-ingestion-scoring`, `cv-security`, `clean-code`), serta gunakan skill UI/UX craft (`web-design-guidelines`, `impeccable`, `emil-design-eng`, `mobile-native`, `fix-layout-shift`) untuk audit aksesibilitas, kejelasan copy, responsivitas, dan micro-interaction dengan tetap memprioritaskan palet Obsidian dari `DESIGN.md`.
 
 ## 2. Konsistensi UI & Styling
 - Gunakan **Tailwind CSS** dan komponen primitif di `web/src/components/ui/` (`Button`, `Input`, `Select`, `Textarea`, `Badge`, `Drawer`, `Modal`, `Toast`). Jangan menduplikasi styling tombol/input secara ad-hoc.

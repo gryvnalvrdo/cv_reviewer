@@ -444,7 +444,7 @@ function formatExperienceDurationLabel(years: number): string {
 
 function extractNameFromFilename(filename: string): string {
   const cleaned = filename
-    .replace(/\.(pdf|docx)$/i, "")
+    .replace(/\.(pdf|docx|jpe?g|png|webp)$/i, "")
     .replace(
       /\b(?:cv|resume|curriculum\s*vitae|daftar\s*riwayat\s*hidup|lamaran|terbaru|update|updated|final|revisi|ats|baru)\b/gi,
       " "
@@ -1106,9 +1106,9 @@ export async function parseCvDocument(input: {
 }): Promise<{ data: ParsedCvData; usedAi: boolean }> {
   const { text: plainText } = await extractCvPlainText(input);
 
-  const hasGatewayAuth = Boolean(
-    process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
-  );
+  const hasGatewayAuth =
+    process.env.ENABLE_AI_GATEWAY === "true" &&
+    Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
 
   if (!hasGatewayAuth) {
     return {

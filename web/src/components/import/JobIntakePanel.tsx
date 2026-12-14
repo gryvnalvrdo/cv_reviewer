@@ -14,7 +14,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  FileJson,
   Link2,
   Loader2,
   Lock,
@@ -30,10 +29,11 @@ import {
 } from "lucide-react";
 import QRCode from "qrcode";
 import { ExtensionConnectCard } from "@/components/extension/ExtensionConnectCard";
-import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
+import { compressImageCvFile } from "@/lib/image-compress";
 import {
   APPLY_FIELD_META,
   APPLY_FIELD_ORDER,
@@ -52,7 +52,6 @@ import type {
   JobIntakeSettings,
   JobRecord,
   JobStatus,
-  PlatformSource,
   ScreeningQuestion,
 } from "@/lib/types";
 import type { TimezoneCode } from "@/lib/wa-templates";
@@ -65,7 +64,7 @@ const PosterQrReplacer = dynamic(
   { ssr: false }
 );
 
-const MAX_HR_CV_BYTES = 10 * 1024 * 1024;
+const MAX_HR_CV_BYTES = 4 * 1024 * 1024;
 
 function formatFileSizeMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
@@ -114,10 +113,6 @@ export function JobIntakePanel({
   );
   const [queue, setQueue] = React.useState<QueueItem[]>([]);
   const [running, setRunning] = React.useState(false);
-
-  const [jsonPlatform, setJsonPlatform] =
-    React.useState<PlatformSource>("glints");
-  const [jsonUploading, setJsonUploading] = React.useState(false);
 
   const [qrDataUrl, setQrDataUrl] = React.useState("");
   const [downloadingCard, setDownloadingCard] = React.useState(false);
@@ -445,8 +440,26 @@ export function JobIntakePanel({
         )
       );
 
+      const preparedFile = item.file.type.startsWith("image/")
+        ? await compressImageCvFile(item.file)
+        : item.file;
+      if (preparedFile.size > MAX_HR_CV_BYTES) {
+        setQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id
+              ? {
+                  ...q,
+                  status: "error",
+                  message: `Ukuran file (${formatFileSizeMb(preparedFile.size)}) melebihi batas maksimal 4 MB.`,
+                }
+              : q
+          )
+        );
+        continue;
+      }
+
       const form = new FormData();
-      form.append("file", item.file);
+      form.append("file", preparedFile);
       form.append("job_id", job.id);
       form.append("source_platform", "manual_upload");
 
@@ -500,7 +513,7 @@ export function JobIntakePanel({
                     status: "done",
                     message: `${data?.candidateName || item.file.name} (${
                       data?.merged ? "Duplikat digabungkan" : "Masuk ke lowongan"
-                    }${data?.usedAi ? " · AI" : ""})`,
+                    }${data?.usedAi ? " · AI" : " · perlu cek manual"})`,
                   }
                 : q
             )
@@ -560,13 +573,16 @@ export function JobIntakePanel({
           message: "File CV kosong.",
         };
       }
-      if (file.size > MAX_HR_CV_BYTES) {
+      if (
+        !file.type.startsWith("image/") &&
+        file.size > MAX_HR_CV_BYTES
+      ) {
         oversized.push(file);
         return {
           id,
           file,
           status: "error",
-          message: `Ukuran file (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal 10 MB.`,
+          message: `Ukuran file (${formatFileSizeMb(file.size)}) sudah melebihi batas maksimal 4 MB.`,
         };
       }
       return {
@@ -581,12 +597,12 @@ export function JobIntakePanel({
 
     if (oversized.length === 1) {
       showToast(
-        `Ukuran file "${oversized[0].name}" (${formatFileSizeMb(oversized[0].size)}) sudah melebihi batas maksimal 10 MB.`,
+        `Ukuran file "${oversized[0].name}" (${formatFileSizeMb(oversized[0].size)}) sudah melebihi batas maksimal 4 MB.`,
         "error"
       );
     } else if (oversized.length > 1) {
       showToast(
-        `${oversized.length} file sudah melebihi batas maksimal 10 MB dan tidak diunggah.`,
+        `${oversized.length} file sudah melebihi batas maksimal 4 MB dan tidak diunggah.`,
         "error"
       );
     }
@@ -602,58 +618,17 @@ export function JobIntakePanel({
     const failed = queue.filter((q) => q.status === "error");
     if (failed.length === 0) return;
     const retryable = failed.filter(
-      (q) => q.file.size > 0 && q.file.size <= MAX_HR_CV_BYTES
+      (q) =>
+        q.file.size > 0 &&
+        (q.file.type.startsWith("image/") || q.file.size <= MAX_HR_CV_BYTES)
     );
     if (retryable.length > 0) {
       void uploadItems(retryable);
     } else {
       showToast(
-        "File yang gagal sudah melebihi batas maksimal 10 MB atau kosong. Silakan pilih file yang lebih kecil.",
+        "File yang gagal sudah melebihi batas maksimal 4 MB atau kosong. Silakan pilih file yang lebih kecil.",
         "error"
       );
-    }
-  }
-
-  async function handleJsonFile(file: File | undefined) {
-    if (!file || !job.id) return;
-    setJsonUploading(true);
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const candidates = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed.candidates)
-          ? parsed.candidates
-          : [];
-      if (candidates.length === 0) {
-        showToast("File JSON tidak berisi daftar kandidat.", "error");
-        return;
-      }
-
-      const res = await fetch("/api/candidates/import-json", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          job_id: job.id,
-          source_platform: jsonPlatform,
-          candidates,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal import JSON.", "error");
-        return;
-      }
-      router.refresh();
-      onCandidatesAdded?.();
-      showToast(
-        `${data.inserted} kandidat baru, ${data.merged} duplikat digabungkan.`,
-        "success"
-      );
-    } catch {
-      showToast("File JSON tidak valid atau gagal dibaca.", "error");
-    } finally {
-      setJsonUploading(false);
     }
   }
 
@@ -763,17 +738,22 @@ export function JobIntakePanel({
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
+              if (running) return;
               addFiles(e.dataTransfer.files);
             }}
-            className="block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:border-zinc-500 hover:bg-zinc-100/60 transition p-6 sm:p-8 text-center cursor-pointer"
+            className={`block rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 transition p-6 sm:p-8 text-center ${
+              running
+                ? "opacity-60 cursor-not-allowed"
+                : "hover:border-zinc-500 hover:bg-zinc-100/60 cursor-pointer"
+            }`}
           >
             <Upload className="h-7 w-7 mx-auto text-zinc-700 mb-2" />
             <div className="text-sm font-semibold text-zinc-900">
               Tarik &amp; lepas file CV (PDF, DOCX, atau Foto JPG/PNG) ke sini
             </div>
             <div className="text-xs text-zinc-500 mt-1">
-              atau klik untuk memilih hingga 50 file sekaligus (maks. 10 MB per
-              file)
+              atau klik untuk memilih hingga 50 file sekaligus (maks. 4 MB per
+              file, foto otomatis dikompres)
             </div>
             <input
               type="file"
@@ -862,11 +842,12 @@ export function JobIntakePanel({
                     {doneCount} CV siap direview di lowongan{" "}
                     <strong>{job.title}</strong>.
                   </span>
-                  <Link href={`/jobs/${job.slug}`}>
-                    <Button variant="primary" size="sm">
-                      <span>Buka {job.title}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
+                  <Link
+                    href={`/jobs/${job.slug}`}
+                    className={buttonClasses({ variant: "primary", size: "sm" })}
+                  >
+                    <span>Buka {job.title}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
               )}
@@ -1573,56 +1554,6 @@ export function JobIntakePanel({
       {tab === "extension" && (
         <div className="space-y-4">
           <ExtensionConnectCard showGuideLink showSettingsLink={false} />
-
-          <details className="rounded-xl border border-zinc-200 bg-zinc-50/60 px-4 py-3 text-xs">
-            <summary className="cursor-pointer font-medium text-zinc-700 flex items-center gap-2">
-              <FileJson className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
-              <span>Import file cadangan JSON (candidates.json)</span>
-            </summary>
-            <div className="mt-3 pt-3 border-t border-zinc-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-zinc-500">
-                Unggah file <code className="font-mono-num">candidates.json</code>{" "}
-                lama ke <strong>{job.title}</strong> tanpa duplikat.
-              </p>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="w-32">
-                  <Select
-                    compact
-                    aria-label="Sumber file JSON"
-                    value={jsonPlatform}
-                    onChange={(e) =>
-                      setJsonPlatform(e.target.value as PlatformSource)
-                    }
-                  >
-                    <option value="glints">Glints</option>
-                    <option value="jobstreet">JobStreet</option>
-                  </Select>
-                </div>
-                <label className="inline-block">
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    disabled={jsonUploading}
-                    onChange={(e) => {
-                      void handleJsonFile(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
-                    className="hidden"
-                  />
-                  <span className="inline-flex items-center gap-2 h-8 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer">
-                    {jsonUploading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <FileJson className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {jsonUploading ? "Mengimpor..." : "Pilih File JSON"}
-                    </span>
-                  </span>
-                </label>
-              </div>
-            </div>
-          </details>
         </div>
       )}
     </div>

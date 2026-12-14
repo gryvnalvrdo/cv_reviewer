@@ -13,13 +13,11 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { PlatformBadge, ScorePill, StagePill } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Textarea } from "@/components/ui/Input";
-import {
-  isExternalJobPortal,
-  PLATFORM_META,
-  STAGE_META,
-} from "@/lib/constants";
+import { PLATFORM_META, STAGE_META } from "@/lib/constants";
+import { isImageCvPath } from "@/lib/normalize";
 import { openShortlistPrintWindow } from "@/lib/print-shortlist";
 import type { ManagerDecision } from "@/lib/share-token";
 import type { CandidateStage, EvaluationReason, PlatformSource } from "@/lib/types";
@@ -37,6 +35,7 @@ export interface ShareCandidateCardData {
   ai_summary: string;
   cv_file_path: string | null;
   score: number;
+  unscored?: boolean;
   reasons: EvaluationReason[];
 }
 
@@ -90,7 +89,7 @@ export function ShareReviewClient({
     "all" | "approved" | "pending"
   >("all");
   const [draftDecision, setDraftDecision] = React.useState<
-    Record<string, ManagerDecision>
+    Record<string, ManagerDecision | undefined>
   >({});
   const [draftComment, setDraftComment] = React.useState<
     Record<string, string>
@@ -163,7 +162,15 @@ export function ShareReviewClient({
       return;
     }
 
-    const decision = draftDecision[candId] || "approve";
+    const decision = draftDecision[candId];
+    if (!decision) {
+      setErrorMsg((prev) => ({
+        ...prev,
+        [candId]:
+          "Pilih salah satu keputusan terlebih dahulu (Interview, Pertimbangkan, atau Kurang Cocok).",
+      }));
+      return;
+    }
     const comment = (draftComment[candId] || "").trim();
 
     setErrorMsg((prev) => ({ ...prev, [candId]: "" }));
@@ -314,11 +321,15 @@ export function ShareReviewClient({
           </div>
 
           <div className="pt-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <label className="text-xs font-medium text-zinc-700 shrink-0">
+            <label
+              htmlFor="manager-reviewer-name"
+              className="text-xs font-medium text-zinc-700 shrink-0"
+            >
               Nama / Divisi Penilai:
             </label>
             <div className="sm:w-72">
               <Input
+                id="manager-reviewer-name"
                 compact
                 value={reviewerName}
                 onChange={(e) => updateReviewerName(e.target.value)}
@@ -332,9 +343,31 @@ export function ShareReviewClient({
         </header>
 
         <div className="space-y-3">
+          {visibleCandidates.length === 0 ? (
+            <EmptyState
+              icon={<FileText className="h-5 w-5" />}
+              title="Belum ada kandidat di filter ini"
+              description="Ubah tab filter di atas untuk melihat daftar kandidat lainnya."
+              actions={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setFilterMode("all")}
+                >
+                  Tampilkan Semua
+                </Button>
+              }
+            />
+          ) : null}
           {visibleCandidates.map((cand, idx) => {
             const candFeedbacks = feedbacksByCand.get(cand.id) || [];
-            const selectedDec = draftDecision[cand.id] || "approve";
+            const selectedDec = draftDecision[cand.id];
+            const cvPath = cand.cv_file_path || "";
+            const cvDocLabel = isImageCvPath(cvPath)
+              ? "Lihat Foto CV"
+              : cvPath.toLowerCase().endsWith(".docx")
+                ? "Lihat CV DOCX"
+                : "Lihat CV PDF";
             return (
               <article
                 key={cand.id}
@@ -343,16 +376,14 @@ export function ShareReviewClient({
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-num text-xs text-zinc-400">
+                      <span className="font-mono-num text-xs text-zinc-500">
                         #{idx + 1}
                       </span>
                       <h2 className="text-base font-bold text-zinc-900">
                         {cand.nama}
                       </h2>
                       <StagePill stage={cand.stage} />
-                      {isExternalJobPortal(cand.source_platform) ? (
-                        <PlatformBadge platform={cand.source_platform} />
-                      ) : null}
+                      <PlatformBadge platform={cand.source_platform} />
                     </div>
                     <div className="text-xs text-zinc-700">
                       {cand.roleLabel} · {cand.educationLabel}
@@ -369,7 +400,10 @@ export function ShareReviewClient({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <ScorePill score={cand.score} />
+                    <ScorePill
+                      score={cand.score}
+                      unscored={Boolean(cand.unscored)}
+                    />
                     {cand.cv_file_path ? (
                       <a
                         href={`/api/public/share/${encodeURIComponent(
@@ -377,10 +411,13 @@ export function ShareReviewClient({
                         )}/cv/${cand.id}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100"
+                        className={buttonClasses({
+                          variant: "secondary",
+                          size: "sm",
+                        })}
                       >
                         <FileText className="h-3.5 w-3.5" />
-                        <span>Lihat CV PDF</span>
+                        <span>{cvDocLabel}</span>
                       </a>
                     ) : null}
                   </div>
@@ -496,6 +533,7 @@ export function ShareReviewClient({
                     <Button
                       variant="primary"
                       size="sm"
+                      disabled={!selectedDec}
                       loading={submittingId === cand.id}
                       onClick={() => void submitFeedback(cand.id)}
                       className="shrink-0"

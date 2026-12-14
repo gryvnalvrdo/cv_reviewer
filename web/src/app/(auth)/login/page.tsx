@@ -18,12 +18,23 @@ export default function LoginPage() {
   );
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
+  const [nextPath, setNextPath] = React.useState("/jobs");
+
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("error") === "link_expired") {
       setErrorMsg(
         "Tautan atur ulang kata sandi sudah kedaluwarsa atau tidak valid. Silakan minta tautan baru."
       );
+    }
+    const rawNext = (params.get("next") || "").trim();
+    if (
+      rawNext.startsWith("/") &&
+      !rawNext.startsWith("//") &&
+      !rawNext.startsWith("/login") &&
+      !rawNext.startsWith("/reset-password")
+    ) {
+      setNextPath(rawNext);
     }
   }, []);
 
@@ -46,7 +57,7 @@ export default function LoginPage() {
         );
         return;
       }
-      router.push("/jobs");
+      router.push(nextPath);
       router.refresh();
     } catch {
       setErrorMsg("Terjadi kesalahan koneksi ke layanan login.");
@@ -129,12 +140,19 @@ export default function LoginPage() {
         {forgotMode ? (
           <form onSubmit={handleForgotSubmit} className="space-y-3.5">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-zinc-400" />
+              <label
+                htmlFor="forgot-email"
+                className="text-xs font-medium text-zinc-700 flex items-center gap-1.5"
+              >
+                <Mail className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
                 <span>Email Kantor</span>
               </label>
               <Input
+                id="forgot-email"
+                name="email"
                 type="email"
+                autoComplete="email"
+                spellCheck={false}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -158,21 +176,28 @@ export default function LoginPage() {
                 setErrorMsg(null);
                 setRecoverySentMsg(null);
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950"
+              className="inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs font-medium text-zinc-600 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 rounded-lg cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Kembali ke halaman masuk</span>
             </button>
           </form>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-zinc-400" />
+              <label
+                htmlFor="login-email"
+                className="text-xs font-medium text-zinc-700 flex items-center gap-1.5"
+              >
+                <Mail className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
                 <span>Email Kantor</span>
               </label>
               <Input
+                id="login-email"
+                name="email"
                 type="email"
+                autoComplete="email"
+                spellCheck={false}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -182,8 +207,11 @@ export default function LoginPage() {
 
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5 text-zinc-400" />
+                <label
+                  htmlFor="login-password"
+                  className="text-xs font-medium text-zinc-700 flex items-center gap-1.5"
+                >
+                  <Lock className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
                   <span>Kata Sandi</span>
                 </label>
                 <button
@@ -193,12 +221,14 @@ export default function LoginPage() {
                     setErrorMsg(null);
                     setRecoverySentMsg(null);
                   }}
-                  className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                  className="text-[11px] font-medium text-zinc-600 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 rounded px-1 py-0.5 cursor-pointer"
                 >
                   Lupa kata sandi?
                 </button>
               </div>
               <PasswordInput
+                id="login-password"
+                name="password"
                 required
                 autoComplete="current-password"
                 value={password}
@@ -218,7 +248,7 @@ export default function LoginPage() {
           </form>
         )}
 
-        <p className="text-[11px] text-zinc-400 leading-relaxed">
+        <p className="text-[11px] text-zinc-500 leading-relaxed">
           Portal ini bersifat privat. Jika mengalami kendala akun, hubungi tim IT
           (Super Admin) atau HR Admin.
         </p>

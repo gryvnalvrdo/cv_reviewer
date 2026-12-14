@@ -45,13 +45,12 @@ import {
   ScorePill,
   StagePill,
 } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { buildPublicApplyPath } from "@/lib/apply-link";
-import { isExternalJobPortal } from "@/lib/constants";
 import {
   evaluateJobIntakeStatus,
   extractJobIntakeSettings,
@@ -212,8 +211,12 @@ export function JobsBoardClient({
       : newJobs.length > 1
         ? "/candidates?stage=new"
         : null;
-  const matchKpiHref =
-    matchJobs.length === 1 ? `/jobs/${matchJobs[0].slug}?fit=matched70` : null;
+  const topMatchJob = [...matchJobs].sort(
+    (a, b) => (statsByJob[b.id]?.highMatch || 0) - (statsByJob[a.id]?.highMatch || 0)
+  )[0];
+  const matchKpiHref = topMatchJob
+    ? `/jobs/${topMatchJob.slug}?min=75`
+    : null;
 
   async function copyApplyLink(targetJob: JobRecord) {
     const origin =
@@ -351,8 +354,12 @@ export function JobsBoardClient({
               type="button"
               onClick={async () => {
                 const url = `${window.location.origin}/karir`;
-                await navigator.clipboard.writeText(url);
-                showToast("Tautan Portal Karier (/karir) berhasil disalin.", "success");
+                try {
+                  await navigator.clipboard.writeText(url);
+                  showToast("Tautan Portal Karier (/karir) berhasil disalin.", "success");
+                } catch {
+                  showToast(url, "info");
+                }
               }}
               className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
               title="Salin tautan daftar lowongan publik untuk bio Instagram atau web"
@@ -429,7 +436,7 @@ export function JobsBoardClient({
             className="bg-white px-4 py-3.5 sm:px-5 sm:py-4 hover:bg-emerald-50/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 transition-colors duration-150 group block"
           >
             <div className="flex items-center justify-between text-xs font-medium text-zinc-500">
-              <span>Skor Cocok ≥ 70%</span>
+              <span>Skor Cocok ≥ 75%</span>
               <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 group-hover:bg-emerald-700 group-hover:text-white transition-colors">
                 <span>Buka</span>
                 <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
@@ -442,7 +449,7 @@ export function JobsBoardClient({
         ) : (
           <div className="bg-white px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="text-xs font-medium text-zinc-500">
-              Skor Cocok ≥ 70%
+              Skor Cocok ≥ 75%
             </div>
             <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
               {totalHighMatch}
@@ -570,20 +577,18 @@ export function JobsBoardClient({
                         href={reminderHref}
                         target="_blank"
                         rel="noopener noreferrer"
+                        className={buttonClasses({ variant: "secondary", size: "sm" })}
                       >
-                        <Button variant="secondary" size="sm">
-                          <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>Pengingat WA</span>
-                        </Button>
+                        <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>Pengingat WA</span>
                       </a>
                     ) : null}
                     <Link
                       href={`/jobs/${item.jobSlug}?candidate=${item.candidateId}&tab=interview`}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
                     >
-                      <Button variant="secondary" size="sm">
-                        <span>Buka Profil</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
+                      <span>Buka Profil</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>
                 </div>
@@ -723,12 +728,26 @@ export function JobsBoardClient({
                         </span>
                       ) : null}
                       {lastAppliedLabel ? (
-                        <span className="inline-flex items-center gap-1 text-zinc-400">
+                        <span className="inline-flex items-center gap-1 text-zinc-500">
                           <Clock className="h-3 w-3" />
                           <span>Masuk terakhir: {lastAppliedLabel}</span>
                         </span>
                       ) : null}
                     </div>
+                    {Object.keys(stats.byPlatform || {}).length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {Object.entries(stats.byPlatform)
+                          .sort((a, b) => b[1] - a[1])
+                          .slice(0, 4)
+                          .map(([plat, count]) => (
+                            <PlatformBadge
+                              key={plat}
+                              platform={plat as PlatformSource}
+                              count={count}
+                            />
+                          ))}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="w-full lg:w-auto flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5 shrink-0">
@@ -754,7 +773,7 @@ export function JobsBoardClient({
                         <div className="text-[11px] text-zinc-500">Baru</div>
                       </Link>
                       <Link
-                        href={`/jobs/${job.slug}?fit=matched70`}
+                        href={`/jobs/${job.slug}?min=75`}
                         className="rounded-lg px-2 py-1 hover:bg-emerald-50 transition"
                         title="Lihat pelamar lolos kriteria"
                       >
@@ -781,28 +800,26 @@ export function JobsBoardClient({
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="min-w-[108px] justify-center"
+                        className="min-w-[126px] justify-center"
                         onClick={() => {
                           setIntakeInitialTab("link");
                           setIntakeJob(job);
                         }}
-                        title="Bagikan QR Code, ganti QR di poster, salin link Drop CV, atau unggah CV"
+                        title="Bagikan link & QR Drop CV, ganti QR poster, atau unggah CV"
                       >
                         <QrCode className="h-3.5 w-3.5" />
-                        <span>Bagikan QR</span>
+                        <span>Tambah &amp; Bagikan</span>
                       </Button>
                       <Link
                         href={`/jobs/${job.slug}`}
-                        className="flex-1 sm:flex-initial"
+                        className={buttonClasses({
+                          variant: "primary",
+                          size: "sm",
+                          className: "flex-1 sm:flex-initial",
+                        })}
                       >
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          className="w-full sm:w-auto"
-                        >
-                          <span>Lihat Pelamar</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
+                        <span>Lihat Pelamar</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                       <div
                         className="relative"
@@ -979,11 +996,12 @@ export function JobsBoardClient({
                 aktif.
               </p>
             </div>
-            <Link href="/candidates">
-              <Button variant="ghost" size="sm">
-                <span>Lihat Semua Kandidat</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
+            <Link
+              href="/candidates"
+              className={buttonClasses({ variant: "ghost", size: "sm" })}
+            >
+              <span>Lihat Semua Kandidat</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
@@ -1004,9 +1022,7 @@ export function JobsBoardClient({
                           {cand.jobTitle}
                         </span>
                         <StagePill stage={cand.stage} />
-                        {isExternalJobPortal(cand.source_platform) ? (
-                          <PlatformBadge platform={cand.source_platform} />
-                        ) : null}
+                        <PlatformBadge platform={cand.source_platform} />
                       </div>
                     </div>
                     <ScorePill score={cand.score} unscored={cand.unscored} />
@@ -1022,12 +1038,14 @@ export function JobsBoardClient({
                   </div>
                   <Link
                     href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}
-                    className="block"
+                    className={buttonClasses({
+                      variant: "secondary",
+                      size: "sm",
+                      className: "w-full",
+                    })}
                   >
-                    <Button variant="secondary" size="sm" className="w-full">
-                      <span>Buka Profil</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
+                    <span>Buka Profil</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
               ))}
@@ -1059,9 +1077,7 @@ export function JobsBoardClient({
                           <span>{cand.nama}</span>
                         </div>
                         <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                          {isExternalJobPortal(cand.source_platform) ? (
-                            <PlatformBadge platform={cand.source_platform} />
-                          ) : null}
+                          <PlatformBadge platform={cand.source_platform} />
                           <span className="truncate max-w-[180px]">
                             {cand.lokasi || "Lokasi tidak diisi"}
                           </span>
@@ -1087,11 +1103,13 @@ export function JobsBoardClient({
                       <td className="py-3 px-4 text-center">
                         <Link
                           href={`/jobs/${cand.jobSlug}?candidate=${cand.id}`}
+                          className={buttonClasses({
+                            variant: "secondary",
+                            size: "sm",
+                          })}
                         >
-                          <Button variant="secondary" size="sm">
-                            <span>Buka Profil</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Button>
+                          <span>Buka Profil</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </td>
                     </tr>
@@ -1234,8 +1252,8 @@ export function JobsBoardClient({
         maxWidthClass="max-w-3xl"
         title={
           intakeJob
-            ? `Bagikan QR & Tambah CV: ${intakeJob.title}`
-            : "Bagikan QR & Tambah CV"
+            ? `Tambah & Bagikan Lowongan: ${intakeJob.title}`
+            : "Tambah & Bagikan Lowongan"
         }
         subtitle="Salin link Drop CV, unduh Kartu QR, ganti QR di poster loker, atau unggah CV langsung."
         footer={
@@ -1244,11 +1262,10 @@ export function JobsBoardClient({
               <Link
                 href={`/jobs/${intakeJob.slug}`}
                 onClick={() => setIntakeJob(null)}
+                className={buttonClasses({ variant: "primary", size: "sm" })}
               >
-                <Button variant="primary" size="sm">
-                  <span>Buka Daftar Pelamar</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Button>
+                <span>Buka Daftar Pelamar</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             ) : null}
             <Button
@@ -1271,6 +1288,7 @@ export function JobsBoardClient({
               public_apply_code: intakeJob.public_apply_code,
               status: intakeJob.status,
               criteria: intakeJob.criteria,
+              screening_questions: intakeJob.screening_questions,
             }}
             applicantCount={statsByJob[intakeJob.id]?.total || 0}
             timezone={waSettings.timezone}

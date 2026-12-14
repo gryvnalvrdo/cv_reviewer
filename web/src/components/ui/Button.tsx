@@ -43,6 +43,26 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   icon: "h-9 w-9 p-0 rounded-lg justify-center",
 };
 
+export function buttonClasses({
+  variant = "primary",
+  size = "md",
+  className,
+}: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  className?: string;
+} = {}): string {
+  return cn(
+    "inline-flex items-center justify-center font-medium cursor-pointer select-none whitespace-nowrap",
+    "transition-[background-color,border-color,color,transform,opacity] duration-150 ease-out active:scale-[0.98]",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 focus-visible:ring-offset-2",
+    "disabled:opacity-50 disabled:pointer-events-none",
+    VARIANT_CLASSES[variant],
+    SIZE_CLASSES[size],
+    className
+  );
+}
+
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
@@ -62,14 +82,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         disabled={disabled || loading}
-        className={cn(
-          "inline-flex items-center justify-center font-medium transition cursor-pointer select-none whitespace-nowrap",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 focus-visible:ring-offset-2",
-          "disabled:opacity-50 disabled:pointer-events-none",
-          VARIANT_CLASSES[variant],
-          SIZE_CLASSES[size],
-          className
-        )}
+        className={buttonClasses({ variant, size, className })}
         {...props}
       >
         {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}

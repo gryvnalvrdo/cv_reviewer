@@ -143,7 +143,11 @@ export const DEFAULT_CRITERIA: ScreeningCriteria = {
 };
 
 export function mergeCriteria(
-  partial?: Partial<ScreeningCriteria> | null
+  partial?:
+    | (Omit<Partial<ScreeningCriteria>, "weights"> & {
+        weights?: Partial<ScreeningWeights>;
+      })
+    | null
 ): ScreeningCriteria {
   if (!partial) {
     return {

@@ -26,14 +26,36 @@ export function useToast() {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = React.useState<ToastItem[]>([]);
+  const timersRef = React.useRef<Map<string, number>>(new Map());
+
+  React.useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const dismissToast = React.useCallback((id: string) => {
+    const existing = timersRef.current.get(id);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      timersRef.current.delete(id);
+    }
+    setItems((prev) => prev.filter((x) => x.id !== id));
+  }, []);
 
   const showToast = React.useCallback(
     (message: string, type: ToastType = "info") => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setItems((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(id);
         setItems((prev) => prev.filter((item) => item.id !== id));
       }, 3600);
+      timersRef.current.set(id, timer);
     },
     []
   );
@@ -49,7 +71,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={item.id}
             className={cn(
-              "pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 shadow-lg text-xs font-medium bg-white",
+              "pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 shadow-lg text-xs font-medium bg-white ui-popover-enter",
               item.type === "success" && "border-emerald-200 text-emerald-900",
               item.type === "error" && "border-rose-200 text-rose-900",
               item.type === "info" && "border-zinc-200 text-zinc-800"
@@ -68,12 +90,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               aria-label="Tutup notifikasi"
-              onClick={() =>
-                setItems((prev) => prev.filter((x) => x.id !== item.id))
-              }
-              className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+              onClick={() => dismissToast(item.id)}
+              className="-mr-1 -mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 cursor-pointer shrink-0"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         ))}

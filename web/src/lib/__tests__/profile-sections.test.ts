@@ -8,7 +8,6 @@ import { resolveCleanEducationField } from "../format";
 import {
   cleanAboutText,
   computeTotalTimelineDurationLabel,
-  hasEnglishProfileContent,
   localizeScrapedTerms,
   parseDescriptionLines,
   parseHrQaItems,
@@ -239,19 +238,6 @@ Immediately
       { label: "Tipe Pekerjaan", items: ["Penuh Waktu"] },
       { label: "Ketersediaan", items: ["Immediately"] },
     ]);
-
-    assert.equal(
-      hasEnglishProfileContent([
-        "Prepared monthly financial statements and assisted the finance team with bank reconciliation.",
-      ]),
-      true
-    );
-    assert.equal(
-      hasEnglishProfileContent([
-        "Mengelola laporan keuangan harian menggunakan Microsoft Excel, SAP, dan Kledo.",
-      ]),
-      false
-    );
   });
 
   it("recovers polluted Glints education text from raw profile or table fallback", () => {

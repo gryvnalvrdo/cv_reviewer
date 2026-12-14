@@ -120,6 +120,7 @@ export default async function PublicShortlistSharePage({
         ai_summary: c.ai_summary || "",
         cv_file_path: c.cv_file_path || null,
         score: ev.score,
+        unscored: ev.maxPoints === 0,
         reasons: ev.reasons,
       };
     })

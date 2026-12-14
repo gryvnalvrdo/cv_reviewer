@@ -10,7 +10,7 @@ import {
   MessageCircle,
   SkipForward,
 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -77,6 +77,12 @@ export function BatchWaModal({
     waSettings.default_location
   );
 
+  const wasOpenRef = React.useRef(false);
+  const [queueCandidates, setQueueCandidates] = React.useState<ScoredCandidate[]>(
+    []
+  );
+  const [addToPoolOnReject, setAddToPoolOnReject] = React.useState(false);
+
   const [statuses, setStatuses] = React.useState<
     Record<string, QueueItemStatus>
   >({});
@@ -91,20 +97,28 @@ export function BatchWaModal({
   } | null>(null);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    const snapshot = [...candidates];
+    setQueueCandidates(snapshot);
     const init: Record<string, QueueItemStatus> = {};
-    for (const c of candidates) {
+    for (const c of snapshot) {
       init[c.id] = "pending";
     }
     setStatuses(init);
     setActiveIndex(0);
     setTemplateKey("interview");
     setLocationText(waSettings.default_location);
+    setAddToPoolOnReject(false);
     setQueueOpen(false);
     setFallbackWa(null);
   }, [open, candidates, waSettings.default_location]);
 
-  const activeCandidate = candidates[activeIndex] || null;
+  const activeCandidate = queueCandidates[activeIndex] || null;
   const activeSlotTime = React.useMemo(
     () => computeSlotTime(startTime, activeIndex, slotInterval),
     [startTime, activeIndex, slotInterval]
@@ -142,14 +156,14 @@ export function BatchWaModal({
     fromIndex: number,
     nextMap: Record<string, QueueItemStatus>
   ) {
-    for (let i = fromIndex + 1; i < candidates.length; i++) {
-      if (nextMap[candidates[i].id] === "pending") {
+    for (let i = fromIndex + 1; i < queueCandidates.length; i++) {
+      if (nextMap[queueCandidates[i].id] === "pending") {
         setActiveIndex(i);
         return;
       }
     }
     for (let i = 0; i < fromIndex; i++) {
-      if (nextMap[candidates[i].id] === "pending") {
+      if (nextMap[queueCandidates[i].id] === "pending") {
         setActiveIndex(i);
         return;
       }
@@ -190,7 +204,9 @@ export function BatchWaModal({
         whatsapp_invited_at: invitedAt,
       };
       if (targetStage) patchBody.stage = targetStage;
-      if (templateKey === "reject") patchBody.talent_pool = true;
+      if (templateKey === "reject" && addToPoolOnReject) {
+        patchBody.talent_pool = true;
+      }
 
       const res = await fetch(`/api/candidates/${activeCandidate.id}`, {
         method: "PATCH",
@@ -199,11 +215,28 @@ export function BatchWaModal({
       });
 
       if (res.ok) {
+        setQueueCandidates((prev) =>
+          prev.map((item) =>
+            item.id === activeCandidate.id
+              ? {
+                  ...item,
+                  phone: cleaned,
+                  whatsapp_invited_at: invitedAt,
+                  ...(targetStage ? { stage: targetStage } : {}),
+                  ...(templateKey === "reject" && addToPoolOnReject
+                    ? { talent_pool: true }
+                    : {}),
+                }
+              : item
+          )
+        );
         onUpdateCandidate(activeCandidate.id, {
           phone: cleaned,
           whatsapp_invited_at: invitedAt,
           ...(targetStage ? { stage: targetStage } : {}),
-          ...(templateKey === "reject" ? { talent_pool: true } : {}),
+          ...(templateKey === "reject" && addToPoolOnReject
+            ? { talent_pool: true }
+            : {}),
         });
       }
 
@@ -257,8 +290,8 @@ export function BatchWaModal({
   }
 
   const allDone =
-    candidates.length > 0 &&
-    candidates.every((c) => statuses[c.id] !== "pending");
+    queueCandidates.length > 0 &&
+    queueCandidates.every((c) => statuses[c.id] !== "pending");
 
   return (
     <Modal
@@ -267,7 +300,7 @@ export function BatchWaModal({
         if (!busy) onClose();
       }}
       maxWidthClass="max-w-3xl"
-      title={`Antrean Undang WhatsApp Massal (${candidates.length} Pelamar)`}
+      title={`Antrean Undang WhatsApp Massal (${queueCandidates.length} Pelamar)`}
       subtitle={`Kirim pesan satu per satu secara aman tanpa bot · Progres: ${sentCount} terkirim, ${skippedCount} dilewati`}
       footer={
         <Button variant="secondary" disabled={busy} onClick={onClose}>
@@ -327,57 +360,87 @@ export function BatchWaModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-zinc-600">
-                Tanggal
-              </label>
-              <Input
-                compact
-                type="date"
-                value={interviewDate}
-                onChange={(e) => setInterviewDate(e.target.value)}
+          {templateKey === "reject" ? (
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={addToPoolOnReject}
+                onChange={(e) => setAddToPoolOnReject(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-300 accent-zinc-900 cursor-pointer"
               />
+              <span>
+                Simpan juga ke Talent Pool sebagai cadangan untuk lowongan lain
+              </span>
+            </label>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div className="space-y-1">
+                <label
+                  htmlFor="batch-wa-date"
+                  className="text-[11px] font-medium text-zinc-600"
+                >
+                  Tanggal
+                </label>
+                <Input
+                  id="batch-wa-date"
+                  compact
+                  type="date"
+                  value={interviewDate}
+                  onChange={(e) => setInterviewDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="batch-wa-time"
+                  className="text-[11px] font-medium text-zinc-600"
+                >
+                  Jam Mulai ({waSettings.timezone})
+                </label>
+                <Input
+                  id="batch-wa-time"
+                  compact
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="batch-wa-interval"
+                  className="text-[11px] font-medium text-zinc-600"
+                >
+                  Jeda Tiap Kandidat
+                </label>
+                <Select
+                  id="batch-wa-interval"
+                  compact
+                  value={String(slotInterval)}
+                  onChange={(e) => setSlotInterval(Number(e.target.value))}
+                >
+                  <option value="0">Jam yang sama</option>
+                  <option value="15">Geser +15 menit</option>
+                  <option value="30">Geser +30 menit</option>
+                  <option value="45">Geser +45 menit</option>
+                  <option value="60">Geser +60 menit</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="batch-wa-location"
+                  className="text-[11px] font-medium text-zinc-600"
+                >
+                  Lokasi / Link Meet
+                </label>
+                <Input
+                  id="batch-wa-location"
+                  compact
+                  value={locationText}
+                  onChange={(e) => setLocationText(e.target.value)}
+                  placeholder={waSettings.default_location}
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-zinc-600">
-                Jam Mulai ({waSettings.timezone})
-              </label>
-              <Input
-                compact
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-zinc-600">
-                Jeda Tiap Kandidat
-              </label>
-              <Select
-                compact
-                value={String(slotInterval)}
-                onChange={(e) => setSlotInterval(Number(e.target.value))}
-              >
-                <option value="0">Jam yang sama</option>
-                <option value="15">Geser +15 menit</option>
-                <option value="30">Geser +30 menit</option>
-                <option value="45">Geser +45 menit</option>
-                <option value="60">Geser +60 menit</option>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-zinc-600">
-                Lokasi / Link Meet
-              </label>
-              <Input
-                compact
-                value={locationText}
-                onChange={(e) => setLocationText(e.target.value)}
-                placeholder={waSettings.default_location}
-              />
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -388,7 +451,7 @@ export function BatchWaModal({
               className="lg:hidden w-full px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between text-[11px] font-semibold uppercase text-zinc-600 cursor-pointer"
             >
               <span>
-                Daftar Antrean ({candidates.length}) · {sentCount} terkirim
+                Daftar Antrean ({queueCandidates.length}) · {sentCount} terkirim
               </span>
               <ChevronDown
                 className={cn(
@@ -398,7 +461,7 @@ export function BatchWaModal({
               />
             </button>
             <div className="hidden lg:block px-3.5 py-2.5 border-b border-zinc-200 bg-zinc-50 text-[11px] font-semibold uppercase text-zinc-500">
-              Daftar Antrean ({candidates.length})
+              Daftar Antrean ({queueCandidates.length})
             </div>
             <div
               className={cn(
@@ -406,7 +469,7 @@ export function BatchWaModal({
                 !queueOpen && "hidden lg:block"
               )}
             >
-              {candidates.map((c, idx) => {
+              {queueCandidates.map((c, idx) => {
                 const st = statuses[c.id] || "pending";
                 const slot = computeSlotTime(startTime, idx, slotInterval);
                 const missingPhone = normalizePhone(c.phone || "").length < 9;
@@ -468,8 +531,10 @@ export function BatchWaModal({
                       {activeCandidate.nama}
                     </div>
                     <div className="text-[11px] text-zinc-500">
-                      Pelamar {activeIndex + 1} dari {candidates.length} · Slot{" "}
-                      {activeSlotTime} {waSettings.timezone}
+                      Pelamar {activeIndex + 1} dari {queueCandidates.length}
+                      {templateKey !== "reject"
+                        ? ` · Slot ${activeSlotTime} ${waSettings.timezone}`
+                        : ""}
                     </div>
                   </div>
                   {allDone && (
@@ -490,20 +555,23 @@ export function BatchWaModal({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => setFallbackWa(null)}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
                     >
-                      <Button variant="secondary" size="sm">
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Buka WhatsApp Sekarang</span>
-                      </Button>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Buka WhatsApp Sekarang</span>
                     </a>
                   </div>
                 ) : null}
 
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-600">
+                  <label
+                    htmlFor="batch-wa-phone"
+                    className="text-[11px] font-medium text-zinc-600"
+                  >
                     Nomor WhatsApp Kandidat
                   </label>
                   <Input
+                    id="batch-wa-phone"
                     compact
                     value={phoneDraft}
                     onChange={(e) => setPhoneDraft(e.target.value)}
@@ -521,10 +589,14 @@ export function BatchWaModal({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-zinc-600">
+                  <label
+                    htmlFor="batch-wa-message"
+                    className="text-[11px] font-medium text-zinc-600"
+                  >
                     Pratinjau Pesan (bisa disunting sebelum dikirim)
                   </label>
                   <Textarea
+                    id="batch-wa-message"
                     rows={4}
                     value={messageDraft}
                     onChange={(e) => setMessageDraft(e.target.value)}
@@ -538,8 +610,12 @@ export function BatchWaModal({
                       size="sm"
                       disabled={!messageDraft.trim()}
                       onClick={async () => {
-                        await navigator.clipboard.writeText(messageDraft);
-                        showToast("Pesan disalin.", "success");
+                        try {
+                          await navigator.clipboard.writeText(messageDraft);
+                          showToast("Pesan disalin.", "success");
+                        } catch {
+                          showToast("Gagal menyalin pesan ke clipboard.", "error");
+                        }
                       }}
                     >
                       <Copy className="h-3.5 w-3.5" />

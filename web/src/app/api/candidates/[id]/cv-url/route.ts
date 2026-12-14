@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isImageCvPath } from "@/lib/normalize";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(
@@ -14,10 +15,11 @@ export async function GET(
 
   const { id } = await context.params;
   const supabase = await createClient();
+  const allowedJobIds = await getAllowedJobIdsForUser(profile, supabase);
 
   const { data: candidate, error: candErr } = await supabase
     .from("candidates")
-    .select("id, cv_file_path")
+    .select("id, job_id, cv_file_path")
     .eq("id", id)
     .maybeSingle();
 
@@ -25,6 +27,12 @@ export async function GET(
     return NextResponse.json(
       { ok: false, error: "Kandidat tidak ditemukan." },
       { status: 404 }
+    );
+  }
+  if (allowedJobIds && !allowedJobIds.has(String(candidate.job_id))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke dokumen kandidat ini." },
+      { status: 403 }
     );
   }
 

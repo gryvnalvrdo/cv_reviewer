@@ -59,6 +59,13 @@ export function CriteriaPanel({
   const [presetName, setPresetName] = React.useState("");
   const [savingPreset, setSavingPreset] = React.useState(false);
   const [deletingPreset, setDeletingPreset] = React.useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = React.useState(false);
+  const [confirmDeletePresetOpen, setConfirmDeletePresetOpen] =
+    React.useState(false);
+  const [advancedGlintsOpen, setAdvancedGlintsOpen] = React.useState(
+    () =>
+      criteria.active_status !== "Semua" || criteria.quality_filter !== "Semua"
+  );
   const [suggesting, setSuggesting] = React.useState(false);
 
   React.useEffect(() => {
@@ -163,6 +170,7 @@ export function CriteriaPanel({
       }
       setPresets((prev) => prev.filter((p) => p.id !== selectedPresetId));
       setSelectedPresetId("");
+      setConfirmDeletePresetOpen(false);
       onNotify?.("Template syarat dihapus.", "success");
     } catch {
       onNotify?.("Gagal menghubungi server.", "error");
@@ -238,36 +246,43 @@ export function CriteriaPanel({
           <span className="h-7 w-7 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-700 flex items-center justify-center shrink-0">
             <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
           </span>
-          <span className="text-xs font-semibold text-zinc-900">
-            Syarat Lowongan
-          </span>
-          {showWeights && (
-            <span className="font-mono-num text-[11px] font-medium text-zinc-500">
-              {activeMaxPoints} poin
-            </span>
-          )}
-          {saveStatus === "saving" && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 font-medium">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              <span>Menyimpan...</span>
-            </span>
-          )}
-          {saveStatus === "saved" && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
-              <Check className="h-3 w-3" />
-              <span>Tersimpan otomatis</span>
-            </span>
-          )}
-          {saveStatus === "error" && (
-            <button
-              type="button"
-              onClick={onRetrySave}
-              className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
-            >
-              <AlertCircle className="h-3 w-3" />
-              <span>Gagal menyimpan · Coba lagi</span>
-            </button>
-          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-zinc-900">
+                Syarat Penilaian Tim
+              </span>
+              {showWeights && (
+                <span className="font-mono-num text-[11px] font-medium text-zinc-600">
+                  {activeMaxPoints} poin
+                </span>
+              )}
+              {saveStatus === "saving" && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 font-medium">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>Menyimpan…</span>
+                </span>
+              )}
+              {saveStatus === "saved" && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                  <Check className="h-3 w-3" />
+                  <span>Tersimpan otomatis</span>
+                </span>
+              )}
+              {saveStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={onRetrySave}
+                  className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
+                >
+                  <AlertCircle className="h-3 w-3" />
+                  <span>Gagal menyimpan · Coba lagi</span>
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              Menentukan skor persentase kecocokan dan tersimpan otomatis untuk seluruh tim HR.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -316,14 +331,42 @@ export function CriteriaPanel({
                 {showWeights ? "Sembunyikan Bobot" : "Atur Bobot Poin"}
               </span>
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onChange(mergeCriteria(DEFAULT_CRITERIA))}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Reset Kosong</span>
-            </Button>
+            {confirmResetOpen ? (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px]">
+                <span className="font-medium text-rose-800">
+                  Kosongkan semua syarat?
+                </span>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    onChange(mergeCriteria(DEFAULT_CRITERIA));
+                    setConfirmResetOpen(false);
+                    onNotify?.("Semua syarat dikosongkan.", "info");
+                  }}
+                >
+                  Ya, Reset
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setConfirmResetOpen(false)}
+                >
+                  Batal
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmResetOpen(true)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Kosong</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -363,16 +406,41 @@ export function CriteriaPanel({
                 </Select>
               </div>
               {selectedPresetId ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  disabled={deletingPreset}
-                  aria-label="Hapus template terpilih"
-                  title="Hapus template terpilih"
-                  onClick={() => void handleDeletePreset()}
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
-                </Button>
+                confirmDeletePresetOpen ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px]">
+                    <span className="font-medium text-rose-800">
+                      Hapus template ini?
+                    </span>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      loading={deletingPreset}
+                      onClick={() => void handleDeletePreset()}
+                    >
+                      Hapus
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => setConfirmDeletePresetOpen(false)}
+                    >
+                      Batal
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    disabled={deletingPreset}
+                    aria-label="Hapus template terpilih"
+                    title="Hapus template terpilih"
+                    onClick={() => setConfirmDeletePresetOpen(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                  </Button>
+                )
               ) : null}
               <Button
                 variant="secondary"
@@ -820,7 +888,7 @@ export function CriteriaPanel({
                 </div>
 
                 {criteria.custom_rules.length === 0 ? (
-                  <p className="text-xs text-zinc-400 italic">
+                  <p className="text-xs text-zinc-500">
                     Belum ada syarat tambahan kustom.
                   </p>
                 ) : (
@@ -828,11 +896,12 @@ export function CriteriaPanel({
                     {criteria.custom_rules.map((rule, idx) => (
                       <div
                         key={idx}
-                        className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center rounded-lg border border-zinc-200 bg-white p-2.5"
+                        className="grid grid-cols-1 md:grid-cols-12 gap-2 items-start rounded-lg border border-zinc-200 bg-white p-2.5"
                       >
                         <div className="md:col-span-3">
                           <Input
                             compact
+                            aria-label="Label syarat kustom"
                             value={rule.label}
                             placeholder="Label syarat"
                             onChange={(e) => {
@@ -842,9 +911,10 @@ export function CriteriaPanel({
                             }}
                           />
                         </div>
-                        <div className="md:col-span-3">
+                        <div className="md:col-span-2">
                           <Select
                             compact
+                            aria-label="Bagian profil yang diperiksa"
                             value={rule.field}
                             onChange={(e) => {
                               const next = [...criteria.custom_rules];
@@ -870,6 +940,7 @@ export function CriteriaPanel({
                         <div className="md:col-span-2">
                           <Select
                             compact
+                            aria-label="Aturan kecocokan kata"
                             value={rule.mode}
                             onChange={(e) => {
                               const next = [...criteria.custom_rules];
@@ -885,25 +956,28 @@ export function CriteriaPanel({
                             <option value="not">Dilarang Ada Kata</option>
                           </Select>
                         </div>
-                        <div className="md:col-span-3">
-                          <Input
-                            compact
-                            value={rule.keywords.join(", ")}
-                            placeholder="Accurate, Zahir"
-                            onChange={(e) => {
+                        <div className="md:col-span-4">
+                          <TagInput
+                            values={rule.keywords}
+                            onChange={(keywords) => {
                               const next = [...criteria.custom_rules];
-                              next[idx] = {
-                                ...rule,
-                                keywords: e.target.value
-                                  .split(",")
-                                  .map((s) => s.trim())
-                                  .filter(Boolean),
-                              };
+                              next[idx] = { ...rule, keywords };
                               updateField("custom_rules", next);
                             }}
+                            placeholder="Ketik kata kunci lalu Enter atau koma…"
                           />
                         </div>
-                        <div className="md:col-span-1 flex justify-end">
+                        <div className="md:col-span-1 flex items-center justify-end gap-1.5">
+                          {showWeights && (
+                            <WeightInput
+                              value={rule.weight ?? 15}
+                              onChange={(weight) => {
+                                const next = [...criteria.custom_rules];
+                                next[idx] = { ...rule, weight };
+                                updateField("custom_rules", next);
+                              }}
+                            />
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
@@ -945,10 +1019,8 @@ export function CriteriaPanel({
               </div>
 
               <details
-                open={
-                  criteria.active_status !== "Semua" ||
-                  criteria.quality_filter !== "Semua"
-                }
+                open={advancedGlintsOpen}
+                onToggle={(e) => setAdvancedGlintsOpen(e.currentTarget.open)}
                 className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs"
               >
                 <summary className="cursor-pointer font-medium text-zinc-700 select-none">

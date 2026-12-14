@@ -15,26 +15,40 @@ export default async function PublicCareerPage() {
   let companyName = "Portal Karier";
 
   if (admin) {
-    const [{ data: rawJobs }, { data: candidateCounts }, waSettings] =
-      await Promise.all([
-        admin
-          .from("jobs")
-          .select("id, title, department, location, description, status, criteria, created_at")
-          .eq("status", "active")
-          .order("created_at", { ascending: false }),
-        admin.from("candidates").select("job_id"),
-        getWorkspaceWaSettings(admin),
-      ]);
+    const [{ data: rawJobs }, waSettings] = await Promise.all([
+      admin
+        .from("jobs")
+        .select("id, title, department, location, description, status, criteria, created_at")
+        .eq("status", "active")
+        .order("created_at", { ascending: false }),
+      getWorkspaceWaSettings(admin),
+    ]);
 
     if (waSettings.company_name?.trim()) {
       companyName = waSettings.company_name.trim();
     }
 
+    const activeJobIds = (rawJobs || [])
+      .map((row) => String(row.id || ""))
+      .filter(Boolean);
     const countByJob = new Map<string, number>();
-    for (const row of candidateCounts || []) {
-      const jid = String(row.job_id || "");
-      if (!jid) continue;
-      countByJob.set(jid, (countByJob.get(jid) || 0) + 1);
+
+    if (activeJobIds.length > 0) {
+      for (let page = 0; page < 10; page++) {
+        const from = page * 1000;
+        const { data: candidateCounts } = await admin
+          .from("candidates")
+          .select("job_id")
+          .in("job_id", activeJobIds)
+          .range(from, from + 999);
+        const batch = candidateCounts || [];
+        for (const row of batch) {
+          const jid = String(row.job_id || "");
+          if (!jid) continue;
+          countByJob.set(jid, (countByJob.get(jid) || 0) + 1);
+        }
+        if (batch.length < 1000) break;
+      }
     }
 
     jobs = (rawJobs || [])
@@ -46,6 +60,7 @@ export default async function PublicCareerPage() {
           jobStatus: "active",
           intakeSettings: intake,
           applicantCount: count,
+          timezone: waSettings.timezone,
         });
         if (!evalStatus.accepting) return null;
 

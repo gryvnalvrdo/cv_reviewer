@@ -104,12 +104,12 @@ export function ScorePill({
   }
 
   const cls =
-    score >= 70
+    score >= 75
       ? "bg-emerald-50 text-emerald-700 border-emerald-200"
       : score >= 50
         ? "bg-amber-50 text-amber-800 border-amber-200"
         : "bg-rose-50 text-rose-700 border-rose-200";
-  const label = score >= 70 ? "Cocok" : score >= 50 ? "Sedang" : "Kurang";
+  const label = score >= 75 ? "Cocok" : score >= 50 ? "Sedang" : "Kurang";
 
   return (
     <div

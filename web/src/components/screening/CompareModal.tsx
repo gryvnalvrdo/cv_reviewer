@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
-import { isExternalJobPortal } from "@/lib/constants";
 import { localizeScrapedTerms } from "@/lib/format";
 import type { CandidateStage, ScoredCandidate } from "@/lib/types";
 import { CriteriaEvaluationCard } from "./CriteriaEvaluationCard";
@@ -19,7 +18,6 @@ export function CompareModal({
   candidates,
   highlightKeywords,
   titlePrefix = "Perbandingan Kandidat Shortlist",
-  onToggleShortlist,
   onRemoveCandidate,
   onChangeStage,
   onExportStarred,
@@ -30,27 +28,40 @@ export function CompareModal({
   candidates: ScoredCandidate[];
   highlightKeywords: string[];
   titlePrefix?: string;
-  onToggleShortlist: (id: string, next: boolean) => Promise<void>;
+  onToggleShortlist?: (id: string, next: boolean) => Promise<void>;
   onRemoveCandidate?: (id: string) => void;
   onChangeStage: (id: string, stage: CandidateStage) => Promise<void>;
   onExportStarred: () => Promise<void>;
   onPrintShortlist?: () => void;
 }) {
+  const [hiddenIds, setHiddenIds] = React.useState<Set<string>>(new Set());
+
+  React.useEffect(() => {
+    if (!open) {
+      setHiddenIds(new Set());
+    }
+  }, [open]);
+
+  const visibleCandidates = React.useMemo(
+    () => candidates.filter((c) => !hiddenIds.has(c.id)),
+    [candidates, hiddenIds]
+  );
+
   const modalMaxWidth =
-    candidates.length <= 1
+    visibleCandidates.length <= 1
       ? "max-w-xl"
-      : candidates.length === 2
+      : visibleCandidates.length === 2
         ? "max-w-5xl"
         : "max-w-7xl";
 
-  const isHorizontalScroll = candidates.length >= 4;
+  const isHorizontalScroll = visibleCandidates.length >= 4;
 
   const gridContainerClass =
-    candidates.length <= 1
+    visibleCandidates.length <= 1
       ? "grid grid-cols-1 gap-4"
-      : candidates.length === 2
+      : visibleCandidates.length === 2
         ? "grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch"
-        : candidates.length === 3
+        : visibleCandidates.length === 3
           ? "grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch"
           : "flex items-stretch gap-4 overflow-x-auto snap-x snap-mandatory custom-scroll pb-2";
 
@@ -58,9 +69,9 @@ export function CompareModal({
     "rounded-xl border border-zinc-200 bg-zinc-50/70 flex flex-col overflow-hidden",
     isHorizontalScroll
       ? "w-[86vw] sm:w-[400px] shrink-0 snap-start h-[70dvh]"
-      : candidates.length === 1
+      : visibleCandidates.length === 1
         ? "max-h-[72dvh]"
-        : candidates.length === 2
+        : visibleCandidates.length === 2
           ? "md:max-h-[72dvh]"
           : "lg:max-h-[72dvh]"
   );
@@ -69,11 +80,11 @@ export function CompareModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`${titlePrefix} (${candidates.length})`}
+      title={`${titlePrefix} (${visibleCandidates.length})`}
       subtitle="Bandingkan kualifikasi kandidat terbaik secara berdampingan sebelum mengundang interview."
       maxWidthClass={modalMaxWidth}
       headerActions={
-        candidates.length > 0 ? (
+        visibleCandidates.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
             {onPrintShortlist ? (
               <Button variant="secondary" size="sm" onClick={onPrintShortlist}>
@@ -89,19 +100,19 @@ export function CompareModal({
         ) : null
       }
     >
-      {candidates.length === 0 ? (
+      {visibleCandidates.length === 0 ? (
         <div className="py-12 text-center text-xs text-zinc-500">
-          Belum ada kandidat yang ditandai bintang shortlist.
+          Tidak ada kandidat di daftar perbandingan saat ini.
         </div>
       ) : (
         <>
           {isHorizontalScroll ? (
             <p className="text-[11px] text-zinc-500 mb-2">
-              Geser ke samping untuk membandingkan semua {candidates.length} kandidat.
+              Geser ke samping untuk membandingkan semua {visibleCandidates.length} kandidat.
             </p>
           ) : null}
           <div className={gridContainerClass}>
-            {candidates.map((c, idx) => {
+            {visibleCandidates.map((c, idx) => {
               const metaLine = [
                 c.usia ? `${c.usia} thn` : "",
                 localizeScrapedTerms(c.gender || ""),
@@ -131,25 +142,26 @@ export function CompareModal({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 shrink-0"
-                        aria-label="Keluarkan dari perbandingan"
-                        onClick={() =>
-                          onRemoveCandidate
-                            ? onRemoveCandidate(c.id)
-                            : void onToggleShortlist(c.id, false)
-                        }
+                        className="h-8 w-8 shrink-0"
+                        aria-label={`Keluarkan ${c.nama} dari perbandingan`}
+                        title="Keluarkan dari tampilan perbandingan"
+                        onClick={() => {
+                          if (onRemoveCandidate) {
+                            onRemoveCandidate(c.id);
+                          } else {
+                            setHiddenIds((prev) => new Set(prev).add(c.id));
+                          }
+                        }}
                       >
-                        <X className="h-3.5 w-3.5 text-rose-600" />
+                        <X className="h-3.5 w-3.5 text-zinc-600" />
                       </Button>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {isExternalJobPortal(c.source_platform) ? (
-                        <PlatformBadge
-                          platform={c.source_platform}
-                          secondaryCount={(c.secondary_sources || []).length}
-                        />
-                      ) : null}
+                      <PlatformBadge
+                        platform={c.source_platform}
+                        secondaryCount={(c.secondary_sources || []).length}
+                      />
                       <div className="flex-1 min-w-0">
                         <Select
                           compact

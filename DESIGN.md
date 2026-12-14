@@ -27,18 +27,18 @@ Simpan sebagai CSS custom properties di `app/globals.css` dan petakan ke utility
 #### Surfaces & Borders
 | Token | Hex | Tailwind Class | Penggunaan |
 | :--- | :--- | :--- | :--- |
-| `--bg-canvas` | `#F8FAFC` | `bg-slate-50` | Latar utama halaman dashboard |
+| `--bg-canvas` | `#F7F7F8` | `bg-zinc-50` | Latar utama halaman dashboard |
 | `--bg-surface` | `#FFFFFF` | `bg-white` | Kartu, tabel, modal, drawer, topbar, sidebar |
-| `--bg-subtle` | `#F1F5F9` | `bg-slate-100` | Header tabel, input non-aktif, hover latar ringan |
-| `--border-default` | `#E2E8F0` | `border-slate-200` | Garis pemisah standar kartu, tabel, divider |
-| `--border-strong` | `#CBD5E1` | `border-slate-300` | Garis tepi input, select, tombol secondary |
+| `--bg-subtle` | `#F4F4F5` | `bg-zinc-100` | Header tabel, input non-aktif, hover latar ringan |
+| `--border-default` | `#E4E4E7` | `border-zinc-200` | Garis pemisah standar kartu, tabel, divider |
+| `--border-strong` | `#D4D4D8` | `border-zinc-300` | Garis tepi input, select, tombol secondary |
 
 #### Text Colors
 | Token | Hex | Tailwind Class | Penggunaan |
 | :--- | :--- | :--- | :--- |
-| `--text-primary` | `#0F172A` | `text-slate-900` | Judul halaman, nama kandidat, angka metrik utama |
-| `--text-secondary` | `#475569` | `text-slate-600` | Teks isi profil, label form, subjudul |
-| `--text-muted` | `#64748B` | `text-slate-500` | Metadata tanggal, placeholder, teks bantuan |
+| `--text-primary` | `#18181B` | `text-zinc-900` | Judul halaman, nama kandidat, angka metrik utama |
+| `--text-secondary` | `#52525B` | `text-zinc-600` | Teks isi profil, label form, subjudul |
+| `--text-muted` | `#71717A` | `text-zinc-500` | Metadata tanggal, placeholder, teks bantuan (minimal WCAG AA di atas putih) |
 
 #### Brand Primary (Obsidian Neutral)
 Aksen primer memakai solid obsidian (`#18181B`) agar seluruh fokus HR tertuju pada data kandidat dan warna status semantik.
@@ -89,7 +89,7 @@ Setiap kandidat wajib menampilkan asal platform dengan badge seragam (`inline-fl
 Muat font melalui `next/font/google` agar bebas layout shift:
 - **Display / Headings**: `Plus Jakarta Sans` (`--font-display`)
 - **UI Body / Forms / Tables**: `Inter` (`--font-sans`)
-- **Numeric / Mono**: `JetBrains Mono` (`--font-mono`, aktifkan `tabular-nums` untuk skor, gaji Rupiah, bobot, tanggal, dan kode token)
+- **Numeric / Tabular**: `.font-mono-num` dengan `font-variant-numeric: tabular-nums` untuk skor, gaji Rupiah, bobot, dan tanggal agar angka tetap sejajar tanpa layout shift.
 
 | Role | Font Family | Size / Line-Height | Weight | Tracking |
 | :--- | :--- | :--- | :--- | :--- |
@@ -134,16 +134,16 @@ Semua halaman **wajib** memakai komponen primitif di `web/src/components/ui/` (d
   - `lg`: `h-10 px-4 text-sm gap-2 rounded-lg font-semibold` (`40px`) — CTA utama (Login, Kirim Lamaran, Simpan Lowongan)
   - `icon`: `h-9 w-9 p-0 rounded-lg justify-center` (`36×36px`; pada mobile touch-critical seperti bintang shortlist gunakan wrapper/area klik minimal `44×44px`) — **wajib memiliki `aria-label` dan `title`**.
 - **State Interaksi**:
-  - `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2`
+  - `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 focus-visible:ring-offset-2`
   - `disabled:opacity-50 disabled:pointer-events-none`
   - `loading={true}`: tampilkan `<Loader2 className="h-4 w-4 animate-spin" />` dan nonaktifkan klik ganda.
 
 ### 3.2 Form Primitives (`<Input>`, `<Select>`, `<Textarea>`, `<TagInput>`, `<WeightInput>`)
 - **Tinggi Baku**: `h-9` (`36px`) untuk form umum; `h-8` (`32px`) khusus di dalam *Compact Filter Bar* / *Criteria Grid*.
-- **Gaya Dasar**: `w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20`.
+- **Gaya Dasar**: `w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10`.
 - **Error State**: `border-rose-400 focus:border-rose-500 focus:ring-rose-500/20` + pesan error `text-xs text-rose-600 mt-1`.
 - **`<TagInput>`**: Untuk input kata kunci lokasi, jurusan, skill, jabatan, dan sertifikat. Mendukung ketik + `Enter` atau koma `,` untuk menjadi chip yang mudah dihapus (`×`), sekaligus tetap mendukung pemisah `/` (OR dalam satu item seperti `Excel / Google Sheets`).
-- **`<WeightInput>`**: Input angka kompak `w-14 h-7 text-center font-mono text-xs font-semibold rounded-md border border-indigo-200 bg-indigo-50/50 text-indigo-900`.
+- **`<WeightInput>`**: Input angka kompak `w-14 h-7 text-center font-mono-num text-xs font-semibold rounded-md border border-zinc-300 bg-zinc-50 text-zinc-900`.
 
 ### 3.3 Navigation Shell (Sidebar + Topbar)
 - **Desktop (`≥ 1024px`)**:
@@ -251,8 +251,8 @@ Halaman dokumentasi interaktif di dalam web agar setiap anggota HR bisa langsung
 
 1. **Keyboard & Focus**: Semua tombol, tab, drawer, dan modal wajib dapat dinavigasi dengan `Tab`/`Shift+Tab`. Modal dan Drawer wajib menutup saat `Escape` ditekan.
 2. **Kontras Warna**: Semua teks di atas badge berwarna wajib memenuhi rasio kontras minimal WCAG AA (`4.5:1`).
-3. **Loading States**: Gunakan *Skeleton Loader* (`animate-pulse bg-slate-200 rounded`) pada grid Kotak Lowongan dan baris tabel kandidat; hindari layar kosong putih.
-4. **Optimistic Feedback & Toasts**: Perubahan status Stage, Bintang Shortlist, dan penyimpanan Catatan HR langsung memperbarui UI secara optimis dengan toast notifikasi halus di pojok kanan bawah (`"Disimpan"`, atau rollback + pesan error jika gagal).
+3. **Loading States**: Prioritaskan render SSR instan tanpa kedipan `loading.tsx` di rute utama dashboard; gunakan indikator loading inline pada tombol/aksi asinkron.
+4. **Optimistic Feedback & Toasts**: Perubahan status Stage, Bintang Shortlist, dan penyimpanan Catatan HR langsung memperbarui UI secara optimis dengan toast notifikasi halus di pojok kanan atas (`"Disimpan"`, atau rollback + pesan error jika gagal).
 5. **Empty States yang Arahnya Jelas**:
    - Kotak lowongan kosong kandidat → tampilkan 3 tombol aksi langsung: `Upload PDF CV`, `Salin Apply Link`, `Buka Panduan Extension Glints`.
    - Hasil filter kosong → tampilkan tombol cepat `Reset Filter`.

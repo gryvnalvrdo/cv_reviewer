@@ -9,8 +9,8 @@ export interface UpsertSummary {
   ids: string[];
 }
 
-const EXISTING_DEDUP_SELECT =
-  "id, external_key, dedup_hash, source_platform, secondary_sources, email, phone, usia, gender, lokasi, jarak_km, gaji_raw, gaji_rp, pengalaman_raw, pengalaman_tahun, tentang_saya, pengalaman_kerja, tabel_pengalaman, pendidikan, tabel_pendidikan, skill_kriteria, skills_list, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, profil_lengkap_raw, ai_summary, cv_file_path";
+export const EXISTING_DEDUP_SELECT =
+  "id, external_key, dedup_hash, source_platform, secondary_sources, talent_tags, email, phone, usia, gender, lokasi, jarak_km, gaji_raw, gaji_rp, pengalaman_raw, pengalaman_tahun, tentang_saya, pengalaman_kerja, tabel_pengalaman, pendidikan, tabel_pendidikan, skill_kriteria, skills_list, preferensi_kerja, sertifikat, organisasi, informasi_tambahan, profil_lengkap_raw, ai_summary, cv_file_path";
 
 type IncomingCandidate = Omit<
   CandidateRecord,
@@ -111,7 +111,7 @@ export function shouldReplaceMergeField(
   return false;
 }
 
-function buildMergePatch(
+export function buildMergePatch(
   existing: CandidateRecord,
   item: IncomingCandidate
 ): Record<string, unknown> | null {
@@ -237,6 +237,32 @@ async function resolveConflictWithExisting(
   }
 
   return existing.id;
+}
+
+export async function isCandidateMatchBlacklisted(
+  supabase: SupabaseClient,
+  params: { dedupHash?: string; phone?: string; email?: string }
+): Promise<boolean> {
+  const hash = String(params.dedupHash || "").trim();
+  const phone = normalizePhone(String(params.phone || ""));
+  const email = String(params.email || "").trim().toLowerCase();
+  if (!hash && phone.length < 9 && !email.includes("@")) {
+    return false;
+  }
+
+  const { data: blacklistedRows } = await supabase
+    .from("candidates")
+    .select("dedup_hash, phone, email")
+    .contains("talent_tags", [BLACKLIST_TAG]);
+
+  for (const bl of blacklistedRows || []) {
+    if (hash && String(bl.dedup_hash || "") === hash) return true;
+    const blPhone = normalizePhone(String(bl.phone || ""));
+    if (phone.length >= 9 && blPhone === phone) return true;
+    const blEmail = String(bl.email || "").trim().toLowerCase();
+    if (email.includes("@") && blEmail === email) return true;
+  }
+  return false;
 }
 
 export function upsertCandidatesWithDedup(

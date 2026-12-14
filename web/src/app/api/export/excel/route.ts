@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     cell.fill = {
       type: "pattern",
       pattern: "solid",
-      fgColor: { argb: "FF312E81" },
+      fgColor: { argb: "FF18181B" },
     };
     cell.font = { color: { argb: "FFFFFFFF" }, bold: true, size: 10 };
     cell.alignment = {
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
     const score = Number(c.score ?? 100);
     const statusLabel =
       score >= 75
-        ? "Sangat Direkomendasikan"
+        ? "Cocok"
         : score >= 50
           ? "Pertimbangan"
           : "Kurang Sesuai";

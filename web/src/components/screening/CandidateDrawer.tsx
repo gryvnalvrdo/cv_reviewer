@@ -17,11 +17,11 @@ import {
   Mail,
   MessageCircle,
   MessageSquare,
+  Pencil,
   Phone,
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -62,7 +62,6 @@ import type {
   CandidateNote,
   CandidateStage,
   CrossJobHistoryItem,
-  InterviewQuestionItem,
   InterviewScorecard,
   ScoredCandidate,
 } from "@/lib/types";
@@ -111,7 +110,6 @@ export function CandidateDrawer({
       talent_pool?: boolean;
       talent_tags?: string[];
       whatsapp_invited_at?: string;
-      interview_questions?: InterviewQuestionItem[];
       cv_file_path?: string | null;
       pendidikan?: string;
       pengalaman_kerja?: string;
@@ -180,9 +178,6 @@ export function CandidateDrawer({
   const [scoreNotes, setScoreNotes] = React.useState("");
   const [savingScorecard, setSavingScorecard] = React.useState(false);
 
-  const [questions, setQuestions] = React.useState<InterviewQuestionItem[]>([]);
-  const [generatingQuestions, setGeneratingQuestions] = React.useState(false);
-
   const [tagDraft, setTagDraft] = React.useState("");
   const [quickNameDraft, setQuickNameDraft] = React.useState("");
   const [savingQuickCvInfo, setSavingQuickCvInfo] = React.useState(false);
@@ -190,7 +185,15 @@ export function CandidateDrawer({
   const [movingJob, setMovingJob] = React.useState(false);
   const [uploadingCv, setUploadingCv] = React.useState(false);
   const [reparsingCv, setReparsingCv] = React.useState(false);
-  const [translatingProfile, setTranslatingProfile] = React.useState(false);
+  const [editingProfile, setEditingProfile] = React.useState(false);
+  const [savingProfileEdit, setSavingProfileEdit] = React.useState(false);
+  const [editAbout, setEditAbout] = React.useState("");
+  const [editExp, setEditExp] = React.useState("");
+  const [editExpYears, setEditExpYears] = React.useState("");
+  const [editEdu, setEditEdu] = React.useState("");
+  const [editCert, setEditCert] = React.useState("");
+  const [editOrg, setEditOrg] = React.useState("");
+  const [editEmail, setEditEmail] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deletingCandidate, setDeletingCandidate] = React.useState(false);
   const [rejectPromptOpen, setRejectPromptOpen] = React.useState(false);
@@ -213,6 +216,7 @@ export function CandidateDrawer({
     setRejectAddPool(Boolean(candidate.talent_pool));
     setBlacklistOpen(false);
     setBlacklistReason("");
+    setEditingProfile(false);
     setConfirmDelete(false);
     setNotes([]);
     setHistory([]);
@@ -223,11 +227,6 @@ export function CandidateDrawer({
     setNewNote("");
     setQuickNameDraft(candidate.nama || "");
     setPhoneDraft(candidate.phone || "");
-    setQuestions(
-      Array.isArray(candidate.interview_questions)
-        ? candidate.interview_questions
-        : []
-    );
     setWaTemplate("interview");
     setLastWaUrl(null);
     setWaPopupBlocked(false);
@@ -669,36 +668,6 @@ export function CandidateDrawer({
     }
   }
 
-  async function handleGenerateQuestions() {
-    if (!candidate) return;
-    setGeneratingQuestions(true);
-    try {
-      const res = await fetch(
-        `/api/candidates/${candidate.id}/interview-questions`,
-        { method: "POST" }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Gagal membuat pertanyaan.", "error");
-        return;
-      }
-      setQuestions(data.questions || []);
-      onUpdateCandidate(candidate.id, {
-        interview_questions: data.questions || [],
-      });
-      showToast(
-        data.usedAi
-          ? "5 pertanyaan interview AI berhasil dibuat."
-          : "5 pertanyaan interview template berhasil disiapkan.",
-        "success"
-      );
-    } catch {
-      showToast("Gagal menghubungi server.", "error");
-    } finally {
-      setGeneratingQuestions(false);
-    }
-  }
-
   async function handleAddNote(e: React.FormEvent) {
     e.preventDefault();
     if (!candidate || !newNote.trim()) return;
@@ -912,29 +881,79 @@ export function CandidateDrawer({
     }
   }
 
-  async function handleTranslateProfile() {
+  function openProfileEditor() {
     if (!candidate) return;
-    setTranslatingProfile(true);
+    setEditAbout(candidate.tentang_saya || "");
+    setEditExp(candidate.pengalaman_kerja || candidate.tabel_pengalaman || "");
+    setEditExpYears(
+      candidate.pengalaman_tahun && candidate.pengalaman_tahun > 0
+        ? String(candidate.pengalaman_tahun)
+        : "0"
+    );
+    setEditEdu(candidate.pendidikan || candidate.tabel_pendidikan || "");
+    setEditCert(candidate.sertifikat || "");
+    setEditOrg(candidate.organisasi || "");
+    setEditEmail(candidate.email || "");
+    setEditingProfile(true);
+  }
+
+  async function handleSaveProfileEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!candidate) return;
+    const parsedYears = Number.parseFloat(editExpYears || "0");
+    if (!Number.isFinite(parsedYears) || parsedYears < 0 || parsedYears > 60) {
+      showToast("Total pengalaman harus antara 0 sampai 60 tahun.", "error");
+      return;
+    }
+    const cleanEmail = editEmail.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      showToast("Format email tidak valid.", "error");
+      return;
+    }
+
+    setSavingProfileEdit(true);
     try {
-      const res = await fetch(`/api/candidates/${candidate.id}/translate`, {
-        method: "POST",
+      const res = await fetch(`/api/candidates/${candidate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tentang_saya: editAbout.trim(),
+          pengalaman_kerja: editExp.trim(),
+          pendidikan: editEdu.trim(),
+          sertifikat: editCert.trim(),
+          organisasi: editOrg.trim(),
+          email: cleanEmail,
+          pengalaman_tahun: Math.round(parsedYears * 10) / 10,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Gagal menerjemahkan profil.", "error");
+        showToast(data.error || "Gagal menyimpan perubahan profil.", "error");
         return;
       }
-      if (data.patch) {
-        onUpdateCandidate(candidate.id, data.patch);
+      if (data.candidate) {
+        onUpdateCandidate(candidate.id, {
+          tentang_saya: data.candidate.tentang_saya,
+          pengalaman_kerja: data.candidate.pengalaman_kerja,
+          tabel_pengalaman: data.candidate.tabel_pengalaman,
+          pengalaman_raw: data.candidate.pengalaman_raw,
+          pengalaman_tahun: data.candidate.pengalaman_tahun,
+          pendidikan: data.candidate.pendidikan,
+          tabel_pendidikan: data.candidate.tabel_pendidikan,
+          sertifikat: data.candidate.sertifikat,
+          organisasi: data.candidate.organisasi,
+          email: data.candidate.email,
+        });
       }
+      setEditingProfile(false);
       showToast(
-        "Teks profil kandidat berhasil diterjemahkan ke Bahasa Indonesia.",
+        "Profil kandidat diperbarui dan skor dihitung ulang.",
         "success"
       );
     } catch {
       showToast("Gagal menghubungi server.", "error");
     } finally {
-      setTranslatingProfile(false);
+      setSavingProfileEdit(false);
     }
   }
 
@@ -1351,8 +1370,22 @@ export function CandidateDrawer({
         {tab === "profile" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden text-xs">
-              <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
-                Kontak &amp; Aksi Profil
+              <div className="px-4 py-2 border-b border-zinc-100 bg-zinc-50/70 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600">
+                  Kontak &amp; Aksi Profil
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editingProfile
+                      ? setEditingProfile(false)
+                      : openProfileEditor()
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 cursor-pointer"
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>{editingProfile ? "Tutup Edit" : "Edit Profil"}</span>
+                </button>
               </div>
               <div className="p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center gap-3">
@@ -1495,11 +1528,138 @@ export function CandidateDrawer({
 
             <CriteriaEvaluationCard reasons={candidate.reasons} columns={1} />
 
+            {editingProfile && (
+              <form
+                onSubmit={handleSaveProfileEdit}
+                className="rounded-xl border border-zinc-300 bg-white overflow-hidden"
+              >
+                <div className="px-4 py-2.5 border-b border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
+                    <Pencil className="h-3.5 w-3.5 text-zinc-700" />
+                    <span>Edit &amp; Pindahkan Bagian Profil</span>
+                  </div>
+                </div>
+
+                <div className="p-4 space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Email Kandidat
+                      </span>
+                      <Input
+                        compact
+                        type="email"
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                        placeholder="nama@email.com"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Total Pengalaman (tahun)
+                      </span>
+                      <Input
+                        compact
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="60"
+                        value={editExpYears}
+                        onChange={(e) => setEditExpYears(e.target.value)}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="space-y-1 block">
+                    <span className="text-[11px] font-semibold text-zinc-700">
+                      Tentang Saya
+                    </span>
+                    <Textarea
+                      rows={3}
+                      value={editAbout}
+                      onChange={(e) => setEditAbout(e.target.value)}
+                      placeholder="Ringkasan profil diri kandidat..."
+                      className="text-xs"
+                    />
+                  </label>
+
+                  <label className="space-y-1 block">
+                    <span className="text-[11px] font-semibold text-zinc-700">
+                      Pengalaman Kerja
+                    </span>
+                    <Textarea
+                      rows={6}
+                      value={editExp}
+                      onChange={(e) => setEditExp(e.target.value)}
+                      placeholder="Jabatan, periode, nama perusahaan, dan tanggung jawab..."
+                      className="text-xs"
+                    />
+                  </label>
+
+                  <label className="space-y-1 block">
+                    <span className="text-[11px] font-semibold text-zinc-700">
+                      Pendidikan
+                    </span>
+                    <Textarea
+                      rows={4}
+                      value={editEdu}
+                      onChange={(e) => setEditEdu(e.target.value)}
+                      placeholder="Sekolah/kampus, jurusan, periode, dan IPK..."
+                      className="text-xs"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Sertifikat &amp; Pelatihan
+                      </span>
+                      <Textarea
+                        rows={3}
+                        value={editCert}
+                        onChange={(e) => setEditCert(e.target.value)}
+                        className="text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-semibold text-zinc-700">
+                        Organisasi &amp; Relawan
+                      </span>
+                      <Textarea
+                        rows={3}
+                        value={editOrg}
+                        onChange={(e) => setEditOrg(e.target.value)}
+                        className="text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={savingProfileEdit}
+                      onClick={() => setEditingProfile(false)}
+                    >
+                      Batal
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      loading={savingProfileEdit}
+                    >
+                      Simpan Perubahan
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
+
             <ProfileSectionsView
               candidate={candidate}
               highlightKeywords={highlightKeywords}
-              onTranslateProfile={handleTranslateProfile}
-              translatingProfile={translatingProfile}
               onReparseCv={handleReparseCv}
               reparsingCv={reparsingCv}
               onOpenCvTab={() => setTab("cv")}
@@ -2048,55 +2208,6 @@ export function CandidateDrawer({
                   </div>
                 </div>
               ) : null}
-            </div>
-
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
-                  <Sparkles className="h-4 w-4 text-zinc-700" />
-                  <span>Pertanyaan Interview Personal dari CV</span>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={generatingQuestions}
-                  onClick={handleGenerateQuestions}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    {questions.length > 0
-                      ? "Buat Ulang Pertanyaan"
-                      : "Generate 5 Pertanyaan"}
-                  </span>
-                </Button>
-              </div>
-
-              {generatingQuestions ? (
-                <div className="space-y-2.5 pt-1">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <Skeleton className="h-5 w-16 rounded shrink-0" />
-                      <Skeleton className="h-4 flex-1" />
-                    </div>
-                  ))}
-                </div>
-              ) : questions.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  Klik tombol di atas untuk menyiapkan 5 pertanyaan tajam
-                  berdasarkan pengalaman dan red flag kandidat ini.
-                </p>
-              ) : (
-                <ol className="space-y-2 list-decimal pl-4 text-xs text-zinc-800">
-                  {questions.map((item, idx) => (
-                    <li key={idx} className="leading-relaxed">
-                      <span className="inline-block rounded bg-zinc-100 text-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold mr-1.5">
-                        {item.focus}
-                      </span>
-                      <span>{item.question}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
             </div>
 
             <form

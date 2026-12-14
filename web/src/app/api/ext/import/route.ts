@@ -1,6 +1,5 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
-import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
 import { normalizeIncomingCandidate } from "@/lib/normalize";
 import { checkRateLimitPersistent } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -91,12 +90,6 @@ export async function POST(request: Request) {
   );
 
   invalidateWorkspaceCache(job_id);
-
-  if (summary.ids.length > 0) {
-    after(async () => {
-      await translateImportedCandidatesInBackground(admin, job_id, summary.ids);
-    });
-  }
 
   const platformLabel = source_platform === "jobstreet" ? "JobStreet" : "Glints";
   try {

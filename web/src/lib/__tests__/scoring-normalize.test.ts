@@ -32,6 +32,12 @@ import {
   createShortlistShareToken,
   verifyShortlistShareToken,
 } from "../share-token";
+import {
+  addReviewedTag,
+  getVisibleTalentTags,
+  isCandidateReviewed,
+  removeReviewedTag,
+} from "../blacklist";
 import type { CandidateRecord } from "../types";
 
 function makeCandidate(overrides: Partial<CandidateRecord> = {}): CandidateRecord {
@@ -161,6 +167,57 @@ describe("scoring parity", () => {
     assert.equal(localEval.knockoutFailed, false);
     assert.deepEqual(localEval.failedRequiredLabels, []);
   });
+
+  it("respects weight 0 without falling back to default weights", () => {
+    const crit = mergeCriteria({
+      skill_keywords: ["Excel"],
+      max_salary_rp: 5_000_000,
+      weights: {
+        skill: 0,
+        salary: 20,
+      },
+    });
+    const noSkillWithinBudget = makeCandidate({
+      skill_kriteria: "",
+      skills_list: [],
+      gaji_rp: 4_000_000,
+    });
+    const ev = evaluateCandidate(noSkillWithinBudget, crit);
+    assert.equal(ev.maxPoints, 20);
+    assert.equal(ev.score, 100);
+  });
+
+  it("does not award full points when active salary, age, gender, or distance is missing from CV", () => {
+    const crit = mergeCriteria({
+      max_salary_rp: 5_000_000,
+      min_age: 22,
+      max_age: 35,
+      gender: "Perempuan",
+      max_distance_km: 15,
+      required_criteria: ["salary", "age", "gender", "location"],
+    });
+    const incomplete = makeCandidate({
+      gaji_rp: 0,
+      gaji_raw: "",
+      usia: 0,
+      gender: "",
+      jarak_km: null,
+      lokasi: "",
+    });
+    const ev = evaluateCandidate(incomplete, crit);
+    assert.equal(ev.score, 0);
+    assert.equal(ev.allPassed, false);
+    assert.equal(ev.knockoutFailed, true);
+  });
+
+  it("hides all internal __* tags including __reviewed from visible talent tags", () => {
+    const tags = addReviewedTag(["Prioritas", "__blacklist"]);
+    assert.equal(isCandidateReviewed(tags), true);
+    assert.deepEqual(getVisibleTalentTags(tags), ["Prioritas"]);
+    const unread = removeReviewedTag(tags);
+    assert.equal(isCandidateReviewed(unread), false);
+    assert.deepEqual(getVisibleTalentTags(unread), ["Prioritas"]);
+  });
 });
 
 describe("normalization, red-flags & security", () => {
@@ -246,6 +303,17 @@ describe("normalization, red-flags & security", () => {
     assert.ok(codes.includes("job_hopper"));
     assert.ok(codes.includes("career_gap"));
     assert.ok(codes.includes("over_budget"));
+
+    const spacedIndo = makeCandidate({
+      pengalaman_kerja:
+        "Admin\nJanuari 2026 - April 2026\nPT A\n\nKasir\nMei 2024 - Agustus 2024\nPT B",
+    });
+    const spacedWt = detectWorkStatusAndType(spacedIndo);
+    const spacedFlags = detectCandidateRedFlags(spacedIndo, spacedWt, 0);
+    const spacedCodes = spacedFlags.map((f) => f.code);
+    assert.equal(spacedWt.hasFulltime, true);
+    assert.ok(spacedCodes.includes("job_hopper"));
+    assert.ok(spacedCodes.includes("career_gap"));
   });
 
   it("parses interview schedules, builds calendar URLs, and verifies shortlist share tokens", () => {
@@ -311,5 +379,27 @@ describe("normalization, red-flags & security", () => {
       buildPublicApplyPath(codeSup, "linkedin"),
       `/apply/${codeSup}?src=linkedin`
     );
+  });
+
+  it("still detects school education level when school line sits below pasted work paragraphs", () => {
+    const crit = mergeCriteria({
+      min_education_level: "SMA",
+      weights: { edu: 30 },
+    });
+    const cand = makeCandidate({
+      pendidikan: [
+        "Memiliki pengalaman kerja sebagai Pimpinan Shift.",
+        "PT Indomarco Prismatama (Indomaret)",
+        "Jabatan: Pimpinan Shift (Jr Leader)",
+        "Masa Kerja: 1 Tahun 4 Bulan",
+        "Mengawasi operasional toko setiap hari.",
+        "Mengatur dan membagi tugas kepada karyawan.",
+        "SMA NEGERI 1 KOTA TERNATE 2022/2026",
+      ].join("\n"),
+      tabel_pendidikan: "",
+    });
+    const ev = evaluateCandidate(cand, crit);
+    assert.equal(ev.score, 100);
+    assert.equal(ev.allPassed, true);
   });
 });

@@ -86,20 +86,6 @@ const IPK_GPA_RE =
 const TAG_LIST_LABEL_RE =
   /^(Mata Kuliah Relevan|Relevant Coursework|Fokus Studi|Keahlian Terkait|Tools|Teknologi)\s*:\s*(.+)$/i;
 
-const ENGLISH_PROFILE_TOKEN_RE =
-  /\b(?:the|and|with|for|from|that|this|have|has|was|were|are|assisted|prepared|managed|responsible|worked|graduated|monthly|statements|entries|including|across|under|during|between|through|ensure|ensuring|maintain|maintaining|developed|supported|duties|responsibilities|achievements)\b/gi;
-
-export function hasEnglishProfileContent(
-  fields: Array<string | null | undefined>
-): boolean {
-  const joined = fields.filter(Boolean).join("\n");
-  if (!joined) return false;
-  const matches = joined.match(ENGLISH_PROFILE_TOKEN_RE);
-  if (!matches || matches.length < 4) return false;
-  const unique = new Set(matches.map((m) => m.toLowerCase()));
-  return unique.size >= 3;
-}
-
 const MONTH_INDEX_MAP: Record<string, number> = {
   jan: 0,
   january: 0,

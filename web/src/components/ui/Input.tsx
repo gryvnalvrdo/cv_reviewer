@@ -4,9 +4,10 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Eye, EyeOff, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { registerEscapeHandler } from "@/lib/escape-stack";
 
 const BASE_INPUT =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-400 transition focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500";
+  "w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 placeholder:text-zinc-500 transition-[border-color,box-shadow,background-color] duration-150 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:bg-zinc-100 disabled:text-zinc-500";
 
 export interface InputProps
   extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -61,11 +62,10 @@ export const PasswordInput = React.forwardRef<
         />
         <button
           type="button"
-          tabIndex={-1}
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
           title={visible ? "Sembunyikan kata sandi" : "Lihat kata sandi"}
-          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:text-zinc-800 cursor-pointer"
+          className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-500 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/25 cursor-pointer"
         >
           {visible ? (
             <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -172,6 +172,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       openUpward: boolean;
     } | null>(null);
 
+    const listboxId = React.useId();
     const triggerRef = React.useRef<HTMLButtonElement | null>(null);
     const menuRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -258,6 +259,11 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     React.useEffect(() => {
       if (!open) return;
 
+      const unsubEscape = registerEscapeHandler(() => {
+        setOpen(false);
+        triggerRef.current?.focus();
+      });
+
       function handlePointerDown(e: MouseEvent) {
         const target = e.target as Node | null;
         if (
@@ -271,13 +277,6 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       }
 
       function handleKeyDown(e: KeyboardEvent) {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(false);
-          triggerRef.current?.focus();
-          return;
-        }
         if (e.key === "ArrowDown") {
           e.preventDefault();
           setHighlightedIndex((prev) => {
@@ -343,6 +342,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       window.addEventListener("scroll", handleViewportChange, true);
 
       return () => {
+        unsubEscape();
         window.removeEventListener("mousedown", handlePointerDown);
         window.removeEventListener("keydown", handleKeyDown, true);
         window.removeEventListener("resize", handleViewportChange);
@@ -350,10 +350,19 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       };
     }, [commitValue, highlightedIndex, open, options, updatePosition]);
 
+    React.useEffect(() => {
+      if (!open || !menuRef.current) return;
+      const el = menuRef.current.querySelector<HTMLElement>(
+        `#${CSS.escape(`${listboxId}-opt-${highlightedIndex}`)}`
+      );
+      el?.scrollIntoView({ block: "nearest" });
+    }, [open, highlightedIndex, listboxId]);
+
     const menuElement =
       open && menuPos && typeof document !== "undefined"
         ? createPortal(
             <div
+              id={listboxId}
               ref={menuRef}
               role="listbox"
               aria-label={ariaLabel}
@@ -365,7 +374,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                 maxHeight: menuPos.maxHeight,
               }}
               className={cn(
-                "z-[80] rounded-xl border border-zinc-200 bg-white p-1 shadow-lg overflow-y-auto custom-scroll",
+                "z-[80] rounded-xl border border-zinc-200 bg-white p-1 shadow-lg overflow-y-auto custom-scroll overscroll-contain ui-popover-enter",
                 menuPos.openUpward ? "origin-bottom" : "origin-top"
               )}
             >
@@ -375,6 +384,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                 return (
                   <button
                     key={`${opt.value}-${idx}`}
+                    id={`${listboxId}-opt-${idx}`}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
@@ -386,7 +396,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                       if (!opt.disabled) commitValue(opt.value);
                     }}
                     className={cn(
-                      "w-full flex items-center justify-between gap-2 rounded-lg px-2.5 text-left transition cursor-pointer",
+                      "w-full flex items-center justify-between gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 cursor-pointer",
                       compact ? "py-1.5 text-xs" : "py-2 text-sm",
                       opt.disabled
                         ? "text-zinc-400 cursor-not-allowed"
@@ -424,6 +434,10 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           role="combobox"
           aria-expanded={open}
           aria-haspopup="listbox"
+          aria-controls={open ? listboxId : undefined}
+          aria-activedescendant={
+            open ? `${listboxId}-opt-${highlightedIndex}` : undefined
+          }
           aria-label={ariaLabel}
           title={title}
           disabled={disabled}
@@ -514,10 +528,15 @@ export function WeightInput({
       <span>{label}:</span>
       <input
         type="number"
-        min={1}
+        min={0}
         max={100}
         value={value}
-        onChange={(e) => onChange(Math.max(1, Number(e.target.value) || 1))}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          onChange(
+            Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0
+          );
+        }}
         className="w-12 h-7 text-center font-mono-num text-xs font-semibold rounded-md border border-zinc-300 bg-zinc-50 text-zinc-900 focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
       />
     </label>

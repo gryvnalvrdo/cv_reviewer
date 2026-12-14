@@ -111,6 +111,7 @@ export function computeRecruitmentAnalytics(
       interview: number;
       offer: number;
       scoreSum: number;
+      scoredCount: number;
     }
   >();
 
@@ -146,7 +147,7 @@ export function computeRecruitmentAnalytics(
 
     const crit = criteriaByJob.get(c.job_id)!;
     const ev = evaluateCandidate(c, crit);
-    const passed70 = ev.score >= 70;
+    const passed75 = ev.maxPoints > 0 && ev.score >= 75;
     const isShortlisted = Boolean(c.shortlisted) || c.stage === "shortlisted";
     const isInterview = c.stage === "interview";
     const isOffer = c.stage === "offer";
@@ -154,7 +155,7 @@ export function computeRecruitmentAnalytics(
     const respHrs = calcResponseHours(c);
 
     total++;
-    if (passed70) matched70++;
+    if (passed75) matched70++;
     if (isShortlisted) shortlisted++;
     if (isInterview) interview++;
     if (isOffer) offer++;
@@ -172,18 +173,22 @@ export function computeRecruitmentAnalytics(
       interview: 0,
       offer: 0,
       scoreSum: 0,
+      scoredCount: 0,
     };
     pb.total++;
-    if (passed70) pb.matched70++;
+    if (passed75) pb.matched70++;
     if (isShortlisted) pb.shortlisted++;
     if (isInterview) pb.interview++;
     if (isOffer) pb.offer++;
-    pb.scoreSum += ev.score;
+    if (ev.maxPoints > 0) {
+      pb.scoreSum += ev.score;
+      pb.scoredCount++;
+    }
     platformBuckets.set(plat, pb);
 
     const jb = jobBuckets.get(c.job_id)!;
     jb.total++;
-    if (passed70) jb.matched70++;
+    if (passed75) jb.matched70++;
     if (isShortlisted) jb.shortlisted++;
     if (isInterview) jb.interview++;
     if (isOffer) jb.offer++;
@@ -202,7 +207,7 @@ export function computeRecruitmentAnalytics(
     },
     {
       key: "matched",
-      label: "Lolos Kriteria (≥ 70%)",
+      label: "Lolos Kriteria (≥ 75%)",
       count: matched70,
       percentOfTotal: toRate(matched70, total),
     },
@@ -244,7 +249,7 @@ export function computeRecruitmentAnalytics(
       shortlisted: b.shortlisted,
       interview: b.interview,
       offer: b.offer,
-      avgScore: b.total > 0 ? Math.round(b.scoreSum / b.total) : 0,
+      avgScore: b.scoredCount > 0 ? Math.round(b.scoreSum / b.scoredCount) : 0,
     }))
     .sort((a, b) => b.total - a.total);
 

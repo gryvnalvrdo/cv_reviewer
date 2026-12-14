@@ -3,6 +3,11 @@
 import * as React from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import {
+  getFocusableElements,
+  registerEscapeHandler,
+  trapDialogTabKey,
+} from "@/lib/escape-stack";
 import { Button } from "./Button";
 
 export function Drawer({
@@ -13,6 +18,7 @@ export function Drawer({
   headerExtra,
   tabsBar,
   widthClass = "max-w-2xl",
+  bodyClassName,
   children,
 }: {
   open: boolean;
@@ -22,36 +28,65 @@ export function Drawer({
   headerExtra?: React.ReactNode;
   tabsBar?: React.ReactNode;
   widthClass?: string;
+  bodyClassName?: string;
   children: React.ReactNode;
 }) {
+  const titleId = React.useId();
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
   React.useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusables = getFocusableElements(panel);
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        panel.focus();
+      }
+    });
+
+    const unsubEscape = registerEscapeHandler(() => onCloseRef.current());
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      trapDialogTabKey(e, panelRef.current);
     };
     window.addEventListener("keydown", onKeyDown);
+
     return () => {
-      document.body.style.overflow = prevOverflow;
+      window.cancelAnimationFrame(focusTimer);
+      unsubEscape();
       window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      if (prevFocus && typeof prevFocus.focus === "function") {
+        prevFocus.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-zinc-900/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-zinc-900/45 backdrop-blur-[1px] overscroll-contain ui-backdrop-enter"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={cn(
-          "bg-white h-[100dvh] w-full shadow-xl border-l border-zinc-200 flex flex-col overflow-hidden",
+          "bg-white h-[100dvh] w-full shadow-xl border-l border-zinc-200 flex flex-col overflow-hidden focus:outline-none ui-drawer-enter",
           widthClass
         )}
       >
@@ -62,7 +97,7 @@ export function Drawer({
           )}
         >
           <div className="min-w-0 flex-1">
-            <div className="text-base font-bold text-zinc-900">
+            <div id={titleId} className="text-base font-bold text-zinc-900">
               {title}
             </div>
             {subtitle ? (
@@ -77,7 +112,7 @@ export function Drawer({
             aria-label="Tutup panel detail"
             title="Tutup (Esc)"
           >
-            <X className="h-4 w-4" strokeWidth={1.75} />
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </Button>
         </div>
 
@@ -87,7 +122,12 @@ export function Drawer({
           </div>
         ) : null}
 
-        <div className="flex-1 overflow-y-auto custom-scroll p-4 sm:p-5 bg-zinc-50/70">
+        <div
+          className={cn(
+            "flex-1 overflow-y-auto custom-scroll overscroll-contain p-4 sm:p-5 bg-zinc-50/70",
+            bodyClassName
+          )}
+        >
           {children}
         </div>
       </div>

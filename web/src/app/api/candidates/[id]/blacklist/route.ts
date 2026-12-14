@@ -11,6 +11,7 @@ import { isHrRole } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
 const BlacklistSchema = z.object({
@@ -54,6 +55,7 @@ export async function POST(
   }
 
   const supabase = await createClient();
+  const allowedJobIds = await getAllowedJobIdsForUser(profile, supabase);
   const writer = createAdminClient() || supabase;
 
   const { data: candidate, error: candErr } = await writer
@@ -68,26 +70,61 @@ export async function POST(
       { status: 404 }
     );
   }
+  if (allowedJobIds && !allowedJobIds.has(String(candidate.job_id))) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke kandidat ini." },
+      { status: 403 }
+    );
+  }
 
-  const orFilters: string[] = [`id.eq.${candidate.id}`];
+  const queries: Array<
+    PromiseLike<{
+      data: Array<{ id: string; job_id: string; talent_tags: unknown }> | null;
+    }>
+  > = [];
   if (candidate.dedup_hash) {
-    orFilters.push(`dedup_hash.eq.${candidate.dedup_hash}`);
+    queries.push(
+      writer
+        .from("candidates")
+        .select("id, job_id, talent_tags")
+        .eq("dedup_hash", candidate.dedup_hash)
+    );
   }
   const cleanPhone = normalizePhone(String(candidate.phone || ""));
   if (cleanPhone.length >= 9) {
-    orFilters.push(`phone.eq.${cleanPhone}`);
+    queries.push(
+      writer
+        .from("candidates")
+        .select("id, job_id, talent_tags")
+        .eq("phone", cleanPhone)
+    );
   }
   const cleanEmail = String(candidate.email || "").trim().toLowerCase();
   if (cleanEmail && cleanEmail.includes("@")) {
-    orFilters.push(`email.ilike.${cleanEmail}`);
+    queries.push(
+      writer
+        .from("candidates")
+        .select("id, job_id, talent_tags")
+        .ilike("email", cleanEmail)
+    );
   }
 
-  const { data: matchedRows } = await writer
-    .from("candidates")
-    .select("id, job_id, talent_tags")
-    .or(orFilters.join(","));
-
-  const rows = matchedRows && matchedRows.length > 0 ? matchedRows : [candidate];
+  const matchResults = queries.length > 0 ? await Promise.all(queries) : [];
+  const rowMap = new Map<
+    string,
+    { id: string; job_id: string; talent_tags: unknown }
+  >();
+  rowMap.set(String(candidate.id), {
+    id: String(candidate.id),
+    job_id: String(candidate.job_id),
+    talent_tags: candidate.talent_tags,
+  });
+  for (const res of matchResults) {
+    for (const r of res.data || []) {
+      rowMap.set(String(r.id), r);
+    }
+  }
+  const rows = Array.from(rowMap.values());
   let primaryNextTags: string[] = [];
   const touchedJobIds = new Set<string>();
 

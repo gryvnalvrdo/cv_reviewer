@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { registerEscapeHandler } from "@/lib/escape-stack";
 
 export function ScoreFilterPopover({
   mode,
@@ -38,6 +39,7 @@ export function ScoreFilterPopover({
 
   React.useEffect(() => {
     if (!open) return;
+    const unsubEscape = registerEscapeHandler(() => setOpen(false));
     function onDocMouseDown(e: MouseEvent) {
       if (
         containerRef.current &&
@@ -46,14 +48,10 @@ export function ScoreFilterPopover({
         setOpen(false);
       }
     }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
     document.addEventListener("mousedown", onDocMouseDown);
-    window.addEventListener("keydown", onKey);
     return () => {
+      unsubEscape();
       document.removeEventListener("mousedown", onDocMouseDown);
-      window.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
@@ -147,7 +145,7 @@ export function ScoreFilterPopover({
         <div
           role="dialog"
           aria-label="Filter Skor Minimal"
-          className="absolute right-0 mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white shadow-lg p-3.5 z-40 space-y-3.5"
+          className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-200 bg-white shadow-lg p-3.5 z-40 space-y-3.5 origin-top-left sm:origin-top-right ui-popover-enter"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
@@ -263,7 +261,7 @@ export function ScoreFilterPopover({
                 aria-label="Geser batas skor minimal"
                 className="score-slider w-full cursor-pointer"
               />
-              <div className="flex items-center justify-between text-[10px] font-mono-num text-zinc-400">
+              <div className="flex items-center justify-between text-[10px] font-mono-num text-zinc-500">
                 <span>0% (Semua)</span>
                 <span>50%</span>
                 <span>100%</span>

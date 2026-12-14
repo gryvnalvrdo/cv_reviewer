@@ -95,9 +95,9 @@ export async function POST(request: Request) {
   const imgWidth = DimensionSchema.parse(formData.get("width"));
   const imgHeight = DimensionSchema.parse(formData.get("height"));
 
-  const hasGatewayAuth = Boolean(
-    process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
-  );
+  const hasGatewayAuth =
+    process.env.ENABLE_AI_GATEWAY === "true" &&
+    Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
   if (!hasGatewayAuth) {
     return NextResponse.json({
       ok: true,

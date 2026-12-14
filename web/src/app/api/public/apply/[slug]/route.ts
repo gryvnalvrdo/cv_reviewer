@@ -7,7 +7,7 @@ import {
   isSuspiciousCandidateName,
   parseCvDocument,
 } from "@/lib/ai-cv-parser";
-import { translateImportedCandidatesInBackground } from "@/lib/ai-translate";
+import { addBlacklistTag, isCandidateBlacklisted } from "@/lib/blacklist";
 import { PUBLIC_SOURCE_MAP } from "@/lib/constants";
 import { scanDocumentSecurity } from "@/lib/file-security";
 import {
@@ -17,6 +17,7 @@ import {
   normalizeScreeningQuestions,
 } from "@/lib/job-intake";
 import {
+  computeDedupHash,
   normalizeIncomingCandidate,
   normalizePhone,
   parseSalaryRp,
@@ -26,7 +27,12 @@ import { findJobByPublicApplyCode } from "@/lib/public-apply-code";
 import { checkRateLimitPersistent, getClientIp } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
-import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
+import {
+  buildMergePatch,
+  EXISTING_DEDUP_SELECT,
+  isCandidateMatchBlacklisted,
+  upsertCandidatesWithDedup,
+} from "@/lib/supabase/dedup";
 import { getWorkspaceWaSettings } from "@/lib/supabase/wa-settings";
 import type {
   ApplyFieldsSettings,
@@ -410,6 +416,7 @@ async function handleQuickCvUpload(params: {
 
   if (candidateId) {
     after(async () => {
+      let activeCandidateId = candidateId;
       try {
         if (shouldEnrichAi) {
           const { data: enriched, usedAi } = await parseCvDocument({
@@ -428,21 +435,25 @@ async function handleQuickCvUpload(params: {
               enriched.pengalaman_kerja || parsedCv.pengalaman_kerja;
             const pendidikan = enriched.pendidikan || parsedCv.pendidikan;
             const cleanPhone = normalizePhone(enriched.phone);
+            const finalPhone =
+              extras.phone || cleanPhone || normalizePhone(parsedCv.phone);
+            const finalEmail = extras.email || enriched.email || parsedCv.email;
+            const finalLokasi =
+              extras.location || enriched.lokasi || parsedCv.lokasi;
             const cleanName = extras.fullName
               ? extras.fullName
               : !isSuspiciousCandidateName(enriched.nama)
                 ? enriched.nama
                 : parsedCv.nama;
-            await admin
-              .from("candidates")
-              .update({
+
+            const enrichedNormalized = normalizeIncomingCandidate(
+              {
                 nama: cleanName,
-                email: extras.email || enriched.email || parsedCv.email,
-                phone:
-                  extras.phone || cleanPhone || normalizePhone(parsedCv.phone),
+                email: finalEmail,
+                phone: finalPhone,
                 usia: enriched.usia > 0 ? enriched.usia : parsedCv.usia,
                 gender: enriched.gender,
-                lokasi: extras.location || enriched.lokasi || parsedCv.lokasi,
+                lokasi: finalLokasi,
                 gaji_raw: gajiRaw,
                 gaji_rp: parseSalaryRp(gajiRaw),
                 pengalaman_raw:
@@ -463,21 +474,123 @@ async function handleQuickCvUpload(params: {
                 sertifikat: enriched.sertifikat || parsedCv.sertifikat,
                 organisasi: enriched.organisasi || parsedCv.organisasi,
                 ai_summary: enriched.ai_summary || parsedCv.ai_summary,
+                cv_file_path: cvFilePath,
                 ...(extras.answersBlock
                   ? { informasi_tambahan: extras.answersBlock }
                   : {}),
-              })
-              .eq("id", candidateId);
+              },
+              jobId,
+              sourcePlatform
+            );
+
+            const nextHash = computeDedupHash({
+              email: enrichedNormalized.email,
+              phone: enrichedNormalized.phone,
+              nama: enrichedNormalized.nama,
+              lokasi: enrichedNormalized.lokasi,
+              uniqueFallback: fileSha256,
+            });
+
+            const { data: existingMatch } = await admin
+              .from("candidates")
+              .select(EXISTING_DEDUP_SELECT)
+              .eq("job_id", jobId)
+              .eq("dedup_hash", nextHash)
+              .neq("id", candidateId)
+              .maybeSingle();
+
+            if (existingMatch) {
+              const mergePatch =
+                buildMergePatch(
+                  existingMatch as unknown as Parameters<typeof buildMergePatch>[0],
+                  enrichedNormalized
+                ) || {};
+              const matchedBlacklist = await isCandidateMatchBlacklisted(admin, {
+                dedupHash: nextHash,
+                phone: enrichedNormalized.phone,
+                email: enrichedNormalized.email,
+              });
+              const curTags = Array.isArray(existingMatch.talent_tags)
+                ? (existingMatch.talent_tags as string[])
+                : [];
+              if (matchedBlacklist && !isCandidateBlacklisted(curTags)) {
+                mergePatch.talent_tags = addBlacklistTag(curTags);
+              }
+              if (Object.keys(mergePatch).length > 0) {
+                await admin
+                  .from("candidates")
+                  .update(mergePatch)
+                  .eq("id", existingMatch.id);
+              }
+              const tempStillHasCv =
+                Boolean(existingMatch.cv_file_path) &&
+                existingMatch.cv_file_path !== cvFilePath;
+              await admin.from("candidates").delete().eq("id", candidateId);
+              if (tempStillHasCv) {
+                await admin.storage
+                  .from("resumes")
+                  .remove([cvFilePath])
+                  .catch(() => null);
+              }
+              activeCandidateId = String(existingMatch.id);
+            } else {
+              const matchedBlacklist = await isCandidateMatchBlacklisted(admin, {
+                dedupHash: nextHash,
+                phone: enrichedNormalized.phone,
+                email: enrichedNormalized.email,
+              });
+              const { data: curRow } = await admin
+                .from("candidates")
+                .select("talent_tags")
+                .eq("id", candidateId)
+                .maybeSingle();
+              const curTags = Array.isArray(curRow?.talent_tags)
+                ? (curRow.talent_tags as string[])
+                : [];
+              const nextTags =
+                matchedBlacklist && !isCandidateBlacklisted(curTags)
+                  ? addBlacklistTag(curTags)
+                  : undefined;
+
+              await admin
+                .from("candidates")
+                .update({
+                  dedup_hash: nextHash,
+                  nama: enrichedNormalized.nama,
+                  email: enrichedNormalized.email,
+                  phone: enrichedNormalized.phone,
+                  usia: enrichedNormalized.usia,
+                  gender: enrichedNormalized.gender,
+                  lokasi: enrichedNormalized.lokasi,
+                  gaji_raw: enrichedNormalized.gaji_raw,
+                  gaji_rp: enrichedNormalized.gaji_rp,
+                  pengalaman_raw: enrichedNormalized.pengalaman_raw,
+                  pengalaman_tahun: enrichedNormalized.pengalaman_tahun,
+                  tentang_saya: enrichedNormalized.tentang_saya,
+                  pengalaman_kerja: enrichedNormalized.pengalaman_kerja,
+                  tabel_pengalaman: enrichedNormalized.tabel_pengalaman,
+                  pendidikan: enrichedNormalized.pendidikan,
+                  tabel_pendidikan: enrichedNormalized.tabel_pendidikan,
+                  skills_list: enrichedNormalized.skills_list,
+                  skill_kriteria: enrichedNormalized.skill_kriteria,
+                  preferensi_kerja: enrichedNormalized.preferensi_kerja,
+                  sertifikat: enrichedNormalized.sertifikat,
+                  organisasi: enrichedNormalized.organisasi,
+                  ai_summary: enrichedNormalized.ai_summary,
+                  ...(extras.answersBlock
+                    ? { informasi_tambahan: extras.answersBlock }
+                    : {}),
+                  ...(nextTags ? { talent_tags: nextTags } : {}),
+                })
+                .eq("id", candidateId);
+            }
           }
         }
-        await translateImportedCandidatesInBackground(admin, jobId, [
-          candidateId,
-        ]);
         invalidateWorkspaceCache(jobId);
       } catch (err) {
         logPublicApplyError("background_enrich", {
           jobId,
-          candidateId,
+          candidateId: activeCandidateId,
           message: err instanceof Error ? err.message : "unknown",
         });
       }

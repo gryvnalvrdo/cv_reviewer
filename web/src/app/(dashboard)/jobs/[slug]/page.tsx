@@ -38,16 +38,41 @@ export default async function JobScreeningPage({
     notFound();
   }
 
-  const [candidates, otherRes, waSettings] = await Promise.all([
+  const [candidates, waSettings] = await Promise.all([
     getCachedJobCandidates(supabase, job.id),
-    visibleJobs.length > 1
-      ? supabase
+    getWorkspaceWaSettings(supabase),
+  ]);
+
+  const uniqueHashes = Array.from(
+    new Set(
+      candidates
+        .map((c) => String(c.dedup_hash || "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  const otherRows: Array<{ dedup_hash: string; job_id: string; stage: string }> = [];
+  if (visibleJobs.length > 1 && uniqueHashes.length > 0) {
+    const chunkQueries: Array<
+      PromiseLike<{
+        data: Array<{ dedup_hash: string; job_id: string; stage: string }> | null;
+      }>
+    > = [];
+    for (let i = 0; i < uniqueHashes.length; i += 200) {
+      const slice = uniqueHashes.slice(i, i + 200);
+      chunkQueries.push(
+        supabase
           .from("candidates")
           .select("dedup_hash, job_id, stage")
           .neq("job_id", job.id)
-      : Promise.resolve({ data: [] }),
-    getWorkspaceWaSettings(supabase),
-  ]);
+          .in("dedup_hash", slice)
+      );
+    }
+    const chunkResults = await Promise.all(chunkQueries);
+    for (const res of chunkResults) {
+      if (res.data) otherRows.push(...res.data);
+    }
+  }
 
   const jobMap = new Map(visibleJobs.map((j) => [j.id, j]));
   const crossJobByHash: Record<
@@ -55,7 +80,7 @@ export default async function JobScreeningPage({
     Array<{ jobTitle: string; stage: CandidateStage }>
   > = {};
 
-  for (const row of otherRes.data || []) {
+  for (const row of otherRows) {
     const hash = String(row.dedup_hash || "");
     const targetJob = jobMap.get(String(row.job_id || ""));
     if (!hash || !targetJob) continue;

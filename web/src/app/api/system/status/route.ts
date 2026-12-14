@@ -184,20 +184,14 @@ export async function GET() {
     diagnostics: {
       databaseOk: !jobsErr,
       storageOk: storageResult.bucketOk,
-      aiGatewayConfigured: Boolean(
-        process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
-      ),
+      aiGatewayConfigured:
+        process.env.ENABLE_AI_GATEWAY === "true" &&
+        Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN),
       documentScannerActive: true,
       rateLimitBackend: rateLimitProbe ? "postgres" : "memory",
       hasActiveSuperAdmin: (superAdminCount || 0) > 0,
       superAdminCount: superAdminCount || 0,
       activeUsersCount: activeUsersCount || 0,
-      digestTelegramConfigured: Boolean(
-        process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID
-      ),
-      digestEmailConfigured: Boolean(
-        process.env.RESEND_API_KEY && process.env.DIGEST_FROM_EMAIL
-      ),
     },
   });
 }

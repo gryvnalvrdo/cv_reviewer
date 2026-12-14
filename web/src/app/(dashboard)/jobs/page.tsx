@@ -144,7 +144,7 @@ export default async function JobsPage() {
     if (job) {
       const crit = mergeCriteria(job.criteria);
       const ev = evaluateCandidate(c, crit);
-      if (ev.maxPoints > 0 && ev.score >= 70) st.highMatch += 1;
+      if (ev.maxPoints > 0 && ev.score >= 75) st.highMatch += 1;
       if (job.status === "active" && c.stage !== "rejected") {
         scoredTopPool.push({
           id: c.id,

@@ -12,9 +12,10 @@ import { isHrRole } from "@/lib/roles";
 import { getAuthenticatedProfile } from "@/lib/supabase/auth";
 import { invalidateWorkspaceCache } from "@/lib/supabase/data-cache";
 import { upsertCandidatesWithDedup } from "@/lib/supabase/dedup";
+import { getAllowedJobIdsForUser } from "@/lib/supabase/job-access";
 import { createClient } from "@/lib/supabase/server";
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 export const maxDuration = 60;
 
@@ -79,9 +80,17 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 10 MB.`,
+        error: `Ukuran file CV (${sizeMb} MB) sudah melebihi batas maksimal 4 MB.`,
       },
       { status: 400 }
+    );
+  }
+
+  const allowedJobIds = await getAllowedJobIdsForUser(profile);
+  if (allowedJobIds && !allowedJobIds.has(jobId)) {
+    return NextResponse.json(
+      { ok: false, error: "Anda tidak memiliki akses ke lowongan tujuan ini." },
+      { status: 403 }
     );
   }
 
@@ -150,6 +159,10 @@ export async function POST(request: Request) {
       profile.id
     );
   } catch (err) {
+    await supabase.storage
+      .from("resumes")
+      .remove([storagePath])
+      .catch(() => null);
     return NextResponse.json(
       {
         ok: false,
@@ -163,6 +176,10 @@ export async function POST(request: Request) {
   }
 
   if (summary.ids.length === 0) {
+    await supabase.storage
+      .from("resumes")
+      .remove([storagePath])
+      .catch(() => null);
     return NextResponse.json(
       {
         ok: false,
@@ -170,6 +187,20 @@ export async function POST(request: Request) {
       },
       { status: 500 }
     );
+  }
+
+  if (summary.merged > 0) {
+    const { data: savedRow } = await supabase
+      .from("candidates")
+      .select("cv_file_path")
+      .eq("id", summary.ids[0])
+      .maybeSingle();
+    if (savedRow?.cv_file_path && savedRow.cv_file_path !== storagePath) {
+      await supabase.storage
+        .from("resumes")
+        .remove([storagePath])
+        .catch(() => null);
+    }
   }
 
   invalidateWorkspaceCache(jobId);

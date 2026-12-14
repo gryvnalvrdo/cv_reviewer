@@ -53,9 +53,9 @@ export async function POST(
     description: String(job.description || ""),
   };
 
-  const hasGatewayAuth = Boolean(
-    process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
-  );
+  const hasGatewayAuth =
+    process.env.ENABLE_AI_GATEWAY === "true" &&
+    Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);
 
   if (!hasGatewayAuth) {
     return NextResponse.json({

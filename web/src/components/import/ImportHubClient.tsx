@@ -7,9 +7,12 @@ import { JobIntakePanel } from "@/components/import/JobIntakePanel";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Input";
 import type { JobRecord } from "@/lib/types";
+import type { TimezoneCode } from "@/lib/wa-templates";
 
 export function ImportHubClient({
   jobs,
+  applicantCounts = {},
+  timezone = "WITA",
   initialJobId,
   initialTab,
 }: {
@@ -23,6 +26,8 @@ export function ImportHubClient({
     | "criteria"
     | "screening_questions"
   >[];
+  applicantCounts?: Record<string, number>;
+  timezone?: TimezoneCode;
   initialJobId?: string;
   initialTab?: string;
 }) {
@@ -91,6 +96,8 @@ export function ImportHubClient({
           <JobIntakePanel
             key={selectedJob.id}
             job={selectedJob}
+            applicantCount={applicantCounts[selectedJob.id] || 0}
+            timezone={timezone}
             initialTab={initialTab}
             showOpenJobCta
           />

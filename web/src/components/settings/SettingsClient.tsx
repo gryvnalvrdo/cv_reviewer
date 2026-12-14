@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   BarChart3,
-  BellRing,
   Briefcase,
   Check,
   Copy,
@@ -96,8 +95,6 @@ interface SystemStatusPayload {
     hasActiveSuperAdmin: boolean;
     superAdminCount: number;
     activeUsersCount: number;
-    digestTelegramConfigured?: boolean;
-    digestEmailConfigured?: boolean;
   };
 }
 
@@ -274,9 +271,6 @@ export function SettingsClient({
     type: "deactivate" | "force_logout";
   } | null>(null);
   const [runningCritical, setRunningCritical] = React.useState(false);
-
-  const [digestPreview, setDigestPreview] = React.useState<string | null>(null);
-  const [digestLoading, setDigestLoading] = React.useState(false);
 
   React.useEffect(() => {
     setJobAccessByUser(initialJobAccess);
@@ -568,38 +562,6 @@ export function SettingsClient({
       setConfirmCritical(null);
     } finally {
       setRunningCritical(false);
-    }
-  }
-
-  async function handleRunDigest(dryRun: boolean) {
-    setDigestLoading(true);
-    try {
-      const res = await fetch("/api/cron/daily-digest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dryRun }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast(data.error || "Gagal memproses ringkasan digest.", "error");
-        return;
-      }
-      setDigestPreview(data.previewText || "");
-      if (!dryRun) {
-        const sentChannels: string[] = [];
-        if (data.delivered?.telegram) sentChannels.push("Telegram");
-        if (data.delivered?.email) sentChannels.push("Email");
-        showToast(
-          sentChannels.length > 0
-            ? `Digest terkirim melalui ${sentChannels.join(" & ")}.`
-            : "Pratinjau dibuat, kanal Telegram/Resend belum dikonfigurasi.",
-          sentChannels.length > 0 ? "success" : "info"
-        );
-      }
-    } catch {
-      showToast("Gagal menghubungi server.", "error");
-    } finally {
-      setDigestLoading(false);
     }
   }
 
@@ -2002,17 +1964,11 @@ export function SettingsClient({
                 </div>
 
                 <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-zinc-600">AI Parser &amp; Screening</span>
-                  <span
-                    className={`font-semibold ${
-                      systemStatus.diagnostics.aiGatewayConfigured
-                        ? "text-emerald-700"
-                        : "text-amber-700"
-                    }`}
-                  >
+                  <span className="text-zinc-600">Parser CV &amp; Screening</span>
+                  <span className="font-semibold text-emerald-700">
                     {systemStatus.diagnostics.aiGatewayConfigured
-                      ? "Terkonfigurasi"
-                      : "Belum Aktif"}
+                      ? "AI Gateway Aktif"
+                      : "Lokal (Cepat)"}
                   </span>
                 </div>
 
@@ -2053,84 +2009,6 @@ export function SettingsClient({
                   </span>
                 </div>
               </div>
-            </section>
-          )}
-
-          {systemStatus && (
-            <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <BellRing className="h-4 w-4 text-zinc-700" />
-                  <h2 className="text-sm font-semibold text-zinc-900">
-                    Otomasi Notifikasi Harian &amp; Backup Database
-                  </h2>
-                </div>
-                {isItSuperAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={digestLoading}
-                      onClick={() => void handleRunDigest(true)}
-                    >
-                      Pratinjau Digest 24 Jam
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={digestLoading}
-                      onClick={() => void handleRunDigest(false)}
-                    >
-                      Kirim Digest Sekarang
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-zinc-600">Digest Telegram Bot</span>
-                  <span
-                    className={`font-semibold ${
-                      systemStatus.diagnostics.digestTelegramConfigured
-                        ? "text-emerald-700"
-                        : "text-zinc-500"
-                    }`}
-                  >
-                    {systemStatus.diagnostics.digestTelegramConfigured
-                      ? "Terkonfigurasi"
-                      : "Opsional (Env)"}
-                  </span>
-                </div>
-
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-zinc-600">Digest Email (Resend)</span>
-                  <span
-                    className={`font-semibold ${
-                      systemStatus.diagnostics.digestEmailConfigured
-                        ? "text-emerald-700"
-                        : "text-zinc-500"
-                    }`}
-                  >
-                    {systemStatus.diagnostics.digestEmailConfigured
-                      ? "Terkonfigurasi"
-                      : "Opsional (Env)"}
-                  </span>
-                </div>
-
-                <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-zinc-600">Workflow Backup Mingguan</span>
-                  <span className="font-semibold text-zinc-800">
-                    GitHub Actions
-                  </span>
-                </div>
-              </div>
-
-              {digestPreview !== null && (
-                <pre className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 text-[11px] font-mono-num text-zinc-700 whitespace-pre-wrap leading-relaxed">
-                  {digestPreview}
-                </pre>
-              )}
             </section>
           )}
         </div>

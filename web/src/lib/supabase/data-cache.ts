@@ -51,10 +51,32 @@ export const getCachedWaSettings = cache(
   }
 );
 
+async function fetchAllPaged<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null }>
+): Promise<T[]> {
+  const PAGE_SIZE = 1000;
+  const MAX_PAGES = 10;
+  const all: T[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data } = await fetchPage(from, to);
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return all;
+}
+
 export const getCachedJobStatsCandidates = cache(
   async (supabase: SupabaseClient): Promise<CandidateRecord[]> => {
-    const { data } = await supabase.from("candidates").select(JOB_STATS_SELECT);
-    return (data || []) as CandidateRecord[];
+    return fetchAllPaged<CandidateRecord>((from, to) =>
+      supabase
+        .from("candidates")
+        .select(JOB_STATS_SELECT)
+        .range(from, to)
+        .returns<CandidateRecord[]>()
+    );
   }
 );
 
@@ -63,12 +85,15 @@ export const getCachedJobCandidates = cache(
     supabase: SupabaseClient,
     jobId: string
   ): Promise<CandidateRecord[]> => {
-    const { data } = await supabase
-      .from("candidates")
-      .select(JOB_CANDIDATES_SELECT)
-      .eq("job_id", jobId)
-      .order("applied_at", { ascending: false });
-    return (data || []) as CandidateRecord[];
+    return fetchAllPaged<CandidateRecord>((from, to) =>
+      supabase
+        .from("candidates")
+        .select(JOB_CANDIDATES_SELECT)
+        .eq("job_id", jobId)
+        .order("applied_at", { ascending: false })
+        .range(from, to)
+        .returns<CandidateRecord[]>()
+    );
   }
 );
 
